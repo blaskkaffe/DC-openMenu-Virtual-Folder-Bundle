@@ -25,6 +25,62 @@
 static bool sd_initialized = false;
 static bool sd_mounted = false;
 static kos_blockdev_t sd_dev;
+
+/* Hooks around every block access (w5500_net.c: the W5500 on the same pins pauses meanwhile). Set at any time; an access that began
+ * without them ends without them. */
+static void (*volatile bus_enter)(void);
+static void (*volatile bus_leave)(void);
+static int (*sd_read_orig)(const kos_blockdev_t* d, uint64_t block, size_t count, void* buf);
+static int (*sd_write_orig)(const kos_blockdev_t* d, uint64_t block, size_t count, const void* buf);
+static int (*sd_flush_orig)(kos_blockdev_t* d);
+
+void
+sd_savefile_set_bus_hooks(void (*enter)(void), void (*leave)(void)) {
+    bus_leave = leave;
+    bus_enter = enter;
+}
+
+static int
+sd_read_shared(const kos_blockdev_t* d, uint64_t block, size_t count, void* buf) {
+    void (*e)(void) = bus_enter, (*l)(void) = bus_leave;
+    int r;
+    if (e && l) {
+        e();
+    }
+    r = sd_read_orig(d, block, count, buf);
+    if (e && l) {
+        l();
+    }
+    return r;
+}
+
+static int
+sd_write_shared(const kos_blockdev_t* d, uint64_t block, size_t count, const void* buf) {
+    void (*e)(void) = bus_enter, (*l)(void) = bus_leave;
+    int r;
+    if (e && l) {
+        e();
+    }
+    r = sd_write_orig(d, block, count, buf);
+    if (e && l) {
+        l();
+    }
+    return r;
+}
+
+static int
+sd_flush_shared(kos_blockdev_t* d) {
+    void (*e)(void) = bus_enter, (*l)(void) = bus_leave;
+    int r;
+    if (e && l) {
+        e();
+    }
+    r = sd_flush_orig(d);
+    if (e && l) {
+        l();
+    }
+    return r;
+}
 static uint8_t sd_partition_type;
 
 /* Cached status */
@@ -200,6 +256,16 @@ sd_savefile_init(void) {
         sd_initialized = false;
         sd_cached_status = SD_STATUS_NOT_PRESENT;
         return -1;
+    }
+
+    /* every block access through the hooks (a W5500 on the same pins pauses meanwhile) */
+    sd_read_orig = sd_dev.read_blocks;
+    sd_write_orig = sd_dev.write_blocks;
+    sd_dev.read_blocks = sd_read_shared;
+    sd_dev.write_blocks = sd_write_shared;
+    if (sd_dev.flush) {
+        sd_flush_orig = sd_dev.flush;
+        sd_dev.flush = sd_flush_shared;
     }
 
     ret = fs_fat_mount(SD_MOUNT_PATH, &sd_dev, FS_FAT_MOUNT_READWRITE);

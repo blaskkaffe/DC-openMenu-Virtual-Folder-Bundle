@@ -26,6 +26,9 @@ int w5500_present(const w5500_bus_t* bus);
 /* Soft reset, MAC address, socket 0 as a MACRAW socket with the whole 16 KB of both buffers. Returns 0 or -1. */
 int w5500_open(const w5500_bus_t* bus, const uint8_t mac[6]);
 void w5500_close(const w5500_bus_t* bus);
+/* Opens socket 0 again after w5500_close(), with the same MAC and buffers (no reset). Frames that came while it was closed are
+ * gone. Returns 0 or -1. */
+int w5500_reopen(const w5500_bus_t* bus);
 
 /* The PHY sees a cable with a link partner. */
 int w5500_link_up(const w5500_bus_t* bus);

@@ -12,12 +12,21 @@
 
 #include "backend/w5500.h"
 #include "backend/w5500_net.h"
+#include <sd_savefile.h>
 
 static mutex_t bus_mutex = MUTEX_INITIALIZER; /* the net thread sends while the receive thread polls */
 static netif_t w5500_if;
 static volatile int rx_run;
 static kthread_t* rx_thread;
 static uint8_t rx_frame[W5500_MAX_FRAME + 16];
+
+/* The SD card on the same pins (the DC-PicoLink cable serves both on one chip select): around every SD block access the socket is
+ * closed (the cable then takes SD commands again, and no frame is half read), the bus belongs to the SD driver, and the receive thread
+ * opens the socket again SD_QUIET_MS after the last access. The address, ARP and TCP state stay; frames that came meanwhile are lost
+ * (TCP sends them again). sd_shares: an SD card is mounted, so the pins never go back to the UART. */
+#define SD_QUIET_MS 300
+static volatile int paused, sd_shares;
+static volatile uint64_t sd_last_ms;
 
 static void
 bus_select(int on) {
@@ -41,7 +50,7 @@ static int pins_taken;
 
 static void
 give_pins_back(void) {
-    if (pins_taken) {
+    if (pins_taken && !sd_shares) { /* the SD card keeps them in SPI mode */
         pins_taken = 0;
         scif_init();
         dbgio_enable();
@@ -118,10 +127,20 @@ rx_main(void* param) {
     netif_t* self = param;
     thd_set_prio(thd_get_current(), PRIO_DEFAULT + 4);
     while (rx_run) {
-        int n;
+        int n = 0, held;
         mutex_lock(&bus_mutex);
-        n = w5500_recv(&bus, rx_frame, sizeof(rx_frame));
+        if (paused && timer_ms_gettime64() - sd_last_ms >= SD_QUIET_MS && w5500_reopen(&bus) == 0) {
+            paused = 0; /* the SD card is quiet: the network goes on */
+        }
+        held = paused;
+        if (!held) {
+            n = w5500_recv(&bus, rx_frame, sizeof(rx_frame));
+        }
         mutex_unlock(&bus_mutex);
+        if (held) {
+            thd_sleep(20);
+            continue;
+        }
         if (n > 0) {
             net_input(self, rx_frame, n);
         } else {
@@ -189,7 +208,7 @@ if_tx(netif_t* self, const uint8* data, int len, int blocking) {
         return NETIF_TX_ERROR;
     }
     mutex_lock(&bus_mutex);
-    rc = w5500_send(&bus, data, len, blocking);
+    rc = paused ? -1 : w5500_send(&bus, data, len, blocking); /* paused for the SD card: as a full buffer (TCP sends again) */
     mutex_unlock(&bus_mutex);
     return rc == 0 ? NETIF_TX_OK : (blocking ? NETIF_TX_ERROR : NETIF_TX_AGAIN);
 }
@@ -227,6 +246,29 @@ w5500_net_link(void) {
     up = w5500_link_up(&bus);
     mutex_unlock(&bus_mutex);
     return up;
+}
+
+static void
+sd_enter(void) {
+    mutex_lock(&bus_mutex);
+    if ((w5500_if.flags & NETIF_RUNNING) && !paused) {
+        w5500_close(&bus);
+        paused = 1;
+    }
+}
+
+static void
+sd_leave(void) {
+    sd_last_ms = timer_ms_gettime64();
+    mutex_unlock(&bus_mutex);
+}
+
+void
+w5500_net_share_with_sd(void) {
+    if (!sd_shares) {
+        sd_shares = 1;
+        sd_savefile_set_bus_hooks(sd_enter, sd_leave);
+    }
 }
 
 int

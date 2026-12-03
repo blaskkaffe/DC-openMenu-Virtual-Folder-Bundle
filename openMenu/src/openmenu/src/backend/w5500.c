@@ -148,6 +148,15 @@ w5500_close(const w5500_bus_t* b) {
 }
 
 int
+w5500_reopen(const w5500_bus_t* b) {
+    wr8(b, S_MR, BSB_S0_REG, MR_MACRAW);
+    if (cmd(b, CMD_OPEN) < 0 || rd8(b, S_SR, BSB_S0_REG) != 0x42) {
+        return -1;
+    }
+    return 0;
+}
+
+int
 w5500_link_up(const w5500_bus_t* b) {
     return rd8(b, R_PHYCFGR, BSB_COMMON) & 1;
 }

@@ -677,15 +677,19 @@ run_serial(void) {
     status_set_state(DCNOW_CONN_ONLINE, 0);
 }
 
-/* Is this way there? The expansion port's answer (modem, BBA, LAN adapter: one of them) is the boot probe's; the W5500 asks its chip (not while an
- * SD card sits on those pins); the serial cable asks DreamPi (and stays open when it answers). */
+/* Is this way there? The expansion port's answer (modem, BBA, LAN adapter: one of them) is the boot probe's; the W5500 asks its chip (with an
+ * SD card on the same pins they take turns: w5500_net_share_with_sd); the serial cable asks DreamPi (and stays open when it answers). */
 static int
 probe_way(dcnow_device_t dev) {
     switch (dev) {
         case DCNOW_DEV_BBA:
         case DCNOW_DEV_LAN:
         case DCNOW_DEV_MODEM: return dcnow_detect_device() == dev;
-        case DCNOW_DEV_W5500: return !sd_savefile_available() && w5500_net_probe();
+        case DCNOW_DEV_W5500:
+            if (sd_savefile_available()) {
+                w5500_net_share_with_sd(); /* the SD card and the W5500 take turns on the pins (a DC-PicoLink serves both) */
+            }
+            return w5500_net_probe();
         case DCNOW_DEV_SERIAL: return serial_probe();
         default: return 0;
     }

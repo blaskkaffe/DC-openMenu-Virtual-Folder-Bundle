@@ -48,6 +48,8 @@ uint32_t sd_savefile_get_version(void); /* 0 if no file exists */
 int8_t sd_savefile_load(void);
 int8_t sd_savefile_save(void);
 void sd_savefile_refresh_status(void);
+/* Called around every SD block access (enter before, leave after, same thread): w5500_net.c pauses the W5500 on the same pins. */
+void sd_savefile_set_bus_hooks(void (*enter)(void), void (*leave)(void));
 
 #else
 

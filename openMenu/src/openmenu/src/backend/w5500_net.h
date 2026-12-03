@@ -17,3 +17,7 @@ void w5500_net_unregister(void);
 
 /* The cable has a link partner (for the interface test). Only while registered and running. */
 int w5500_net_link(void);
+
+/* An SD card is mounted on the same pins: from now on every SD block access pauses the network (the socket is closed, the bus is the
+ * SD driver's) and the network goes on 300 ms after the last one; the pins stay in SPI mode. Call before w5500_net_probe(). */
+void w5500_net_share_with_sd(void);

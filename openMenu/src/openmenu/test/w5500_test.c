@@ -136,6 +136,13 @@ int main(void) {
 
     w5500_close(&bus);
     CHECK(sreg[0x03] == 0);
+    /* paused for the SD card and back: the socket opens again, no reset, the MAC kept, frames go and come */
+    CHECK(w5500_reopen(&bus) == 0 && sreg[0x03] == 0x42 && resets == 1 && !memcmp(common + 0x09, mac, 6));
+    inject(frame, 120);
+    CHECK(w5500_recv(&bus, back, sizeof(back)) == 120);
+    CHECK(w5500_send(&bus, frame, 60, 1) == 0);
+    w5500_close(&bus);
+    CHECK(sreg[0x03] == 0);
     printf(bad ? "%d failed\n" : "w5500 ok\n", bad);
     return bad != 0;
 }
