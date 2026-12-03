@@ -30,9 +30,10 @@ static kos_blockdev_t sd_dev;
  * without them ends without them. */
 static void (*volatile bus_enter)(void);
 static void (*volatile bus_leave)(void);
-static int (*sd_read_orig)(const kos_blockdev_t* d, uint64_t block, size_t count, void* buf);
-static int (*sd_write_orig)(const kos_blockdev_t* d, uint64_t block, size_t count, const void* buf);
-static int (*sd_flush_orig)(kos_blockdev_t* d);
+/* the block device's own functions, typed as this KallistiOS declares them (older ones without const) */
+static __typeof__(((kos_blockdev_t*)0)->read_blocks) sd_read_orig;
+static __typeof__(((kos_blockdev_t*)0)->write_blocks) sd_write_orig;
+static __typeof__(((kos_blockdev_t*)0)->flush) sd_flush_orig;
 
 void
 sd_savefile_set_bus_hooks(void (*enter)(void), void (*leave)(void)) {
@@ -47,7 +48,7 @@ sd_read_shared(const kos_blockdev_t* d, uint64_t block, size_t count, void* buf)
     if (e && l) {
         e();
     }
-    r = sd_read_orig(d, block, count, buf);
+    r = sd_read_orig((void*)d, block, count, buf);
     if (e && l) {
         l();
     }
@@ -61,7 +62,7 @@ sd_write_shared(const kos_blockdev_t* d, uint64_t block, size_t count, const voi
     if (e && l) {
         e();
     }
-    r = sd_write_orig(d, block, count, buf);
+    r = sd_write_orig((void*)d, block, count, buf);
     if (e && l) {
         l();
     }
@@ -261,11 +262,11 @@ sd_savefile_init(void) {
     /* every block access through the hooks (a W5500 on the same pins pauses meanwhile) */
     sd_read_orig = sd_dev.read_blocks;
     sd_write_orig = sd_dev.write_blocks;
-    sd_dev.read_blocks = sd_read_shared;
-    sd_dev.write_blocks = sd_write_shared;
+    sd_dev.read_blocks = (__typeof__(sd_dev.read_blocks))sd_read_shared;
+    sd_dev.write_blocks = (__typeof__(sd_dev.write_blocks))sd_write_shared;
     if (sd_dev.flush) {
         sd_flush_orig = sd_dev.flush;
-        sd_dev.flush = sd_flush_shared;
+        sd_dev.flush = (__typeof__(sd_dev.flush))sd_flush_shared;
     }
 
     ret = fs_fat_mount(SD_MOUNT_PATH, &sd_dev, FS_FAT_MOUNT_READWRITE);
