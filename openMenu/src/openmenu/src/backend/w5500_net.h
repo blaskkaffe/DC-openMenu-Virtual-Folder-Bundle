@@ -15,6 +15,9 @@ int w5500_net_register(void);
 /* Takes the interface out of KOS again (after net_shutdown, or when a connect is given up). */
 void w5500_net_unregister(void);
 
+/* Stops the interface for the serial cable (no SPI polling, socket closed, unregistered). Returns 1 when it was there. */
+int w5500_net_release(void);
+
 /* The cable has a link partner (for the interface test). Only while registered and running. */
 int w5500_net_link(void);
 

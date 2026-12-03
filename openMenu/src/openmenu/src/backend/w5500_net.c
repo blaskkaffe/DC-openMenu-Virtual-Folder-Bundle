@@ -294,6 +294,24 @@ w5500_net_register(void) {
     return net_reg_device(&w5500_if);
 }
 
+/* The serial cable wants the port: the chip's polling stops and its socket closes. A DC-PicoLink cable
+ * gives the pins back to serial only after 5 ms without SPI traffic, which the receive thread never left
+ * (field log 2026-12-04: the serial cable did not answer in openMenu after the W5500 had been used).
+ * Returns 1 when the interface was running (the caller waits a moment for the cable). */
+int
+w5500_net_release(void) {
+    int was = (w5500_if.flags & NETIF_REGISTERED) != 0;
+    if (!was) {
+        return 0;
+    }
+    if (net_default_dev == &w5500_if) {
+        net_default_dev = NULL;
+    }
+    if_shutdown(&w5500_if); /* stops the receive thread, closes the socket (a no-op when never started) */
+    w5500_net_unregister();
+    return 1;
+}
+
 void
 w5500_net_unregister(void) {
     if (w5500_if.flags & NETIF_REGISTERED) {

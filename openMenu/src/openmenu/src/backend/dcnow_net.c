@@ -593,6 +593,9 @@ static int
 serial_probe(void) {
     static const char* const ok[] = {"OK"};
 
+    if (w5500_net_release()) {
+        thd_sleep(400); /* a DC-PicoLink cable moves the pins back to serial ~0.2 s after the SPI traffic stops */
+    }
     if (serial_port_open(SERIAL_PORT_BAUD) < 0) {
         return 0;
     }
