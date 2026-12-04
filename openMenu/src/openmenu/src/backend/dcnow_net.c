@@ -528,7 +528,7 @@ run_modem(void) {
  * ordinary number with "CONNECT 115200", closes the port and starts pppd on it five seconds later (crtscts, PAP with
  * any login). This is what Alien Front Online and the browsers' serial option do, and the same number and login as
  * the modem dial. */
-#define SERIAL_PROBE_TRIES   2
+#define SERIAL_PROBE_TRIES   4
 #define SERIAL_PROBE_MS      600
 #define SERIAL_CONNECT_MS    10000
 #define SERIAL_TX_TIMEOUT_MS 2000
@@ -593,9 +593,8 @@ static int
 serial_probe(void) {
     static const char* const ok[] = {"OK"};
 
-    if (w5500_net_release()) {
-        thd_sleep(400); /* a DC-PicoLink cable moves the pins back to serial ~0.2 s after the SPI traffic stops */
-    }
+    (void)w5500_net_release();
+    w5500_net_wait_quiet(500); /* a DC-PicoLink cable moves the pins back to serial after the SPI traffic stops (the chip's probe or the SD card counts too) */
     if (serial_port_open(SERIAL_PORT_BAUD) < 0) {
         return 0;
     }

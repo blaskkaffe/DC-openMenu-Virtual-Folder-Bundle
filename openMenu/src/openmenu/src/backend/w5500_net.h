@@ -17,6 +17,7 @@ void w5500_net_unregister(void);
 
 /* Stops the interface for the serial cable (no SPI polling, socket closed, unregistered). Returns 1 when it was there. */
 int w5500_net_release(void);
+void w5500_net_wait_quiet(int ms);
 
 /* The cable has a link partner (for the interface test). Only while registered and running. */
 int w5500_net_link(void);

@@ -28,8 +28,11 @@ static uint8_t rx_frame[W5500_MAX_FRAME + 16];
 static volatile int paused, sd_shares;
 static volatile uint64_t sd_last_ms;
 
+static volatile uint64_t spi_last_ms; /* the last SPI traffic of the chip (or of the SD card, sd_leave) */
+
 static void
 bus_select(int on) {
+    spi_last_ms = timer_ms_gettime64();
     scif_spi_set_cs(on ? 0 : 1); /* active low, as the SD driver uses it */
 }
 
@@ -259,7 +262,7 @@ sd_enter(void) {
 
 static void
 sd_leave(void) {
-    sd_last_ms = timer_ms_gettime64();
+    sd_last_ms = spi_last_ms = timer_ms_gettime64();
     mutex_unlock(&bus_mutex);
 }
 
@@ -298,6 +301,19 @@ w5500_net_register(void) {
  * gives the pins back to serial only after 5 ms without SPI traffic, which the receive thread never left
  * (field log 2026-12-04: the serial cable did not answer in openMenu after the W5500 had been used).
  * Returns 1 when the interface was running (the caller waits a moment for the cable). */
+/* Waits until the pins have been quiet for `ms` (at most ms in all): a DC-PicoLink cable goes back to serial only after that long without
+ * SPI traffic, and a W5500 probe or an SD access is such traffic even when no interface was ever registered. */
+void
+w5500_net_wait_quiet(int ms) {
+    for (int i = 0; i < ms; i += 20) {
+        uint64_t now = timer_ms_gettime64();
+        if (now - spi_last_ms >= (uint64_t)ms) {
+            return;
+        }
+        thd_sleep(20);
+    }
+}
+
 int
 w5500_net_release(void) {
     int was = (w5500_if.flags & NETIF_REGISTERED) != 0;
