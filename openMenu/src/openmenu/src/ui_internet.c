@@ -3143,6 +3143,9 @@ uin_draw(void) {
     for (int i = 0; i < menu->vm.count; i++) {
         const bvm_obj* o = &menu->vm.objs[menu->vm.order[i]];
         menu->scene.ovr_n = 0;
+        if (o->id == ID_BACK) { /* its colours as the BIOS: grey frame and no arrow tint unless selected (the reset above kept the model's orange) */
+            bmenu_back_style(menu, cursor == CUR_BACK, (int)anim, console_pal);
+        }
         if (o->id >= ID_KEY(0) && o->id < ID_KEY(KEYS_MAX) && key_col[o->id - ID_KEY(0)]) { /* a button of its own colour: the oval's one polygon */
             menu->scene.ovr[0].model = o->model;
             menu->scene.ovr[0].node = 0;
