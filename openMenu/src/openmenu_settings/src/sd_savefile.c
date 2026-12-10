@@ -228,6 +228,13 @@ ensure_directory_exists(const char* path) {
     return mkdir(path, 0755);
 }
 
+/* Tears SD down so nothing touches the card again until the next init. */
+static void
+sd_savefile_mark_unreadable(void) {
+    sd_savefile_shutdown();
+    sd_cached_status = SD_STATUS_UNREADABLE;
+}
+
 int8_t
 sd_savefile_init(void) {
     int ret;
@@ -243,9 +250,11 @@ sd_savefile_init(void) {
         return -1;
     }
 
-    if (sd_init() != 0) {
+    /* -1 means nothing answered the reset. Any other failure means a card is there (KOS patch sd_init_status). */
+    ret = sd_init();
+    if (ret != 0) {
         fs_fat_shutdown();
-        sd_cached_status = SD_STATUS_NOT_PRESENT;
+        sd_cached_status = ret == -1 ? SD_STATUS_NOT_PRESENT : SD_STATUS_UNREADABLE;
         return -1;
     }
 
@@ -255,7 +264,7 @@ sd_savefile_init(void) {
         sd_shutdown();
         fs_fat_shutdown();
         sd_initialized = false;
-        sd_cached_status = SD_STATUS_NOT_PRESENT;
+        sd_cached_status = SD_STATUS_UNREADABLE;
         return -1;
     }
 
@@ -274,7 +283,7 @@ sd_savefile_init(void) {
         sd_shutdown();
         fs_fat_shutdown();
         sd_initialized = false;
-        sd_cached_status = SD_STATUS_NOT_PRESENT;
+        sd_cached_status = SD_STATUS_UNREADABLE;
         return -1;
     }
 
@@ -282,7 +291,7 @@ sd_savefile_init(void) {
 
     sd_savefile_refresh_status();
 
-    return 0;
+    return sd_mounted ? 0 : -1;
 }
 
 void
@@ -338,7 +347,11 @@ sd_savefile_refresh_status(void) {
             if (attempt < max_attempts - 1) {
                 continue; /* Retry */
             }
-            /* Final attempt failed - can't open file */
+            /* Final attempt failed - can't open file. Any error but a missing file means the card cannot be read. */
+            if (errno != ENOENT && errno != ENOTDIR && !was_known_good) {
+                sd_savefile_mark_unreadable();
+                return;
+            }
             sd_cached_status = SD_STATUS_NO_FILE;
             sd_cached_version = 0;
             return;
