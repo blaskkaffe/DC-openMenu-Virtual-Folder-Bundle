@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <arch/irq.h>
 #include <arch/timer.h>
 #include <dc/biosfont.h>
 #include <dc/pvr.h>
@@ -147,6 +148,31 @@ static uint16_t text_canvas[MAX_TEXT_W * GFX_LINE_H] __attribute__((aligned(32))
 #endif
 #define OP_DMA_BYTES (128 * 1024)  /* the gradient quad only */
 #define TR_DMA_BYTES (1024 * 1024) /* two halves of 512 KB: 16000 vertices a frame */
+/* Texture uploads through the store queues. KOS 2.2 no longer refuses an SQ copy while the PVR is being fed by DMA
+ * (the vertex lists here), and the two together corrupt the texture (and the list). So each piece waits until the DMA is
+ * idle and is copied with the interrupts off, so that the next list's DMA (started from an interrupt) cannot begin halfway. */
+static void
+gfx_txr_load(const void* src, pvr_ptr_t dst, size_t n) {
+    const uint8_t* s = (const uint8_t*)src;
+    uint8_t* d = (uint8_t*)dst;
+    while (n) {
+        size_t c = n > 16384u ? 16384u : n;
+        for (;;) {
+            irq_mask_t old = irq_disable();
+            if (pvr_dma_ready()) {
+                pvr_txr_load(s, (pvr_ptr_t)d, c);
+                irq_restore(old);
+                break;
+            }
+            irq_restore(old);
+            thd_pass();
+        }
+        s += c;
+        d += c;
+        n -= c;
+    }
+}
+
 static void *op_dma_buf, *tr_dma_buf;
 static int cur_list_op = 1; /* the list pvr_prim() sends to now: 1 = OP, 0 = TR */
 static unsigned frame_bytes[2]; /* sent so far this frame, per list: never past a buffer half (KOS only asserts) */
@@ -221,7 +247,7 @@ upload_texture(const bios_texture* t, rom_tex* g) {
 
     g->ptr = pvr_mem_malloc(size);
     if (g->ptr) {
-        pvr_txr_load(staging, g->ptr, size);
+        gfx_txr_load(staging, g->ptr, size);
         g->w = t->width;
         g->h = t->height;
         g->fmt = pvr_format(t);
@@ -572,7 +598,7 @@ art_poll(void) {
                 }
                 continue;
             }
-            pvr_txr_load(j->buf + 0x20, e->tex.ptr, padded);
+            gfx_txr_load(j->buf + 0x20, e->tex.ptr, padded);
             e->band = j->box == 1 ? art_band_of(j) : 0;
             e->tex.w = j->w;
             e->tex.h = j->h;
@@ -707,7 +733,7 @@ white_tex(void) {
         }
         white.ptr = pvr_mem_malloc(sizeof(px));
         if (white.ptr) {
-            pvr_txr_load(px, white.ptr, sizeof(px));
+            gfx_txr_load(px, white.ptr, sizeof(px));
             white.w = white.h = 8;
             white.fmt = PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_NONTWIDDLED;
             white.valid = 1;
@@ -751,7 +777,7 @@ upload_argb4444(const unsigned short* px, int w, int h, rom_tex* g) {
     }
     memset(staging, 0, size);
     memcpy(staging, px, (size_t)w * (size_t)h * 2u);
-    pvr_txr_load(staging, ptr, size);
+    gfx_txr_load(staging, ptr, size);
     free(staging);
     g->ptr = ptr;
     g->w = w;
@@ -2011,7 +2037,7 @@ surface_texture(bsurf* sf) {
     int y0, y1;
     if (bsurf_take_dirty(sf, &y0, &y1)) {
         size_t row = (size_t)sf->w * 2u;
-        pvr_txr_load(sf->px + (size_t)y0 * sf->w, (uint8_t*)st->tex.ptr + (size_t)y0 * row, (size_t)(y1 - y0 + 1) * row);
+        gfx_txr_load(sf->px + (size_t)y0 * sf->w, (uint8_t*)st->tex.ptr + (size_t)y0 * row, (size_t)(y1 - y0 + 1) * row);
         stats.text_uploads++;
     }
     return &st->tex;
@@ -2280,7 +2306,7 @@ get_text_texture(const char* str) {
     memset(text_canvas, 0, (size_t)w * GFX_LINE_H * 2);
     /* the BIOS way: glyphs drawn with double thickness and a built-in shade (no drop shadow needed) */
     btext_draw(text_canvas, w, GFX_LINE_H, 0, 0, BIOS_FONT_ROM, victim->str, 0xFFFF);
-    pvr_txr_load(text_canvas, victim->ptr, (size_t)w * GFX_LINE_H * 2);
+    gfx_txr_load(text_canvas, victim->ptr, (size_t)w * GFX_LINE_H * 2);
     stats.text_uploads++;
     return victim;
 }

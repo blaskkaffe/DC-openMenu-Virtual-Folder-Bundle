@@ -91,6 +91,7 @@ void* pvr_set_vertbuf(pvr_list_t list, void* buffer, size_t len);
 pvr_ptr_t pvr_mem_malloc(size_t size);
 void pvr_mem_free(pvr_ptr_t chunk);
 void pvr_txr_load(const void* src, pvr_ptr_t dst, size_t count);
+static inline int pvr_dma_ready(void) { return 1; }
 void pvr_poly_cxt_col(pvr_poly_cxt_t* dst, pvr_list_t list);
 void pvr_poly_cxt_txr(pvr_poly_cxt_t* dst, pvr_list_t list, int textureformat, int tw, int th, pvr_ptr_t textureaddr, int filtering);
 void pvr_poly_compile(pvr_poly_hdr_t* dst, const pvr_poly_cxt_t* src);
