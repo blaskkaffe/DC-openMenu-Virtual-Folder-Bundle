@@ -3,6 +3,7 @@
 #include <strings.h>
 
 #include <dc/maple.h>
+#include <kos/dbglog.h>
 #include <kos/genwait.h>
 
 #include "vm2_api.h"
