@@ -4,6 +4,7 @@
 #include <kos/genwait.h>
 
 #include "p2m_api.h"
+#include "maple_abandon.h"
 
 #define P2M_REQ_MAX 252
 #define P2M_ANS_MAX 256
@@ -55,10 +56,8 @@ p2m_request(maple_device_t* dev, const char* lines, char* out, size_t cap) {
     dev->frame.send_buf = request_buf;
     maple_queue_frame(&dev->frame);
     if (genwait_wait(&dev->frame, "p2m_request", 300, NULL) < 0) {
-        if (dev->frame.state != MAPLE_FRAME_UNSENT) {
-            dev->frame.state = MAPLE_FRAME_VACANT; /* never coming back: release the frame */
-            return -1;
-        }
+        maple_abandon_frame(&dev->frame); /* no answer: take the frame out of the queue and release it (see maple_abandon.h) */
+        return -1;
     }
     if ((int8_t)answer_buf[0] != MAPLE_RESPONSE_DATATRF) {
         return -1;

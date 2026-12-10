@@ -4,6 +4,7 @@
 
 #include <dc/maple.h>
 #include <kos/dbglog.h>
+#include "maple_abandon.h"
 #include <kos/genwait.h>
 
 #include "vm2_api.h"
@@ -44,12 +45,9 @@ send_allinfo(maple_device_t* dev) {
 
     /* Wait for the VM2 to accept it */
     if (genwait_wait(&dev->frame, "vmu_get_allinfo", 200, NULL) < 0) {
-        if (dev->frame.state != MAPLE_FRAME_UNSENT) {
-            /* It's probably never coming back, so just unlock the frame */
-            dev->frame.state = MAPLE_FRAME_VACANT;
-            dbglog(DBG_ERROR, "send_allinfo: timeout to unit %c%c\n", dev->port + 'A', dev->unit + '0');
-            return MAPLE_ETIMEOUT;
-        }
+        maple_abandon_frame(&dev->frame); /* out of the queue too, or the controller's frame is never free again */
+        dbglog(DBG_ERROR, "send_allinfo: timeout to unit %c%c\n", dev->port + 'A', dev->unit + '0');
+        return MAPLE_ETIMEOUT;
     }
 
     return MAPLE_EOK;
@@ -100,12 +98,9 @@ wait_vm2:
 
     /* Wait for the VM2 to accept it */
     if (genwait_wait(&dev->frame, "vm2_set_id", 200, NULL) < 0) {
-        if (dev->frame.state != MAPLE_FRAME_UNSENT) {
-            /* It's probably never coming back, so just unlock the frame */
-            dev->frame.state = MAPLE_FRAME_VACANT;
-            dbglog(DBG_ERROR, "vm2_set_id: timeout to unit %c%c\n", dev->port + 'A', dev->unit + '0');
-            return -1;
-        }
+        maple_abandon_frame(&dev->frame); /* out of the queue too, or the controller's frame is never free again */
+        dbglog(DBG_ERROR, "vm2_set_id: timeout to unit %c%c\n", dev->port + 'A', dev->unit + '0');
+        return -1;
     }
 
     resp = (maple_response_t*)recv_buff;
