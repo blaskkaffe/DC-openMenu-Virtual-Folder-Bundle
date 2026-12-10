@@ -461,7 +461,7 @@ crayon_savefile_load_savedata(crayon_savefile_details_t* details) {
 #if defined(_arch_dreamcast)
 
     vmu_pkg_t pkg;
-    if (vmu_pkg_parse(data, &pkg)) {
+    if (vmu_pkg_parse(data, pkg_size, &pkg)) {
         // CRC is incorrect
         ;
     }
@@ -1332,7 +1332,7 @@ crayon_savefile_check_savedata(crayon_savefile_details_t* details, int8_t save_d
     fclose(fp);
 
     vmu_pkg_t pkg;
-    if (vmu_pkg_parse(pkg_out, &pkg)) { // CRC is incorrect
+    if (vmu_pkg_parse(pkg_out, pkg_size, &pkg)) { // CRC is incorrect
         free(pkg_out);
         return -1;
     }
