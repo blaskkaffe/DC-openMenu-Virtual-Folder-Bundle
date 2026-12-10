@@ -1,20 +1,20 @@
 diff --git a/kernel/arch/dreamcast/fs/fs_iso9660.c b/kernel/arch/dreamcast/fs/fs_iso9660.c
-index f8445cad..112086d6 100644
+index 1ec1189..9eb1b61 100644
 --- a/kernel/arch/dreamcast/fs/fs_iso9660.c
 +++ b/kernel/arch/dreamcast/fs/fs_iso9660.c
 @@ -47,6 +47,7 @@ ISO9660 systems, as these were used as references as well.
+ #include <errno.h>
  
  static int init_percd(void);
- static int percd_done;
 +static int disc_type;
+ static int percd_done;
  
  /********************************************************************************/
- /* Low-level Joliet utils */
-@@ -339,10 +340,12 @@ static int init_percd(void) {
+@@ -343,10 +344,12 @@ static int init_percd(void) {
          return -1;
      }
  
--    if((i = cdrom_read_toc(&toc, 0)) != 0)
+-    if((i = cdrom_read_toc(&toc, false)) != 0)
 +    if((i = cdrom_read_toc(&toc, (disc_type == CD_GDROM))) != 0)
          return i;
  
@@ -25,7 +25,7 @@ index f8445cad..112086d6 100644
          return -1;
  
      /* Check for joliet extensions */
-@@ -947,7 +950,7 @@ int iso_reset(void) {
+@@ -938,7 +941,7 @@ int iso_reset(void) {
  static int iso_last_status;
  static int iso_vblank_hnd;
  static void iso_vblank(uint32 evt, void *data) {

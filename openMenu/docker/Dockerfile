@@ -38,10 +38,10 @@ USER ${USER_NAME}:${USER_GROUP}
 
 RUN git clone https://github.com/KallistiOS/KallistiOS.git \
   --depth 1 \
-  -b v2.1.1 \
+  -b v2.2.2 \
   /opt/toolchains/dc/kos && \
   test "$(git -C /opt/toolchains/dc/kos rev-parse HEAD)" = \
-    "d6f42aecdfef897de019f8a82345194bec17d1c6"
+    "c23410b3aa1ba6eeb00ac21a0634952edfaa1708"
 
 RUN cd /opt/toolchains/dc/kos/utils/dc-chain && \
   make && \
