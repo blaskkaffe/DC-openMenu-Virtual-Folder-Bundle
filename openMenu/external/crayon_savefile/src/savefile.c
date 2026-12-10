@@ -461,9 +461,11 @@ crayon_savefile_load_savedata(crayon_savefile_details_t* details) {
 #if defined(_arch_dreamcast)
 
     vmu_pkg_t pkg;
+    memset(&pkg, 0, sizeof(pkg));
     if (vmu_pkg_parse(data, pkg_size, &pkg)) {
-        // CRC is incorrect
-        ;
+        /* corrupt or truncated: KOS 2.2 leaves pkg unfilled, so do not read from it */
+        free(data);
+        return -1;
     }
 
     // Check to see if pkg.data_len is actually correct or not
@@ -535,6 +537,7 @@ crayon_savefile_save_savedata(crayon_savefile_details_t* details) {
     crayon_savefile_serialise_savedata(details, data);
 
     vmu_pkg_t pkg;
+    memset(&pkg, 0, sizeof(pkg)); /* KOS 2.2 reads every field: stale stack bytes broke the header */
     strncpy(pkg.desc_long, details->strings[CRAYON_SF_STRING_LONG_DESC], 32);
     strncpy(pkg.desc_short, details->strings[CRAYON_SF_STRING_SHORT_DESC], 16);
     strncpy(pkg.app_id, details->strings[CRAYON_SF_STRING_APP_ID], 16);
