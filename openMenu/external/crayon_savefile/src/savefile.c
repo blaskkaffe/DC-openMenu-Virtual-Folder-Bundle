@@ -4,6 +4,49 @@
 char* __savefile_path = NULL;
 uint16_t __savefile_path_length = 0;
 
+#if defined(_arch_dreamcast)
+/* KOS 2.2's fs_vmu takes the VMU header off a file it reads and puts one back on a file it writes, unless the file
+ * is opened with O_META. The savefile builds and checks its own header (vmu_pkg_build / vmu_pkg_parse), so it always
+ * reads and writes the whole file as it is on the card. */
+static uint8_t*
+crayon_savefile_dc_read_raw(const char* path, int* size_out) {
+    *size_out = 0;
+    file_t f = fs_open(path, O_RDONLY | O_META);
+    if (f < 0) {
+        return NULL;
+    }
+    ssize_t total = fs_total(f);
+    if (total <= 0) {
+        fs_close(f);
+        return NULL;
+    }
+    uint8_t* data = malloc((size_t)total);
+    if (!data) {
+        fs_close(f);
+        return NULL;
+    }
+    ssize_t got = fs_read(f, data, (size_t)total);
+    fs_close(f);
+    if (got != total) {
+        free(data);
+        return NULL;
+    }
+    *size_out = (int)total;
+    return data;
+}
+
+static int
+crayon_savefile_dc_write_raw(const char* path, const uint8_t* data, int size) {
+    file_t f = fs_open(path, O_WRONLY | O_TRUNC | O_META);
+    if (f < 0) {
+        return -1;
+    }
+    ssize_t put = fs_write(f, data, (size_t)size);
+    int closed = fs_close(f); /* fs_vmu writes the file to the card here */
+    return (put == size && closed >= 0) ? 0 : -1;
+}
+#endif
+
 int8_t
 crayon_savefile_set_base_path(char* path) {
     if (__savefile_path) {
@@ -438,6 +481,15 @@ crayon_savefile_load_savedata(crayon_savefile_details_t* details) {
         return -1;
     }
 
+#if defined(_arch_dreamcast)
+
+    int pkg_size = 0;
+    uint8_t* data = crayon_savefile_dc_read_raw(savename, &pkg_size);
+    free(savename);
+    if (!data) {
+        return -1;
+    }
+#else
     // If the savefile DNE somehow, this will fail
     FILE* fp = fopen(savename, "rb");
     free(savename);
@@ -457,6 +509,7 @@ crayon_savefile_load_savedata(crayon_savefile_details_t* details) {
 
     fread(data, pkg_size, 1, fp);
     fclose(fp);
+#endif
 
 #if defined(_arch_dreamcast)
 
@@ -550,26 +603,24 @@ crayon_savefile_save_savedata(crayon_savefile_details_t* details) {
     pkg.data_len = details->savedata.size;
     pkg.data = data;
 
-    int pkg_size;
-    uint8_t* pkg_out; // Allocated in function below
-    vmu_pkg_build(&pkg, &pkg_out, &pkg_size);
+    int pkg_size = 0;
+    uint8_t* pkg_out = NULL; // Allocated in function below
+    int built = vmu_pkg_build(&pkg, &pkg_out, &pkg_size);
 
     free(data); // No longer needed
 
-    // Can't open file for some reason
-    fp = fopen(savename, "wb");
-    free(savename);
-    if (!fp) {
-        free(pkg_out);
+    if (built < 0 || !pkg_out) {
+        free(savename);
         return -1;
     }
 
-    uint8_t write_res = (fwrite(pkg_out, sizeof(uint8_t), pkg_size, fp) != pkg_size);
+    int write_res = crayon_savefile_dc_write_raw(savename, pkg_out, pkg_size);
+    free(savename);
     free(pkg_out);
-    fclose(fp);
     if (write_res) {
         return -1;
     }
+    (void)fp;
 
 #elif defined(_arch_pc)
 
@@ -1310,6 +1361,38 @@ crayon_savefile_check_savedata(crayon_savefile_details_t* details, int8_t save_d
         return -1;
     }
 
+    crayon_savefile_version_t sf_version;
+
+#if defined(_arch_dreamcast)
+
+    int pkg_size = 0;
+    uint8_t* pkg_out = crayon_savefile_dc_read_raw(savename, &pkg_size);
+    free(savename);
+
+    // File DNE
+    if (!pkg_out) {
+        return -1;
+    }
+
+    vmu_pkg_t pkg;
+    memset(&pkg, 0, sizeof(pkg));
+    if (vmu_pkg_parse(pkg_out, pkg_size, &pkg) || pkg.data_len < (int)sizeof(crayon_savefile_version_t)) { // CRC is incorrect
+        free(pkg_out);
+        return -1;
+    }
+
+    // If the version IDs don't match, then this isn't the right savefile
+    if (strcmp(pkg.app_id, details->strings[CRAYON_SF_STRING_APP_ID])) {
+        free(pkg_out);
+        return -1;
+    }
+
+    // Check to confirm the savefile version is not newer than it should be (pkg.data points into pkg_out)
+    crayon_misc_encode_to_buffer((uint8_t*)&sf_version, (uint8_t*)pkg.data, sizeof(crayon_savefile_version_t));
+    free(pkg_out);
+
+#elif defined(_arch_pc)
+
     FILE* fp = fopen(savename, "rb");
     free(savename);
 
@@ -1317,40 +1400,6 @@ crayon_savefile_check_savedata(crayon_savefile_details_t* details, int8_t save_d
     if (!fp) {
         return -1;
     }
-
-    crayon_savefile_version_t sf_version;
-
-#if defined(_arch_dreamcast)
-
-    fseek(fp, 0, SEEK_END);
-    int pkg_size = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-
-    // Surely instead of doing the below, I can just read the header + version
-    // But then again, I wouldn't be able to do the CRC check
-    ;
-
-    uint8_t* pkg_out = malloc(pkg_size);
-    fread(pkg_out, pkg_size, 1, fp);
-    fclose(fp);
-
-    vmu_pkg_t pkg;
-    if (vmu_pkg_parse(pkg_out, pkg_size, &pkg)) { // CRC is incorrect
-        free(pkg_out);
-        return -1;
-    }
-
-    free(pkg_out);
-
-    // If the version IDs don't match, then this isn't the right savefile
-    if (strcmp(pkg.app_id, details->strings[CRAYON_SF_STRING_APP_ID])) {
-        return -1;
-    }
-
-    // Check to confirm the savefile version is not newer than it should be
-    crayon_misc_encode_to_buffer((uint8_t*)&sf_version, (uint8_t*)pkg.data, sizeof(crayon_savefile_version_t));
-
-#elif defined(_arch_pc)
 
     crayon_savefile_hdr_t hdr;
 

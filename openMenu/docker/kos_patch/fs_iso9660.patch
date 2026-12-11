@@ -1,5 +1,5 @@
 diff --git a/kernel/arch/dreamcast/fs/fs_iso9660.c b/kernel/arch/dreamcast/fs/fs_iso9660.c
-index 1ec1189..9eb1b61 100644
+index 1ec1189..af64bcf 100644
 --- a/kernel/arch/dreamcast/fs/fs_iso9660.c
 +++ b/kernel/arch/dreamcast/fs/fs_iso9660.c
 @@ -47,6 +47,7 @@ ISO9660 systems, as these were used as references as well.
@@ -10,7 +10,18 @@ index 1ec1189..9eb1b61 100644
  static int percd_done;
  
  /********************************************************************************/
-@@ -343,10 +344,12 @@ static int init_percd(void) {
+@@ -272,7 +273,9 @@ static int bread_cache(cache_block_t **cache, uint32 sector) {
+     }
+ 
+     /* Load the requested block */
+-    j = cdrom_read_sectors_ex(cache[i]->data, sector + 150, 1, CDROM_READ_DMA);
++    /* openMenu: PIO, as KOS 2.1 did. A G1 DMA from the drive shares the bus with the boot ROM and the flash,
++       which the menu reads all the time (models, textures, font, settings): either side then gets garbage. */
++    j = cdrom_read_sectors_ex(cache[i]->data, sector + 150, 1, CDROM_READ_PIO);
+ 
+     if(j != ERR_OK) {
+         //dbglog(DBG_ERROR, "fs_iso9660: can't read_sectors for %d: %d\n",
+@@ -343,10 +346,12 @@ static int init_percd(void) {
          return -1;
      }
  
@@ -25,7 +36,16 @@ index 1ec1189..9eb1b61 100644
          return -1;
  
      /* Check for joliet extensions */
-@@ -938,7 +941,7 @@ int iso_reset(void) {
+@@ -699,7 +704,7 @@ static ssize_t iso_read(void * h, void *buf, size_t bytes) {
+             c = cdrom_read_sectors_ex(outbuf,
+                 fd->first_extent + (fd->ptr / 2048) + 150,
+                 thissect,
+-                CDROM_READ_DMA);
++                CDROM_READ_PIO); /* openMenu: see bread_cache() */
+ 
+             if(c != ERR_OK) {
+                 return -1;
+@@ -938,7 +943,7 @@ int iso_reset(void) {
  static int iso_last_status;
  static int iso_vblank_hnd;
  static void iso_vblank(uint32 evt, void *data) {

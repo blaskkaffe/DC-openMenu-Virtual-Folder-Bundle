@@ -404,11 +404,98 @@ ppp_terminate(void) {
     thd_sleep(400);
 }
 
+/* KOS 2.2's net_init() gives up without setting anything up (no network thread, no sockets, no TCP or UDP) when it
+ * finds no device at that moment; 2.1 started the stack regardless. PPP (serial cable, modem) registers its device
+ * only after the stack is up, so the stack never came up for it. A stand-in device that is always there is found
+ * instead, and taken out again right after. Its address is set, so net_init() asks no DHCP server through it. */
+static int
+stub_if_ok(netif_t* self) {
+    (void)self;
+    return 0;
+}
+
+static int
+stub_if_tx(netif_t* self, const uint8* data, int len, int blocking) {
+    (void)self, (void)data, (void)len, (void)blocking;
+    return NETIF_TX_ERROR;
+}
+
+static int
+stub_if_set_flags(netif_t* self, uint32 flags_and, uint32 flags_or) {
+    self->flags = (self->flags & flags_and) | flags_or;
+    return 0;
+}
+
+static int
+stub_if_set_mc(netif_t* self, const uint8* list, int count) {
+    (void)self, (void)list, (void)count;
+    return 0;
+}
+
+static netif_t stub_if;
+
+static void
+start_stack_without_device(void) {
+    memset(&stub_if, 0, sizeof(stub_if));
+    stub_if.name = "stub";
+    stub_if.descr = "openMenu stand-in";
+    stub_if.flags = NETIF_NOETH;
+    stub_if.mtu = 1500;
+    stub_if.ip_addr[0] = 127, stub_if.ip_addr[3] = 1;
+    stub_if.if_detect = stub_if_ok;
+    stub_if.if_init = stub_if_ok;
+    stub_if.if_shutdown = stub_if_ok;
+    stub_if.if_start = stub_if_ok;
+    stub_if.if_stop = stub_if_ok;
+    stub_if.if_tx = stub_if_tx;
+    stub_if.if_tx_commit = stub_if_ok;
+    stub_if.if_rx_poll = stub_if_ok;
+    stub_if.if_set_flags = stub_if_set_flags;
+    stub_if.if_set_mc = stub_if_set_mc;
+    if (net_reg_device(&stub_if) < 0) {
+        return;
+    }
+    net_init(0);
+    net_unreg_device(&stub_if);
+    if (net_default_dev == &stub_if) {
+        net_set_default(NULL);
+    }
+}
+
+/* A device registered after the stack started (a W5500 after a serial attempt or a Retry: w5500_net_release()
+ * takes it out of KOS) is never looked at by net_init() again: start it the way net_init() does. */
+static void
+start_late_devices(void) {
+    netif_t* cur;
+
+    LIST_FOREACH(cur, &net_if_list, if_list) {
+        if ((cur->flags & NETIF_RUNNING) || cur == &stub_if || (cur->name && !strcmp(cur->name, "ppp"))) {
+            continue;
+        }
+        if (cur->if_detect(cur) < 0 || cur->if_init(cur) < 0) {
+            continue;
+        }
+        if (cur->if_start(cur) < 0) {
+            cur->if_shutdown(cur);
+            continue;
+        }
+        if (net_default_dev == NULL) {
+            net_set_default(cur);
+        }
+    }
+}
+
 static void
 ensure_net_started(void) {
     if (!net_started) {
-        net_init(0);
+        /* -1 with no default device: no device was found and nothing was set up (a failed DHCP request also
+         * returns -1, but with the stack up and the device in place) */
+        if (net_init(0) < 0 && net_default_dev == NULL) {
+            start_stack_without_device();
+        }
         net_started = 1;
+    } else {
+        start_late_devices();
     }
 }
 
@@ -836,11 +923,17 @@ run_adapter(void) {
             status_push("DHCP: Requesting an address", 1);
             dhcp_line = status_last_index();
         }
-    } else if (!adapter_static && net_default_dev != NULL && net_default_dev->ip_addr[0] == 0) {
-        /* A Retry after a failed lease. The stack is up, only DHCP runs again. */
-        status_push("DHCP: Requesting an address", 1);
-        dhcp_line = status_last_index();
-        net_dhcp_request(0);
+    } else {
+        /* The stack is up already: a device registered since (a W5500 after a Retry) is started here */
+        ensure_net_started();
+        if (adapter_static) {
+            apply_static_address();
+        } else if (net_default_dev != NULL && net_default_dev->ip_addr[0] == 0) {
+            /* A Retry after a failed lease: only DHCP runs again. */
+            status_push("DHCP: Requesting an address", 1);
+            dhcp_line = status_last_index();
+            net_dhcp_request(0);
+        }
     }
     ensure_net_started();
 
