@@ -141,7 +141,8 @@ static pvr_ptr_t last_ptr;
 static int last_untextured;
 static int last_uv;  /* NJ_TEX_* flip / clamp bits of the current header */
 static int hdr_valid;
-static int on_top; /* gfx_set_on_top(): no depth test, so it is drawn over what came before */
+static int on_top; /* gfx_set_on_top(): a GFX_TOP_* level, 0 = none */
+static float on_top_lift; /* added to 1/w while it is on: the PVR's autosort puts it in front by depth */
 
 static uint16_t text_canvas[MAX_TEXT_W * GFX_LINE_H] __attribute__((aligned(32)));
 
@@ -1849,11 +1850,14 @@ ensure_header(const rom_tex* tex, pvr_ptr_t text_ptr, int text_w) {
 }
 
 void
-gfx_set_on_top(int on) {
-    on = on ? 1 : 0;
-    if (on != on_top) {
+gfx_set_on_top(int level) {
+    if (level != on_top) {
         strip_close();
-        on_top = on;
+        on_top = level;
+        /* Presort screens: the depth test is off, the order of drawing decides. Autosort screens (all but the main menu):
+         * the PVR orders by depth, so the level lifts the depth too. A mark a hair above its own model; pop-ups above
+         * every 3D object and label (1/w stays below 1 for them); the pointer and the screensaver above the pop-ups. */
+        on_top_lift = level == GFX_TOP_MARK ? 0.001f : (level == GFX_TOP_POPUP ? 1.0f : (level == GFX_TOP_CURSOR ? 2.0f : 0.0f));
         hdr_valid = 0; /* the next polygon gets a header with the new depth test */
     }
 }
@@ -1879,7 +1883,7 @@ put_vertex(float x, float y, float z, float u, float v, uint32_t argb, uint32_t 
     vert->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
     vert->x = x;
     vert->y = y;
-    vert->z = z;
+    vert->z = z + on_top_lift;
     vert->u = u;
     vert->v = v;
     vert->argb = argb;
@@ -2194,7 +2198,7 @@ sink_strip(void* user, const bscene_vtx* v, int n, bscene_texref ref) {
 static void
 sink_on_top(void* user, int on) {
     (void)user;
-    gfx_set_on_top(on);
+    gfx_set_on_top(on ? GFX_TOP_MARK : GFX_TOP_NONE);
 }
 
 static const bscene_sink the_sink = {NULL, sink_triangle, sink_text, sink_strip, sink_on_top};
@@ -2608,6 +2612,7 @@ gfx_begin_frame(uint32_t top, uint32_t bottom) {
     pvr_list_begin(PVR_LIST_TR_POLY);
     hdr_valid = 0;
     on_top = 0;
+    on_top_lift = 0.0f;
 }
 
 int

@@ -17,9 +17,12 @@ int gfx_init(const bios_rom* rom);
  * goes into the translucent list. */
 void gfx_begin_frame(uint32_t top_argb, uint32_t bottom_argb);
 
-/* 1: what is drawn from now on skips the depth test, so it covers everything drawn before it (pop-up windows over the
- * 3D objects of a screen); 0 again after it. Off at each gfx_begin_frame(). */
-void gfx_set_on_top(int on);
+/* What is drawn from now on goes over what is drawn before it, at a level: GFX_TOP_MARK a flat mark on a 3D model,
+ * GFX_TOP_POPUP pop-up windows over a screen's 3D objects and labels, GFX_TOP_CURSOR the pointer and the screensaver over
+ * everything; GFX_TOP_NONE back to normal. In both PVR sort modes (no depth test; lifted in depth). Off at each
+ * gfx_begin_frame(). */
+enum { GFX_TOP_NONE = 0, GFX_TOP_MARK, GFX_TOP_POPUP, GFX_TOP_CURSOR };
+void gfx_set_on_top(int level);
 void gfx_end_frame(void);
 
 /* How the PVR orders translucent polygons from the next gfx_begin_frame() on: 1 = autosort (sorted per pixel by

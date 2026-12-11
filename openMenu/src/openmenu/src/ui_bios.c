@@ -1498,7 +1498,7 @@ draw_popup(const char* title, const char* hint, int count, int sel, popup_name_f
     int rows = count < POPUP_ROWS ? count : POPUP_ROWS;
     float h = (float)(rows + 2) * GFX_LINE_H + 16.0f;
     const float rows_y = popup_rows_y(rows);
-    gfx_set_on_top(1); /* over the screen's 3D objects (memory cards, covers) whatever their depth */
+    gfx_set_on_top(GFX_TOP_POPUP); /* over the screen's 3D objects (memory cards, covers) whatever their depth */
     bscene_draw_panel(&menu.scene, POPUP_X - 10.0f, rows_y - 50.0f, POPUP_W + 20.0f, h + 20.0f, screen_accent(), gfx_sink());
     gfx_text(title, POPUP_X + 16.0f, rows_y - 32.0f, 0.7f, 0xFFFFFFFFu, 1);
     for (int i = 0; i < rows; i++) {
@@ -1512,7 +1512,7 @@ draw_popup(const char* title, const char* hint, int count, int sel, popup_name_f
         gfx_text(line, POPUP_X + 16.0f, y, 0.7f, col, is_sel);
     }
     gfx_text(hint, POPUP_X + 16.0f, rows_y + (float)rows * GFX_LINE_H + 2.0f, 0.7f, 0xFFA0A0A0u, 0);
-    gfx_set_on_top(0);
+    gfx_set_on_top(GFX_TOP_NONE);
 }
 
 static int
@@ -1716,7 +1716,7 @@ settings_sync(void) {
 static void
 draw_about(void) {
     char line[48];
-    gfx_set_on_top(1); /* the closing gfx_set_on_top(0) is at the end */
+    gfx_set_on_top(GFX_TOP_POPUP); /* the closing gfx_set_on_top(0) is at the end */
     bscene_draw_panel(&menu.scene, 110.0f, 90.0f, 420.0f, 270.0f, screen_accent(), gfx_sink());
     gfx_text("About", 144.0f, 108.0f, 0.7f, 0xFFFFFFFFu, 1);
 #ifdef OPENMENU_BUILD_VERSION
@@ -1731,7 +1731,7 @@ draw_about(void) {
     gfx_text("A 3D menu made from the", 144.0f, 252.0f, 0.7f, 0xFFA0A0A0u, 0);
     gfx_text("Dreamcast BIOS menu.", 144.0f, 280.0f, 0.7f, 0xFFA0A0A0u, 0);
     gfx_text("A: close", 144.0f, 316.0f, 0.7f, 0xFFA0A0A0u, 0);
-    gfx_set_on_top(0);
+    gfx_set_on_top(GFX_TOP_NONE);
 }
 
 /* Draw `text` in the menu font at its own size, in at most `max_w` pixels: a longer text is cut and ends in "..". */
@@ -2305,8 +2305,10 @@ draw_frame(void) {
     if (bench_status()[0]) { /* only while settling between steps, never in a measured frame */
         gfx_text(bench_status(), TEXT_X, STATUS_Y, 0.5f, 0xFFF0E060u, 1);
     }
+    gfx_set_on_top(GFX_TOP_CURSOR);
     draw_pointer();
     ss_draw(); /* the screensaver, over everything */
+    gfx_set_on_top(GFX_TOP_NONE);
     phase_us[2] += timer_us_gettime64() - t0;
     build_us_sum += timer_us_gettime64() - t0;
     gfx_end_frame();
