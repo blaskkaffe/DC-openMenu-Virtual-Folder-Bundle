@@ -1498,6 +1498,7 @@ draw_popup(const char* title, const char* hint, int count, int sel, popup_name_f
     int rows = count < POPUP_ROWS ? count : POPUP_ROWS;
     float h = (float)(rows + 2) * GFX_LINE_H + 16.0f;
     const float rows_y = popup_rows_y(rows);
+    gfx_set_on_top(1); /* over the screen's 3D objects (memory cards, covers) whatever their depth */
     bscene_draw_panel(&menu.scene, POPUP_X - 10.0f, rows_y - 50.0f, POPUP_W + 20.0f, h + 20.0f, screen_accent(), gfx_sink());
     gfx_text(title, POPUP_X + 16.0f, rows_y - 32.0f, 0.7f, 0xFFFFFFFFu, 1);
     for (int i = 0; i < rows; i++) {
@@ -1511,6 +1512,7 @@ draw_popup(const char* title, const char* hint, int count, int sel, popup_name_f
         gfx_text(line, POPUP_X + 16.0f, y, 0.7f, col, is_sel);
     }
     gfx_text(hint, POPUP_X + 16.0f, rows_y + (float)rows * GFX_LINE_H + 2.0f, 0.7f, 0xFFA0A0A0u, 0);
+    gfx_set_on_top(0);
 }
 
 static int
@@ -1534,6 +1536,9 @@ recent_name(int index) {
 static int vmu_menu_open;
 static int vmu_menu_slot;
 static int vmu_menu_row;
+#define VMU_MENU_ROWS 3
+static int browse_open; /* the Serial VMU save browser, opened from the VMU menu */
+static int browse_row;
 
 static void
 vmu_slot_name(int slot, char out[3]) {
@@ -1544,12 +1549,15 @@ vmu_slot_name(int slot, char out[3]) {
 
 static const char*
 vmu_menu_name(int index) {
-    return index == 0 ? "Set as Serial VMU" : "Serial VMU Off";
+    return index == 0 ? "Set as Serial VMU" : (index == 1 ? "Serial VMU Off" : "Load a Serial VMU save");
 }
 
 static int
 vmu_menu_dim(int index) {
     int on = svmu_slot();
+    if (index == 2) {
+        return !savefile_sd_available(); /* the saves are on the serial SD card */
+    }
     return index == 0 ? on == vmu_menu_slot : on < 0; /* already so */
 }
 
@@ -1558,7 +1566,62 @@ draw_vmu_menu(void) {
     char slot[3], title[32];
     vmu_slot_name(vmu_menu_slot, slot);
     snprintf(title, sizeof(title), "VMU %s%s", slot, svmu_slot() == vmu_menu_slot ? "  (Serial VMU)" : "");
-    draw_popup(title, "A: select   B: back", 2, vmu_menu_row, vmu_menu_name, vmu_menu_dim);
+    draw_popup(title, "A: select   B: back", VMU_MENU_ROWS, vmu_menu_row, vmu_menu_name, vmu_menu_dim);
+}
+
+static void
+draw_browse(void) {
+    char title[40], hint[40], slot[3];
+    int n = svmu_browse_count();
+    vmu_slot_name(vmu_menu_slot, slot);
+    if (n < 0) {
+        draw_popup("Serial VMU saves", "Reading the SD card...", 0, 0, svmu_browse_name, NULL);
+    } else if (n == 0) {
+        draw_popup("Serial VMU saves", "None on the SD card   B: back", 0, 0, svmu_browse_name, NULL);
+    } else {
+        snprintf(title, sizeof(title), "Serial VMU saves  %d/%d", browse_row + 1, n);
+        snprintf(hint, sizeof(hint), "A: copy to %s   B: back", slot);
+        draw_popup(title, hint, n, browse_row, svmu_browse_name, NULL);
+    }
+}
+
+static void
+close_browse(void) {
+    browse_open = 0;
+    svmu_browse_close();
+}
+
+static void
+handle_browse(button_t b) {
+    int n = svmu_browse_count();
+    int row = browse_row;
+    switch (b) {
+        case BTN_UP: row = n > 0 ? (row + n - 1) % n : 0; break;
+        case BTN_DOWN: row = n > 0 ? (row + 1) % n : 0; break;
+        case BTN_PAGE_UP: row = row - POPUP_ROWS < 0 ? 0 : row - POPUP_ROWS; break;
+        case BTN_PAGE_DOWN: row = n > 0 ? (row + POPUP_ROWS > n - 1 ? n - 1 : row + POPUP_ROWS) : 0; break;
+        case BTN_A:
+        case BTN_START:
+            if (n <= 0) {
+                sound_sfx(BAUDIO_SFX_ERROR);
+                break;
+            }
+            sound_sfx(BAUDIO_SFX_CONFIRM);
+            svmu_begin_load(browse_row, vmu_menu_slot); /* the Serial VMU popup asks and copies */
+            close_browse();
+            break;
+        case BTN_B:
+        case BTN_X:
+            sound_sfx(BAUDIO_SFX_CANCEL);
+            close_browse();
+            vmu_menu_open = 1; /* back to the card's menu */
+            break;
+        default: break;
+    }
+    if (row != browse_row && n > 0) {
+        browse_row = row;
+        sound_sfx(BAUDIO_SFX_CURSOR);
+    }
 }
 
 static void
@@ -1566,7 +1629,8 @@ handle_vmu_menu(button_t b) {
     switch (b) {
         case BTN_UP:
         case BTN_DOWN: {
-            int row = b == BTN_UP ? 0 : 1;
+            int row = b == BTN_UP ? (vmu_menu_row > 0 ? vmu_menu_row - 1 : 0)
+                                  : (vmu_menu_row < VMU_MENU_ROWS - 1 ? vmu_menu_row + 1 : VMU_MENU_ROWS - 1);
             if (row != vmu_menu_row) {
                 vmu_menu_row = row;
                 sound_sfx(BAUDIO_SFX_CURSOR);
@@ -1578,6 +1642,18 @@ handle_vmu_menu(button_t b) {
             char slot[3], text[32];
             if (vmu_menu_dim(vmu_menu_row)) {
                 sound_sfx(BAUDIO_SFX_ERROR);
+                break;
+            }
+            if (vmu_menu_row == 2) {
+                if (svmu_browse_start() != 0) {
+                    sound_sfx(BAUDIO_SFX_ERROR);
+                    show_notice("Serial SD card not found");
+                    break;
+                }
+                sound_sfx(BAUDIO_SFX_ENTER);
+                vmu_menu_open = 0;
+                browse_open = 1;
+                browse_row = 0;
                 break;
             }
             if (vmu_menu_row == 0) {
@@ -1640,6 +1716,7 @@ settings_sync(void) {
 static void
 draw_about(void) {
     char line[48];
+    gfx_set_on_top(1); /* the closing gfx_set_on_top(0) is at the end */
     bscene_draw_panel(&menu.scene, 110.0f, 90.0f, 420.0f, 270.0f, screen_accent(), gfx_sink());
     gfx_text("About", 144.0f, 108.0f, 0.7f, 0xFFFFFFFFu, 1);
 #ifdef OPENMENU_BUILD_VERSION
@@ -1654,6 +1731,7 @@ draw_about(void) {
     gfx_text("A 3D menu made from the", 144.0f, 252.0f, 0.7f, 0xFFA0A0A0u, 0);
     gfx_text("Dreamcast BIOS menu.", 144.0f, 280.0f, 0.7f, 0xFFA0A0A0u, 0);
     gfx_text("A: close", 144.0f, 316.0f, 0.7f, 0xFFA0A0A0u, 0);
+    gfx_set_on_top(0);
 }
 
 /* Draw `text` in the menu font at its own size, in at most `max_w` pixels: a longer text is cut and ends in "..". */
@@ -2162,6 +2240,9 @@ draw_frame(void) {
         if (vmu_menu_open) {
             draw_vmu_menu();
         }
+        if (browse_open) {
+            draw_browse();
+        }
     } else if (screen == SCREEN_MUSIC) {
         bscene_draw_background(&menu.bg, gfx_sink());
         bcd_draw(&cdp, gfx_sink());
@@ -2431,10 +2512,19 @@ svmu_tick(void) {
             }
             break;
         }
-        case SVMU_CLOSE:
+        case SVMU_CLOSE: {
             svmu_item = NULL;
             svmu_finish();
+            int dev = svmu_take_loaded(); /* the save browser's copy is done */
+            if (dev >= 0) {
+                char slot[3], text[40];
+                vmu_slot_name(dev, slot);
+                snprintf(text, sizeof(text), "Save copied to VMU %s", slot);
+                show_notice(text);
+                uif_reload_card(dev);
+            }
             break;
+        }
         default: break;
     }
 }
@@ -3044,6 +3134,9 @@ bench_apply(const bench_cmd* c) {
         snprintf(line, sizeof(line), "forced back to the main menu from %s", log_label());
         serial_log_block("bench", line);
         recent_open = options_open = viewmenu_open = viewer_open = settings_popup = about_open = report_page = vmu_menu_open = 0;
+        if (browse_open) {
+            close_browse();
+        }
         if (screen == SCREEN_SETTINGS || screen == SCREEN_DATETIME) {
             uis_commit();
         }
@@ -3166,8 +3259,11 @@ apply_hover(void) {
         popup_rows = uis_choice_count(page.cursor);
         popup_cur = &settings_popup_sel;
     } else if (vmu_menu_open && screen == SCREEN_FILE) {
-        popup_rows = 2;
+        popup_rows = VMU_MENU_ROWS;
         popup_cur = &vmu_menu_row;
+    } else if (browse_open && screen == SCREEN_FILE) {
+        popup_rows = svmu_browse_count() > 0 ? svmu_browse_count() : 0;
+        popup_cur = &browse_row;
     }
     if (popup_cur) {
         int sel = *popup_cur;
@@ -3409,7 +3505,9 @@ ui_bios_run(const bios_rom* rom) {
             if (b == BTN_A && pointer.clicked && !files_over) {
                 b = BTN_NONE; /* a click on nothing does nothing */
             }
-            if (vmu_menu_open) {
+            if (browse_open) {
+                handle_browse(b);
+            } else if (vmu_menu_open) {
                 handle_vmu_menu(b);
             } else if (b == BTN_X && uif_grid_slot() >= 0) {
                 vmu_menu_slot = uif_grid_slot();

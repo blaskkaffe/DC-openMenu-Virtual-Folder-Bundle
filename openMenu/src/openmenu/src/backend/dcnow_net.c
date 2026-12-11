@@ -686,10 +686,22 @@ serial_probe(void) {
         return 0;
     }
     w5500_net_share_with_sd(); /* an SD card access pauses the serial link meanwhile (serial_port_sd_enter) */
+    /* A DC-PicoLink cable goes back to serial about 200 ms after the Dreamcast lets go of the CTS line, which the SPI
+     * clock (SD card, W5500) drove until the port opened just now: an AT before that is lost. */
+    thd_sleep(300);
     for (int i = 0; i < SERIAL_PROBE_TRIES; i++) {
         if (serial_port_command("AT", ok, 1, SERIAL_PROBE_MS, &cancel_requested, NULL, 0) == 0) {
             return 1;
         }
+    }
+    {
+        /* what the port saw, for a report: nothing at all, garbage (speed), or CTS held off */
+        uint32_t rx, errs, blocked;
+        char line[64];
+        serial_port_stats(&rx, &errs, &blocked);
+        snprintf(line, sizeof(line), "Serial: no OK (got %u B, %u err, CTS off %u)", (unsigned)rx, (unsigned)errs,
+                 (unsigned)blocked);
+        status_push(line, 0);
     }
     serial_port_close();
     return 0;

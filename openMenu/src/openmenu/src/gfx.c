@@ -141,6 +141,7 @@ static pvr_ptr_t last_ptr;
 static int last_untextured;
 static int last_uv;  /* NJ_TEX_* flip / clamp bits of the current header */
 static int hdr_valid;
+static int on_top; /* gfx_set_on_top(): no depth test, so it is drawn over what came before */
 
 static uint16_t text_canvas[MAX_TEXT_W * GFX_LINE_H] __attribute__((aligned(32)));
 
@@ -1812,6 +1813,9 @@ send_header_tr(const rom_tex* tex, pvr_ptr_t text_ptr, int text_w, int uv) {
         /* Text and flat panels: their transparent parts must not hide what is drawn later. */
         cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
     }
+    if (on_top) {
+        cxt.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+    }
     submit_header(&cxt);
     stats.headers++;
 }
@@ -1842,6 +1846,16 @@ ensure_header_uv(const rom_tex* tex, pvr_ptr_t text_ptr, int text_w, int uv) {
 static void
 ensure_header(const rom_tex* tex, pvr_ptr_t text_ptr, int text_w) {
     ensure_header_uv(tex, text_ptr, text_w, 0);
+}
+
+void
+gfx_set_on_top(int on) {
+    on = on ? 1 : 0;
+    if (on != on_top) {
+        strip_close();
+        on_top = on;
+        hdr_valid = 0; /* the next polygon gets a header with the new depth test */
+    }
 }
 
 /* 16:9: the picture is squeezed to 3/4 of its width around the centre; a wide TV stretches it back. */
@@ -2587,6 +2601,7 @@ gfx_begin_frame(uint32_t top, uint32_t bottom) {
     cur_list_op = 0;
     pvr_list_begin(PVR_LIST_TR_POLY);
     hdr_valid = 0;
+    on_top = 0;
 }
 
 int

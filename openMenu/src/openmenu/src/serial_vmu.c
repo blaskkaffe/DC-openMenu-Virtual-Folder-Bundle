@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -20,6 +21,7 @@
 #include <dc/maple.h>
 #include <dc/maple/vmu.h>
 #include <fat/fs_fat.h>
+#include <kos/fs.h>
 #include <kos/thread.h>
 #define SVMU_SD "/sd"
 #define SVMU_EMPTY_VMU "/cd/EMPTY.VMU" /* a BIOS-formatted blank card, on the menu disc */
@@ -34,10 +36,10 @@
 #define MAX_CHOICES 8
 
 enum { ASK_NONE, ASK_NO_SD, ASK_NO_VMU, ASK_FIRST_TIME, ASK_CORRUPT, ASK_WIPE, ASK_RESTORE_FAILED, ASK_BACKUP_FAILED,
-       ASK_BACKUP_NO_VMU, ASK_PENDING, ASK_SLOT };
+       ASK_BACKUP_NO_VMU, ASK_PENDING, ASK_SLOT, ASK_LOAD_CONFIRM, ASK_LOAD_FAILED };
 enum { ACT_CANCEL, ACT_PLAIN, ACT_ASIS, ACT_WIPE_ASK, ACT_WIPE, ACT_RETRY, ACT_SKIP, ACT_DISCARD, ACT_BACK, ACT_BACKUP_NOW,
-       ACT_OVERWRITE, ACT_SLOT_1 /* ... ACT_SLOT_1 + 4 */ };
-enum { MODE_RESTORE, MODE_BACKUP, MODE_WIPE };
+       ACT_OVERWRITE, ACT_LOAD, ACT_SLOT_1 /* ... ACT_SLOT_1 + 4 */ };
+enum { MODE_RESTORE, MODE_BACKUP, MODE_WIPE, MODE_LOAD };
 
 static struct {
     svmu_phase phase;
@@ -57,6 +59,7 @@ static struct {
     int act[MAX_CHOICES];
     char slot_text[NUM_SLOTS][64];
 } s;
+static int loaded_device = -1; /* the card a save browser copy went to (svmu_take_loaded) */
 
 /* ---- Paths and the files ---- */
 
@@ -303,6 +306,14 @@ ask(int kind) {
             set_ask(kind, "The last game's VMU is not backed up", 3, "Back it up now", ACT_BACKUP_NOW, "Overwrite it", ACT_OVERWRITE,
                     "Cancel", ACT_CANCEL, NULL, 0);
             break;
+        case ASK_LOAD_CONFIRM:
+            snprintf(msg, sizeof(msg), "Overwrite the VMU in %s?", dev);
+            set_ask(kind, msg, 2, "Yes, copy the save to it", ACT_LOAD, "No", ACT_CANCEL, NULL, 0, NULL, 0);
+            break;
+        case ASK_LOAD_FAILED:
+            snprintf(msg, sizeof(msg), "Could not copy to the VMU in %s", dev);
+            set_ask(kind, msg, 2, "Try again", ACT_RETRY, "Cancel", ACT_CANCEL, NULL, 0, NULL, 0);
+            break;
         case ASK_BACKUP_NO_VMU:
             snprintf(msg, sizeof(msg), "No VMU in slot %s to back up", dev);
             set_ask(kind, msg, 3, "Try again", ACT_RETRY, "Skip for now", ACT_SKIP, "Discard the backup", ACT_DISCARD, NULL, 0);
@@ -442,6 +453,31 @@ start_wipe(void) {
     snprintf(s.message, sizeof(s.message), "Erasing the VMU");
 }
 
+/* The save browser's copy: an image of the SD card onto a card, nothing started. */
+static void
+start_load_flow(void) {
+    free_buffer();
+    if (!savefile_sd_available()) {
+        ask(ASK_NO_SD);
+        return;
+    }
+    if (!vmu_present(s.device)) {
+        ask(ASK_LOAD_FAILED);
+        return;
+    }
+    char path[256];
+    slot_path(s.serial, s.slot, path, sizeof(path));
+    s.buffer = malloc(TOTAL_SIZE);
+    if (!s.buffer || read_image(path, s.buffer) != 0) {
+        ask(ASK_LOAD_FAILED);
+        return;
+    }
+    s.mode = MODE_LOAD;
+    s.block = 0;
+    s.phase = SVMU_BUSY;
+    snprintf(s.message, sizeof(s.message), "Copying the save to the VMU");
+}
+
 static void
 go_launch(void) {
     free_buffer();
@@ -502,6 +538,8 @@ xfer_finish(int rc) {
     if (rc == XFER_VMU_FAILED) {
         if (s.mode == MODE_BACKUP) {
             ask(ASK_BACKUP_FAILED);
+        } else if (s.mode == MODE_LOAD) {
+            ask(ASK_LOAD_FAILED);
         } else if (s.mode == MODE_WIPE) {
             go_launch(); /* the wipe did not work: start anyway, as 1.7.1 */
         } else {
@@ -517,6 +555,10 @@ xfer_finish(int rc) {
         write_title(s.serial, s.name);
         free_buffer();
         clear_lastdisc();
+        s.phase = SVMU_CLOSE;
+    } else if (s.mode == MODE_LOAD) {
+        free_buffer();
+        loaded_device = s.device;
         s.phase = SVMU_CLOSE;
     } else {
         go_launch();
@@ -628,7 +670,16 @@ svmu_choose(int index) {
         case ACT_WIPE_ASK: s.ask_return = s.ask; ask(ASK_WIPE); break;
         case ACT_WIPE: start_wipe(); break;
         case ACT_BACK: ask(s.ask_return ? s.ask_return : ASK_FIRST_TIME); break;
-        case ACT_RETRY: backup ? start_backup_flow() : start_restore_flow(); break;
+        case ACT_RETRY:
+            if (s.ask == ASK_LOAD_FAILED) {
+                start_load_flow();
+            } else if (backup) {
+                start_backup_flow();
+            } else {
+                start_restore_flow();
+            }
+            break;
+        case ACT_LOAD: start_load_flow(); break;
         case ACT_BACKUP_NOW: { /* back the last game's VMU up first; the game is started again afterwards */
             char text[32];
             if (read_lastdisc(text, sizeof(text))) {
@@ -675,4 +726,196 @@ void
 svmu_finish(void) {
     free_buffer();
     s.phase = SVMU_OFF;
+}
+
+/* ---- The save browser (File screen: X on a card, "Load a Serial VMU save") ---- */
+
+#define BROWSE_MAX 256
+
+typedef struct {
+    char serial[16];
+    char title[40];
+    int slot;
+    time_t when;
+    char line[64];
+} browse_entry;
+
+static browse_entry* browse;
+static volatile int browse_n = -1; /* -1 while the SD card is read */
+static volatile int browse_state;  /* 0 idle, 1 reading, 2 done */
+#ifndef SVMU_HOST_TEST
+static kthread_t* browse_thd;
+#endif
+
+static int
+browse_cmp(const void* a, const void* b) {
+    const browse_entry *x = a, *y = b;
+    int c = strcasecmp(x->title, y->title);
+    return c ? c : (x->slot - y->slot);
+}
+
+/* The game's name: the game list's, else TITLE.TXT (written at each restore), else the serial. */
+static void
+browse_title(const char* serial, char* out, size_t size) {
+    const gd_item* g = list_find_by_product(serial);
+    if (g && g->name[0]) {
+        snprintf(out, size, "%s", g->name);
+        return;
+    }
+    char path[256], text[40] = "";
+    snprintf(path, sizeof(path), "%s/%s/TITLE.TXT", SAVES_DIR, serial);
+    int fd = open(path, O_RDONLY);
+    if (fd >= 0) {
+        ssize_t n = read(fd, text, sizeof(text) - 1);
+        close(fd);
+        text[n > 0 ? n : 0] = '\0';
+        char* end = strpbrk(text, "\r\n");
+        if (end) {
+            *end = '\0';
+        }
+    }
+    snprintf(out, size, "%s", text[0] ? text : serial);
+}
+
+/* Adds the images of one game's folder (SLOT1..5.VMU of the full size). */
+static void
+browse_folder(const char* serial, int* n) {
+#ifndef SVMU_HOST_TEST
+    char path[256], title[40];
+    int have_title = 0;
+    snprintf(path, sizeof(path), "%s/%s", SAVES_DIR, serial);
+    file_t d = fs_open(path, O_RDONLY | O_DIR);
+    if (d < 0) {
+        return;
+    }
+    const dirent_t* e;
+    while ((e = fs_readdir(d)) != NULL && *n < BROWSE_MAX) {
+        int slot;
+        char rest[8];
+        if (e->size != TOTAL_SIZE || sscanf(e->name, "%*[Ss]%*[Ll]%*[Oo]%*[Tt]%d.%7s", &slot, rest) != 2 || slot < 1 || slot > NUM_SLOTS
+            || strcasecmp(rest, "VMU") != 0) {
+            continue;
+        }
+        if (!have_title) {
+            browse_title(serial, title, sizeof(title));
+            have_title = 1;
+        }
+        browse_entry* b = &browse[*n];
+        snprintf(b->serial, sizeof(b->serial), "%s", serial);
+        snprintf(b->title, sizeof(b->title), "%s", title);
+        b->slot = slot;
+        b->when = e->time;
+        (*n)++;
+    }
+    fs_close(d);
+#else
+    (void)serial;
+    (void)n;
+#endif
+}
+
+static void*
+browse_main(void* param) {
+    (void)param;
+    int n = 0;
+#ifndef SVMU_HOST_TEST
+    file_t d = fs_open(SAVES_DIR, O_RDONLY | O_DIR);
+    if (d >= 0) {
+        char names[BROWSE_MAX][16];
+        int folders = 0;
+        const dirent_t* e;
+        while ((e = fs_readdir(d)) != NULL && folders < BROWSE_MAX) {
+            if (e->name[0] == '.' || !(e->attr & O_DIR) || strlen(e->name) >= sizeof(names[0])) {
+                continue;
+            }
+            snprintf(names[folders++], sizeof(names[0]), "%s", e->name);
+        }
+        fs_close(d); /* the folders are read after the listing: one directory open at a time on the card */
+        for (int i = 0; i < folders && n < BROWSE_MAX; i++) {
+            browse_folder(names[i], &n);
+        }
+    }
+#endif
+    qsort(browse, (size_t)n, sizeof(browse[0]), browse_cmp);
+    for (int i = 0; i < n; i++) {
+        browse_entry* b = &browse[i];
+        char when[16] = "";
+        struct tm* tm = b->when > 0 ? localtime(&b->when) : NULL;
+        if (tm) {
+            snprintf(when, sizeof(when), "%04d-%02d-%02d", tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday);
+        }
+        snprintf(b->line, sizeof(b->line), "%.20s  S%d  %s", b->title, b->slot, when);
+    }
+    browse_n = n;
+    browse_state = 2;
+    return NULL;
+}
+
+int
+svmu_browse_start(void) {
+    svmu_browse_close();
+    if (!savefile_sd_available()) {
+        return -1;
+    }
+    browse = calloc(BROWSE_MAX, sizeof(browse[0]));
+    if (!browse) {
+        return -1;
+    }
+    browse_n = -1;
+    browse_state = 1;
+#ifndef SVMU_HOST_TEST
+    browse_thd = thd_create(0, browse_main, NULL);
+    if (!browse_thd) {
+        browse_main(NULL); /* no thread: read it here */
+    }
+#else
+    browse_main(NULL);
+#endif
+    return 0;
+}
+
+int
+svmu_browse_count(void) {
+    return browse_state == 2 ? browse_n : -1;
+}
+
+const char*
+svmu_browse_name(int index) {
+    return browse_state == 2 && index >= 0 && index < browse_n ? browse[index].line : "";
+}
+
+void
+svmu_browse_close(void) {
+#ifndef SVMU_HOST_TEST
+    if (browse_thd) {
+        thd_join(browse_thd, NULL);
+        browse_thd = NULL;
+    }
+#endif
+    free(browse);
+    browse = NULL;
+    browse_n = -1;
+    browse_state = 0;
+}
+
+void
+svmu_begin_load(int index, int device) {
+    if (svmu_browse_count() <= index || index < 0 || device < 0) {
+        return;
+    }
+    const browse_entry* b = &browse[index];
+    free_buffer();
+    memset(&s, 0, sizeof(s));
+    snprintf(s.serial, sizeof(s.serial), "%s", b->serial);
+    snprintf(s.name, sizeof(s.name), "%s", b->title);
+    s.slot = b->slot;
+    s.device = device;
+    ask(ASK_LOAD_CONFIRM);
+}
+
+int
+svmu_take_loaded(void) {
+    int d = loaded_device;
+    loaded_device = -1;
+    return d;
 }

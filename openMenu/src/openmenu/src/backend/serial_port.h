@@ -22,6 +22,8 @@ int serial_port_is_open(void);
 /* Around every SD card access (sd_savefile bus hooks): the card and the serial link take turns on the pins. Both are
  * harmless when the port is not open (enter still puts the pins back in SD mode). */
 void serial_port_sd_enter(void);
+/* Since the port was opened: bytes received, receive errors (framing, overrun...), writes given up because CTS stayed off. */
+void serial_port_stats(uint32_t* rx, uint32_t* errors, uint32_t* tx_blocked);
 void serial_port_sd_leave(void);
 
 /* Writes everything or gives up after timeout_ms without room in the FIFO (the peer holds CTS). Returns 0 or -1. */

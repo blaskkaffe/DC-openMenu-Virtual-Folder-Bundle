@@ -498,6 +498,13 @@ uif_hover(float x, float y) {
     return left ? 0 : bfs_point(&fs, x, y);
 }
 
+void
+uif_reload_card(int slot) {
+    if (slot >= 0 && slot < BFS_SLOTS && present[slot]) {
+        queue_card_read(slot);
+    }
+}
+
 int
 uif_grid_slot(void) {
     if (left || fs.state != 1 || fs.g_state != 2 || fs.layer != 0 || fs.p_state != 0 || fs.m_state != 0 || fs.changed > 0) {

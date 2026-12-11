@@ -38,9 +38,11 @@ static volatile int ring_head = 0, ring_tail = 0, ring_count = 0, ring_paused = 
 static int port_open = 0;
 static int port_baud = 0;
 static volatile int sd_suspended = 0; /* the SD card has the pins (serial_port_sd_enter) */
+static volatile uint32_t stat_rx, stat_err, stat_tx_blocked; /* since the port was opened (serial_port_stats) */
 
 static void
 ring_push(uint8_t c) {
+    stat_rx++;
     if (ring_count >= RING_SIZE) {
         return; /* full: the byte is lost, PPP's checksum drops the frame */
     }
@@ -74,6 +76,7 @@ err_irq(irq_t src, irq_context_t* cxt, void* data) {
     (void)src;
     (void)cxt;
     (void)data;
+    stat_err++;
     if (SCFSR2 & 0x9c) { /* ER, BRK, FER, PER: keep what is in the FIFO, clear the flags */
         drain_fifo();
         SCFSR2 &= ~0x9c;
@@ -106,6 +109,7 @@ serial_port_open(int baud) {
     thd_sleep(10); /* let the port settle; sleeping, not a busy loop: the menu thread must get the CPU at each frame */
 
     ring_head = ring_tail = ring_count = ring_paused = 0;
+    stat_rx = stat_err = stat_tx_blocked = 0;
     irq_state = irq_disable();
     SCFCR2 = 0x48; /* out of reset, RTS/CTS (MCE), receive trigger at 4 */
     SCSPTR2 = 0;
@@ -166,7 +170,11 @@ serial_port_write(const uint8_t* data, size_t len, int timeout_ms) {
         if (!(SCFSR2 & 0x20)) {
             uint64_t start = timer_ms_gettime64();
             while (!(SCFSR2 & 0x20)) {
-                if (sd_suspended || (int)(timer_ms_gettime64() - start) >= timeout_ms) {
+                if (sd_suspended) {
+                    return -1;
+                }
+                if ((int)(timer_ms_gettime64() - start) >= timeout_ms) {
+                    stat_tx_blocked++;
                     return -1;
                 }
                 thd_pass();
@@ -223,6 +231,13 @@ serial_port_sd_leave(void) {
     SCSCR2 = 0x30 | 0x48; /* TE, RE, receive and receive-error interrupts */
     sd_suspended = 0;
     irq_restore(irq_state);
+}
+
+void
+serial_port_stats(uint32_t* rx, uint32_t* errors, uint32_t* tx_blocked) {
+    *rx = stat_rx;
+    *errors = stat_err;
+    *tx_blocked = stat_tx_blocked;
 }
 
 size_t

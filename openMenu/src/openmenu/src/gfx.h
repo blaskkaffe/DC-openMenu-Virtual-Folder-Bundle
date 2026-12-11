@@ -16,6 +16,10 @@ int gfx_init(const bios_rom* rom);
 /* One frame: gradient first, then everything drawn through gfx_sink()/gfx_text()
  * goes into the translucent list. */
 void gfx_begin_frame(uint32_t top_argb, uint32_t bottom_argb);
+
+/* 1: what is drawn from now on skips the depth test, so it covers everything drawn before it (pop-up windows over the
+ * 3D objects of a screen); 0 again after it. Off at each gfx_begin_frame(). */
+void gfx_set_on_top(int on);
 void gfx_end_frame(void);
 
 /* How the PVR orders translucent polygons from the next gfx_begin_frame() on: 1 = autosort (sorted per pixel by
