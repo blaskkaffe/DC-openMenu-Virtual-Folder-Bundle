@@ -8,6 +8,7 @@
 #include <dc/maple/vmu.h>
 #include <dc/vmufs.h>
 
+#include "rom_access.h"
 #include "vmu_files.h"
 
 static maple_device_t*
@@ -247,7 +248,7 @@ vf_colour_argb(int index) {
 }
 
 /* The icon shapes of the BIOS are 129 monochrome 32x32 pictures in its font ROM; shape n is picture n + 5. */
-#define ICON_TABLE ((const uint8_t*)(0xA0100020u + 0x7EF30u))
+#define ICON_TABLE (om_rom_base + 0x100020u + 0x7EF30u) /* in the RAM copy of the boot ROM (rom_access.h) */
 
 void
 vf_icon_shape_picture(int shape, unsigned short fg, unsigned short bg, unsigned short out[32 * 32]) {

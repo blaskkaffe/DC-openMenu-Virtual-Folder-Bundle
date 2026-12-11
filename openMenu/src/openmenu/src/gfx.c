@@ -27,13 +27,14 @@
 #include <texture/serial_sanitize.h>
 
 #include "gfx.h"
+#include "rom_access.h"
 
 #ifndef GFX_REGION_BYTE /* the console's region byte, set by the BIOS (gfx_host_test has its own) */
 #define GFX_REGION_BYTE (*(volatile uint8_t*)0x8C000072)
 #endif
 
 #ifndef BIOS_FONT_ROM /* gfx_host_test puts its own bytes here */
-#define BIOS_FONT_ROM ((const uint8_t*)0xA0100020u) /* what syscall_font_address() returns */
+#define BIOS_FONT_ROM (om_rom_base + BTEXT_FONT_OFFSET) /* what syscall_font_address() returns, in the RAM copy (rom_access.h) */
 #endif
 
 #define MAX_LOGO_FILE (256 * 1024)

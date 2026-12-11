@@ -22,6 +22,7 @@
 #include <openmenu_savefile.h>
 #include <openmenu_settings.h>
 
+#include "rom_access.h"
 #include "dbglog.h"
 #include "favorites.h"
 #include "serial_log.h"
@@ -51,10 +52,12 @@ main(int argc, char* argv[]) {
     dbglog_boot("video", (unsigned)timer_ms_gettime64());
     bfont_set_encoding(BFONT_CODE_ISO8859_1);
 
-    /* The boot ROM is memory mapped (uncached) at 0xA0000000. */
+    /* The boot ROM is memory mapped (uncached) at 0xA0000000; the menu works from a copy in RAM (rom_access.h: a disc
+     * read by DMA and a ROM read must not meet), which is cached memory too. */
     static bios_rom rom;
     char status[64];
-    int rom_err = bios_rom_init(&rom, (const void*)0xA0000000, BIOS_ROM_SIZE);
+    (void)om_rom_copy();
+    int rom_err = bios_rom_init(&rom, om_rom_base, BIOS_ROM_SIZE);
     if (rom_err == BIOS_ROM_OK) {
         snprintf(status, sizeof(status), "BIOS %s", rom.revision);
     } else {

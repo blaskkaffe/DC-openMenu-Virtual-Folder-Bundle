@@ -1,6 +1,7 @@
 #include <kos.h>
 
 #include "backend/gdemu_sdk.h"
+#include "rom_access.h"
 
 #define ATA_SR_BSY           0x80
 #define ATA_SR_DRDY          0x40
@@ -87,7 +88,7 @@ ata_not_busy(void) {
 
 /* -1: the drive did not answer in time; otherwise the ERR bit of the status (0 = done) */
 static int
-send_packet_command(uint16_t* cmd_buff) {
+send_packet_command_unlocked(uint16_t* cmd_buff) {
     if (g1_ata_wait_bsydrq() != 0) {
         return -1;
     }
@@ -112,7 +113,7 @@ send_packet_command(uint16_t* cmd_buff) {
 }
 
 static int
-send_packet_data_command(uint16_t* cmd_buff, uint16_t* buffer, uint32_t* size) {
+send_packet_data_command_unlocked(uint16_t* cmd_buff, uint16_t* buffer, uint32_t* size) {
     if (size) {
         *size = 0;
     }
@@ -160,6 +161,23 @@ send_packet_data_command(uint16_t* cmd_buff, uint16_t* buffer, uint32_t* size) {
     (void)IN32(G1_ATA_STATUS_REG);
 
     return (IN8(G1_ATA_ALTSTATUS) & ATA_SR_ERR);
+}
+
+/* The drive's registers are KOS's too (its disc reads, by DMA in KOS 2.2): a command goes in only under its G1 lock. */
+static int
+send_packet_command(uint16_t* cmd_buff) {
+    om_g1_lock();
+    int rc = send_packet_command_unlocked(cmd_buff);
+    om_g1_unlock();
+    return rc;
+}
+
+static int
+send_packet_data_command(uint16_t* cmd_buff, uint16_t* buffer, uint32_t* size) {
+    om_g1_lock();
+    int rc = send_packet_data_command_unlocked(cmd_buff, buffer, size);
+    om_g1_unlock();
+    return rc;
 }
 
 /* return 8 byte: 00 00 09 01 00 00 14 05

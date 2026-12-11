@@ -11,6 +11,7 @@ endif()
 
 set(OPENMENU_SOURCES
         src/main.c
+        src/rom_access.c
         src/bg_palette.c
         src/clock.c
         src/clock_math.c
@@ -104,6 +105,11 @@ target_include_directories(openmenu
         src
 )
 
+# Every flashrom_*() call goes through rom_access.c, which holds KOS's G1 lock: a disc read by DMA must not run meanwhile.
+target_link_options(openmenu PRIVATE
+        "-Wl,--wrap=flashrom_info,--wrap=flashrom_read,--wrap=flashrom_write,--wrap=flashrom_delete"
+        "-Wl,--wrap=flashrom_get_block,--wrap=flashrom_get_syscfg,--wrap=flashrom_get_region"
+        "-Wl,--wrap=flashrom_get_ispcfg,--wrap=flashrom_get_pw_ispcfg")
 target_link_libraries(openmenu
         PRIVATE
         bios_engine
