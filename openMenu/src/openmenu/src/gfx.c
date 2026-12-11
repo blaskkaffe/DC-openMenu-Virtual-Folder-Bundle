@@ -2183,7 +2183,7 @@ sink_strip(void* user, const bscene_vtx* v, int n, bscene_texref ref) {
             vert->flags = PVR_CMD_VERTEX;
             vert->x = aspect_bypass ? v->x : 320.0f + (v->x - 320.0f) * aspect_x;
             vert->y = v->y;
-            vert->z = v->invw;
+            vert->z = v->invw + on_top_lift;
             vert->u = v->u;
             vert->v = v->v;
             vert->argb = v->argb;
