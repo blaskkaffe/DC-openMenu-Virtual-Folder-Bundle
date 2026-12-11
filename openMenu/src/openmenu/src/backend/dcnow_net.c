@@ -685,6 +685,7 @@ serial_probe(void) {
     if (serial_port_open(SERIAL_PORT_BAUD) < 0) {
         return 0;
     }
+    w5500_net_share_with_sd(); /* an SD card access pauses the serial link meanwhile (serial_port_sd_enter) */
     for (int i = 0; i < SERIAL_PROBE_TRIES; i++) {
         if (serial_port_command("AT", ok, 1, SERIAL_PROBE_MS, &cancel_requested, NULL, 0) == 0) {
             return 1;

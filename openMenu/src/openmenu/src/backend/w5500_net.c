@@ -12,6 +12,7 @@
 
 #include "backend/w5500.h"
 #include "backend/w5500_net.h"
+#include "backend/serial_port.h"
 #include <sd_savefile.h>
 
 static mutex_t bus_mutex = MUTEX_INITIALIZER; /* the net thread sends while the receive thread polls */
@@ -258,10 +259,12 @@ sd_enter(void) {
         w5500_close(&bus);
         paused = 1;
     }
+    serial_port_sd_enter(); /* PPP over the serial link pauses as well */
 }
 
 static void
 sd_leave(void) {
+    serial_port_sd_leave();
     sd_last_ms = spi_last_ms = timer_ms_gettime64();
     mutex_unlock(&bus_mutex);
 }

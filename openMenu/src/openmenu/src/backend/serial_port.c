@@ -36,6 +36,8 @@
 static uint8_t ring[RING_SIZE];
 static volatile int ring_head = 0, ring_tail = 0, ring_count = 0, ring_paused = 0;
 static int port_open = 0;
+static int port_baud = 0;
+static volatile int sd_suspended = 0; /* the SD card has the pins (serial_port_sd_enter) */
 
 static void
 ring_push(uint8_t c) {
@@ -92,6 +94,8 @@ serial_port_open(int baud) {
         return -1; /* a dcload-serial session lives on this port */
     }
     dbgio_disable();
+    port_baud = baud;
+    sd_suspended = 0;
 
     irq_state = irq_disable();
     SCSCR2 = 0;    /* everything off, internal clock */
@@ -128,6 +132,7 @@ serial_port_close(void) {
     if (!port_open) {
         return;
     }
+    sd_suspended = 0;
     irq_state = irq_disable();
     SCSCR2 &= ~0x48;
     IPRC &= ~(0x000e << 4);
@@ -155,19 +160,69 @@ serial_port_write(const uint8_t* data, size_t len, int timeout_ms) {
         return -1;
     }
     for (i = 0; i < len; i++) {
+        if (sd_suspended) {
+            return -1; /* the SD card has the pins: the frame is lost, PPP and TCP send again */
+        }
         if (!(SCFSR2 & 0x20)) {
             uint64_t start = timer_ms_gettime64();
             while (!(SCFSR2 & 0x20)) {
-                if ((int)(timer_ms_gettime64() - start) >= timeout_ms) {
+                if (sd_suspended || (int)(timer_ms_gettime64() - start) >= timeout_ms) {
                     return -1;
                 }
                 thd_pass();
             }
         }
+        int irq_state = irq_disable();
+        if (sd_suspended) {
+            irq_restore(irq_state);
+            return -1;
+        }
         SCFTDR2 = data[i];
         SCFSR2 &= 0xff9f; /* TDFE, TEND */
+        irq_restore(irq_state);
     }
     return 0;
+}
+
+/* The SD card (KOS's driver drives the same pins by hand, as SPI: scif_spi) and the serial link take turns. A DC-PicoLink
+ * cable sends SPI traffic to the card and goes back to serial about 200 ms after it stops; what is sent meanwhile is lost
+ * and PPP sends it again. Without these turns an SD access during a PPP session (the Serial VMU copy before a game starts,
+ * a settings save) ran with the UART still driving the pins: every SD wait ran to its end (seconds each), and the menu
+ * looked hung. */
+void
+serial_port_sd_enter(void) {
+    int irq_state = irq_disable();
+    if (port_open && !sd_suspended) {
+        sd_suspended = 1;
+        drain_fifo();  /* what has arrived so far still counts */
+        SCSCR2 = 0;    /* no transmit, receive or interrupts */
+    }
+    irq_restore(irq_state);
+    /* the card's pins as KOS's SD driver set them up at sd_init(); also after KOS's UART driver had the port (scif_init) */
+    (void)scif_spi_init();
+}
+
+void
+serial_port_sd_leave(void) {
+    int irq_state;
+
+    if (!port_open || !sd_suspended) {
+        return;
+    }
+    irq_state = irq_disable();
+    SCSCR2 = 0;
+    SCFCR2 = 0x06; /* FIFOs in reset */
+    SCSMR2 = 0;    /* 8N1, P0 clock */
+    SCBRR2 = (uint8_t)(50000000 / (32 * port_baud) - 1);
+    SCFCR2 = 0x48; /* out of reset, RTS/CTS (MCE), receive trigger at 4 */
+    SCSPTR2 = ring_paused ? 0x20 : 0;
+    (void)SCFSR2;
+    SCFSR2 = 0x60;
+    (void)SCLSR2;
+    SCLSR2 = 0;
+    SCSCR2 = 0x30 | 0x48; /* TE, RE, receive and receive-error interrupts */
+    sd_suspended = 0;
+    irq_restore(irq_state);
 }
 
 size_t

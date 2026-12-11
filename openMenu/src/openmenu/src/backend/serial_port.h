@@ -19,6 +19,11 @@ int serial_port_open(int baud);
 void serial_port_close(void);
 int serial_port_is_open(void);
 
+/* Around every SD card access (sd_savefile bus hooks): the card and the serial link take turns on the pins. Both are
+ * harmless when the port is not open (enter still puts the pins back in SD mode). */
+void serial_port_sd_enter(void);
+void serial_port_sd_leave(void);
+
 /* Writes everything or gives up after timeout_ms without room in the FIFO (the peer holds CTS). Returns 0 or -1. */
 int serial_port_write(const uint8_t* data, size_t len, int timeout_ms);
 /* Copies what has arrived, up to max bytes. Never blocks. */
