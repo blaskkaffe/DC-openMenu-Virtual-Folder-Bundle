@@ -37,6 +37,7 @@ typedef uint32_t pvr_list_t;
 #define PVR_BLEND_INVSRCALPHA 5
 #define PVR_DEPTHWRITE_ENABLE  0
 #define PVR_DEPTHWRITE_DISABLE 1
+#define PVR_DEPTHCMP_ALWAYS    7
 #define PVR_RAM_BASE 0
 
 typedef struct {

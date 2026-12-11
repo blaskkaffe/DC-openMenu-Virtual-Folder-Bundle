@@ -56,6 +56,9 @@ typedef struct bscene_sink {
      * winding does not matter). The BIOS' strip handlers hand the TA strips like this. A sink without it gets the
      * same triangles one by one through `triangle`. */
     void (*strip)(void* user, const bscene_vtx* v, int n, bscene_texref tex);
+    /* Optional: 1 = what follows skips the depth test (drawn over everything drawn before it, as a flat mark on a 3D
+     * model), 0 = back to normal. */
+    void (*on_top)(void* user, int on);
 } bscene_sink;
 
 /* What bscene_draw_object() draws of an object. Text goes in a pass of its own after all the

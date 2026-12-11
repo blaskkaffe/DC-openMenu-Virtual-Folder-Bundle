@@ -2191,7 +2191,13 @@ sink_strip(void* user, const bscene_vtx* v, int n, bscene_texref ref) {
     cmdbuf[cmd_n - 1].flags = PVR_CMD_VERTEX_EOL;
 }
 
-static const bscene_sink the_sink = {NULL, sink_triangle, sink_text, sink_strip};
+static void
+sink_on_top(void* user, int on) {
+    (void)user;
+    gfx_set_on_top(on);
+}
+
+static const bscene_sink the_sink = {NULL, sink_triangle, sink_text, sink_strip, sink_on_top};
 
 /* Loads the textures a drawing uses, draws nothing (bmenu_prewarm before the first frame). */
 static void
