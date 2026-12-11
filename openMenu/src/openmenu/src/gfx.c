@@ -479,6 +479,25 @@ art_evict_one(const art_entry* keep) {
     return 1;
 }
 
+/* For other video memory users: the cover used longest ago and not in the last two frames (the PVR may still draw it). */
+static int
+art_evict_unused(void) {
+    art_entry* oldest = NULL;
+    for (int i = 0; i < ART_SLOTS; i++) {
+        art_entry* e = &art_cache[i];
+        if (e->present && !e->loading && e->tex.valid && e->last_use + 2 <= frame_no
+            && (!oldest || e->last_use < oldest->last_use)) {
+            oldest = e;
+        }
+    }
+    if (!oldest) {
+        return 0;
+    }
+    pvr_mem_free(oldest->tex.ptr);
+    memset(oldest, 0, sizeof(*oldest));
+    return 1;
+}
+
 static art_entry* art_get(const char* product, int box);
 
 /* One texel of a picture in the loader's buffer (after the 0x20 byte header) as luminance 0..255, -1 if the format is not known */
@@ -2281,6 +2300,33 @@ pow2_at_least(int v) {
     return p;
 }
 
+/* Video memory for a line of text. When it is full (many covers cached; online, more pictures and lines), make room
+ * rather than leave the line out: first the text line used longest ago (not `keep`, not used in the last two frames:
+ * the PVR may still draw it), then the cover used longest ago (read again when it is asked for). Before, the line was
+ * simply not drawn: the last rows of a list went missing while online. */
+static pvr_ptr_t
+text_vram_alloc(size_t size, const text_tex* keep) {
+    pvr_ptr_t p = pvr_mem_malloc(size);
+    while (!p) {
+        text_tex* lru = NULL;
+        for (int i = 0; i < MAX_TEXT_ENTRIES; i++) {
+            text_tex* t = &text_texes[i];
+            if (t != keep && t->ptr && t->last_frame + 2 <= frame_no && (!lru || t->last_frame < lru->last_frame)) {
+                lru = t;
+            }
+        }
+        if (lru) {
+            pvr_mem_free(lru->ptr);
+            lru->ptr = NULL;
+            lru->str[0] = '\0';
+        } else if (!art_evict_unused()) {
+            return NULL;
+        }
+        p = pvr_mem_malloc(size);
+    }
+    return p;
+}
+
 static text_tex*
 get_text_texture(const char* str) {
     text_tex* victim = NULL;
@@ -2317,7 +2363,7 @@ get_text_texture(const char* str) {
         victim->ptr = NULL;
     }
     if (!victim->ptr) {
-        victim->ptr = pvr_mem_malloc((size_t)w * GFX_LINE_H * 2);
+        victim->ptr = text_vram_alloc((size_t)w * GFX_LINE_H * 2, victim);
         if (!victim->ptr) {
             return NULL;
         }
