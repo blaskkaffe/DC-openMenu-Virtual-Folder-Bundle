@@ -2215,7 +2215,7 @@ warm_strip(void* user, const bscene_vtx* v, int n, bscene_texref ref) {
     warm_triangle(user, v, ref);
 }
 
-static const bscene_sink warm_sink = {NULL, warm_triangle, NULL, warm_strip};
+static const bscene_sink warm_sink = {NULL, warm_triangle, NULL, warm_strip, NULL};
 
 const bscene_sink*
 gfx_warm_sink(void) {

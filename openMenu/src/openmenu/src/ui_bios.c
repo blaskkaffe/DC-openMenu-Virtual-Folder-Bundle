@@ -790,7 +790,7 @@ near_text(void* user, const bvm_obj* o, float x, float y, float invw) {
 static const bscene_sink*
 near_sink(const bscene_sink* out) {
     static near_wrap w;
-    static bscene_sink s = {&w, near_triangle, near_text, NULL};
+    static bscene_sink s = {&w, near_triangle, near_text, NULL, NULL};
     w.out = out;
     return &s;
 }
@@ -2070,7 +2070,7 @@ draw_pointer(void) {
     px.s = -0.70710678f;
     px.dx = ux + tip - 320.0f;
     px.dy = (float)pointer.y + tip - 240.0f;
-    bscene_sink sink = {&px, pointer_triangle, NULL, NULL};
+    bscene_sink sink = {&px, pointer_triangle, NULL, NULL, NULL};
     bvm_obj o;
     memset(&o, 0, sizeof(o));
     o.active = 1;
@@ -2099,7 +2099,7 @@ null_text(void* user, const bvm_obj* obj, float x, float y, float invw) {
     (void)user; (void)obj; (void)x; (void)y; (void)invw;
 }
 
-static const bscene_sink null_sink = {NULL, null_tri, null_text, NULL};
+static const bscene_sink null_sink = {NULL, null_tri, null_text, NULL, NULL};
 
 static const char*
 log_label(void) {

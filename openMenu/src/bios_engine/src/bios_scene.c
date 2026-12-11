@@ -356,7 +356,7 @@ cap_text(void* user, const bvm_obj* obj, float x, float y, float invw) {
     }
 }
 
-static const bscene_sink cap_sink = {NULL, cap_triangle, cap_text, cap_strip};
+static const bscene_sink cap_sink = {NULL, cap_triangle, cap_text, cap_strip, NULL};
 
 /* Colours are worked out in floats as the BIOS does and packed with a float to *signed* int conversion
  * (ftrc, cheap on the SH-4; float to unsigned is a slow library call there). */
