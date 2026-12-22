@@ -138,6 +138,8 @@ A save made by an earlier build of this menu with a Swatch .beat clock (a value 
 
 ## Installing
 
+There is also a Card Manager that runs in the browser, on computers and phones: see `web/README.md`.
+
 1. Build the card with GD MENU Card Manager as usual (this repository includes the original's modified Card Manager; its own README describes it).
 2. Replace `1ST_READ.BIN` in the Card Manager's `tools/openMenu/menu_data` folder with this menu's build, and keep a copy of the original to go back. `STOCK_CARD_MANAGER.md` has the details, the optional `LOGO.PVR`, and the `[BIOSMENU]` section of `DEFAULTS.INI` that sets the menu's settings from the card.
 3. Save the card as usual. Updating openMenu from inside the Card Manager puts the original's `1ST_READ.BIN` back.

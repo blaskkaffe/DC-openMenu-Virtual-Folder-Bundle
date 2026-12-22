@@ -1,0 +1,75 @@
+name: Publish web Card Manager
+
+# Tests web/, puts the site together with this repo's own openMenu and the cover art pack, and pushes it to the gh-pages branch.
+# GitHub Pages must be set to "Deploy from a branch: gh-pages, / (root)" once, by hand.
+on:
+  workflow_dispatch: # only offered once this file is on the default branch
+  push:
+    branches: [web-card-manager]
+    paths: ['web/**', '.github/workflows/publish-web-card-manager.yml']
+
+concurrency: publish-web-card-manager
+
+jobs:
+  openmenu:
+    uses: ./.github/workflows/build-newopenmenu.yml
+    permissions:
+      contents: write # the called workflow can publish binaries on manual runs; here it never does
+
+  site:
+    needs: openmenu
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # pushes gh-pages
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tests
+        run: node --test web/test/*.test.mjs
+
+      # 200 MB: kept, so that it is not downloaded from Git LFS each time
+      - name: Cover art pack of an earlier run
+        id: art
+        uses: actions/cache@v4
+        with:
+          path: .git/lfs
+          key: art-${{ hashFiles('GD MENU Card Manager/src/GDMENUCardManager.Core/tools/openMenu/menu_data/*.DAT') }}
+
+      - name: Cover art pack
+        run: git lfs pull --include "GD MENU Card Manager/src/GDMENUCardManager.Core/tools/openMenu/menu_data/*.DAT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: 1ST_READ.BIN
+          path: _program
+
+      - name: Build the site
+        run: node web/build.mjs _site "$(find _program -name 1ST_READ.BIN | head -1)" && du -sh _site
+
+      - name: Page tests in a browser
+        run: |
+          mkdir _pw && npm install --prefix _pw playwright@1.55.0
+          _pw/node_modules/.bin/playwright install --with-deps chromium
+          PLAYWRIGHT="$PWD/_pw/node_modules/playwright" node web/test/ui.mjs _site _shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: page-screenshots
+          path: _shots
+          if-no-files-found: ignore
+
+      - name: Push to gh-pages
+        working-directory: _site
+        run: |
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Card Manager web app from ${GITHUB_REF_NAME} ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages

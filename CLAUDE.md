@@ -60,6 +60,12 @@ has no right panel; real text/art only on the PVR path (hardware).
   openMenu sources must not come over). BOX.DAT/ICON.DAT in its menu_data are Git LFS files and still 1.7.0's: the
   cloud session cannot fetch or push LFS objects.
 
+## Web Card Manager
+- `web/`: the Card Manager as a static site for GitHub Pages (`web/README.md`): vanilla ES modules, no dependencies. Same card format as the desktop app
+  (`DISCDB.JSON`, text files, menu GDI byte for byte): a change to the desktop's card format belongs in `web/js/card.js` too.
+- Tests: `node --test web/test/*.test.mjs` (power cut after every change included), page: `web/test/ui.mjs` (Playwright, own storage instead of a card).
+- `.github/workflows/publish-web-card-manager.yml` builds openMenu and pushes the site to `gh-pages` (runs on pushes to `web-card-manager`).
+
 ## Open items
 - Hardware checks: title legibility at 7/9 rows, digits on a CRT, panel alignment with the box, fps, memory.
 - Disc total ("2:4") is no longer shown anywhere; ask the user if it should come back.
