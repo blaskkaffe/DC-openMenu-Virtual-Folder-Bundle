@@ -18,7 +18,7 @@ jobs:
 
   site:
     needs: openmenu
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # has Chrome for the page tests
     permissions:
       contents: write # pushes gh-pages
     timeout-minutes: 30
@@ -53,9 +53,8 @@ jobs:
 
       - name: Page tests in a browser
         run: |
-          mkdir _pw && npm install --prefix _pw playwright@1.55.0
-          _pw/node_modules/.bin/playwright install --with-deps chromium
-          PLAYWRIGHT="$PWD/_pw/node_modules/playwright" node web/test/ui.mjs _site _shots
+          mkdir _pw && npm install --prefix _pw playwright-core@1.55.0
+          PLAYWRIGHT="$PWD/_pw/node_modules/playwright-core" CHROMIUM="$(command -v google-chrome)" node web/test/ui.mjs _site _shots
 
       - uses: actions/upload-artifact@v4
         if: always()
