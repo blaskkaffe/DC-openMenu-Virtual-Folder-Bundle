@@ -4,9 +4,11 @@
  *
  * The launch path of the full openMenu (1.7.1): Dreamcast games through the loader, other discs through the BIOS,
  * PlayStation discs through Bleem! or Bloom from the menu disc, and the game's ID sent to a VM2, VMU Pro, USB4Maple or
- * Pico2Maple as its Settings row says. Not here yet: the Serial VMU restore before a game.
+ * Pico2Maple as its Settings row says. Also openMenu 1.7.3's start with CodeBreaker cheats (PELICAN.BIN) and its exits to the
+ * BIOS menu. The Serial VMU restore that can go before all of them is in serial_vmu.c.
  */
 #include <malloc.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -18,6 +20,8 @@
 
 #include <openmenu_settings.h>
 
+#include "backend/bgm.h"
+#include "backend/cb_loader.h"
 #include "backend/controls.p1.h"
 #include "backend/gdemu_sdk.h"
 #include "backend/gdmenu_binary.h"
@@ -32,23 +36,65 @@
  * vm2_rescan / vm2_send_id_to_all, Settings > VM2 game ID). */
 #define VM2_MAX_DEVICES 8
 
-static void
-vm2_send_game_id(const gd_item* disc) {
-    maple_device_t* found[VM2_MAX_DEVICES];
+static int
+vm2_find(maple_device_t* found[VM2_MAX_DEVICES]) {
     int n = 0;
-    if (sf_vm2_send_all[0] == VM2_SEND_OFF) {
-        return;
-    }
     for (int i = 0; i < 8 && n < VM2_MAX_DEVICES; i++) {
         maple_device_t* vmu = maple_enum_type(i, MAPLE_FUNC_MEMCARD);
         if (vmu && vmu->valid && check_vm2_present(vmu)) {
             found[n++] = vmu;
         }
     }
+    return n;
+}
+
+int
+launch_vm2_count(void) {
+    maple_device_t* found[VM2_MAX_DEVICES];
+    return vm2_find(found);
+}
+
+static void
+vm2_send_game_id(const gd_item* disc) {
+    maple_device_t* found[VM2_MAX_DEVICES];
+    if (sf_vm2_send_all[0] == VM2_SEND_OFF) {
+        return;
+    }
+    int n = vm2_find(found);
     for (int i = 0; i < n; i++) {
         vm2_set_id(found[i], disc->product, disc->name);
         if (sf_vm2_send_all[0] == VM2_SEND_FIRST) {
             break;
+        }
+    }
+}
+
+/* At start: the menu's own card in the devices that switch cards by ID. The switch can take them off the bus for a moment. */
+void
+launch_vm2_menu_id(void) {
+    maple_device_t* found[VM2_MAX_DEVICES];
+    int n = vm2_find(found);
+    for (int i = 0; i < n; i++) {
+        int port = found[i]->port, unit = found[i]->unit;
+        vm2_set_id(found[i], "openmenu", NULL);
+        thd_sleep(200);
+        for (int wait = 0; !maple_enum_dev(port, unit) && wait < 100; wait++) { /* two seconds at most */
+            thd_sleep(20);
+        }
+    }
+    if (n > 0) {
+        thd_sleep(1000);
+    }
+}
+
+/* A plain exit to the BIOS: "DCBIOS" to the real VM2s (not the others), as 1.7.3. */
+static void
+vm2_send_bios_id(void) {
+    maple_device_t* found[VM2_MAX_DEVICES];
+    int n = vm2_find(found);
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(get_vmu_type_name(found[i]), "VM2")) {
+            vm2_set_id(found[i], "DCBIOS", NULL);
         }
     }
 }
@@ -79,9 +125,9 @@ launch_psx_emulator(void) {
     return psx_use_bloom;
 }
 
-/* The emulator read into a 32 byte aligned buffer; NULL if it is not on the menu disc. */
+/* A program read into a 32 byte aligned buffer; NULL if it is not on the menu disc. */
 static uint8_t*
-load_emulator(const char* path, uint32_t* size) {
+load_program(const char* path, uint32_t* size) {
     file_t fd = fs_open(path, O_RDONLY);
     if (fd == -1) {
         return NULL;
@@ -123,9 +169,16 @@ select_image(const gd_item* disc) {
     return wait_cd_ready(disc);
 }
 
-/* Non-game discs (their image already selected): leave through the BIOS. */
+/* The network is let go and the game's music file closed; the disc in the drive can change after this. */
 static void
-launch_other(void) {
+leave_disc(void) {
+    bgm_shutdown();
+    online_shutdown(); /* as the main branch: the modem or adapter is let go before the image changes */
+}
+
+/* To the BIOS menu, as Settings > Exit to BIOS says. */
+static void
+exit_through_bios(void) {
     if (sf_bios_3d[0] == BIOS_3D_STANDARD) {
         arch_menu();
     }
@@ -153,7 +206,7 @@ launch_disc(const gd_item* disc) {
     uint8_t* emu = NULL;
     uint32_t emu_size = 0;
     if (psx) { /* the emulator first: without it there is nothing to start */
-        emu = load_emulator(psx_use_bloom ? "/cd/BLOOM.BIN" : "/cd/BLEEM.BIN", &emu_size);
+        emu = load_program(psx_use_bloom ? "/cd/BLOOM.BIN" : "/cd/BLEEM.BIN", &emu_size);
         if (!emu) {
             return;
         }
@@ -161,7 +214,7 @@ launch_disc(const gd_item* disc) {
 
     /* the image first: if it cannot be selected or does not come up, the caller says so (no entry in the recently
      * played list, the menu's sound still running; an online connection has been let go) */
-    online_shutdown(); /* as the main branch: the modem or adapter is let go before the image changes */
+    leave_disc();
     if (select_image(disc) != 0) {
         free(emu);
         return;
@@ -187,7 +240,7 @@ launch_disc(const gd_item* disc) {
     }
 
     if (!strcmp(disc->type, "other")) {
-        launch_other();
+        exit_through_bios();
         return;
     }
 
@@ -228,4 +281,138 @@ launch_disc(const gd_item* disc) {
     memcpy((void*)0xACCFFF00, &param, 32);
 
     arch_exec(gdmenu_loader, gdmenu_loader_length);
+}
+
+/* ---- CodeBreaker cheats (PELICAN.BIN and CHEATS/ on the menu disc), openMenu 1.7.3's dreamcast_launch_cb ---- */
+
+int
+launch_cheats_available(void) {
+    static int known = -1;
+    if (known < 0) {
+        file_t f = fs_open("/cd/PELICAN.BIN", O_RDONLY);
+        known = f != FILEHND_INVALID;
+        if (known) {
+            fs_close(f);
+        }
+    }
+    return known;
+}
+
+#define CHEAT_HEADER 640
+#define CHEAT_MAX (1024 * 1024)
+
+/* The codes of the game, else the general list; NULL when there are none. *size gets their length. */
+static uint8_t*
+load_cheats(const gd_item* disc, uint32_t* size) {
+    char path[48];
+    uint8_t* codes = NULL;
+    snprintf(path, sizeof(path), "/cd/cheats/%s.bin", disc->product);
+    file_t fd = disc->product[0] ? fs_open(path, O_RDONLY) : FILEHND_INVALID;
+    if (fd == FILEHND_INVALID) {
+        fd = fs_open("/cd/cheats/FCDCHEATS.BIN", O_RDONLY);
+    }
+    *size = 0;
+    if (fd == FILEHND_INVALID) {
+        return NULL;
+    }
+    uint32_t total = (uint32_t)fs_total(fd);
+    uint8_t* whole = total > CHEAT_HEADER + 4 && total <= CHEAT_MAX ? memalign(32, total) : NULL;
+    if (whole && fs_read(fd, whole, total) == (ssize_t)total && !memcmp(whole, "XploderDC Cheats", 16)) {
+        codes = whole + CHEAT_HEADER;
+        *size = total - CHEAT_HEADER;
+        if (!((uint32_t*)codes)[0]) {
+            codes = NULL;
+        }
+    }
+    fs_close(fd);
+    if (!codes) {
+        free(whole);
+        *size = 0;
+    }
+    return codes; /* never freed: the next program takes the memory over */
+}
+
+void
+launch_cheats(const gd_item* disc) {
+    uint32_t cb_size = 0, cheat_size = 0;
+    uint8_t* cb = disc ? load_program("/cd/PELICAN.BIN", &cb_size) : NULL;
+    if (!cb || cb_size < 310786 * 2) { /* the patches below reach that far */
+        free(cb);
+        return;
+    }
+    uint8_t* codes = load_cheats(disc, &cheat_size);
+
+    leave_disc();
+    if (select_image(disc) != 0) {
+        free(cb);
+        return;
+    }
+    history_record(disc);
+    sound_shutdown();
+    if (strcmp(disc->type, "other") != 0) {
+        vm2_send_game_id(disc);
+    }
+
+    ((uint16_t*)0xAC000198)[0] = 0xFF86;
+
+    int status = 0, disc_type = 0;
+    uint16_t* pelican = (uint16_t*)cb;
+    cdrom_get_status(&status, &disc_type);
+
+    if (codes) {
+        pelican[128] = 0;
+        pelican[129] = 0x90;
+        pelican[10818] = (uint16_t)cheat_size;
+        pelican[10819] = (uint16_t)(cheat_size >> 16);
+        pelican[10820] = 0;
+        pelican[10821] = 0x8CD0;
+        memcpy((void*)0xACD00000, codes, cheat_size);
+    }
+
+    if (disc_type != CD_GDROM) {
+        CDROM_TOC toc;
+        cdrom_read_toc(&toc, false);
+        uint32_t lba = cdrom_locate_data_track(&toc);
+
+        pelican[4067] = 0x711F;
+        pelican[4074] = 0xE500;
+        pelican[4302] = (uint16_t)lba;
+        pelican[4303] = (uint16_t)(lba >> 16);
+        pelican[472] = 0x0009;
+        pelican[4743] = 0x0018;
+        pelican[4745] = 0x0018;
+        pelican[5261] = 0x0008;
+        pelican[5433] = 0x0009;
+        pelican[5436] = 0x0009;
+        pelican[5438] = 0x0008;
+        pelican[5460] = 0x0009;
+        pelican[5472] = 0x0009;
+        pelican[5511] = 0x0008;
+        pelican[310573] = 0x64C3;
+        pelican[310648] = 0x0009;
+        pelican[310666] = 0x0009;
+        pelican[310708] = 0x0018;
+        pelican[310784] = 0x0000;
+        pelican[310785] = 0x8CE1;
+
+        memcpy((void*)0xACE10000, cb_loader_data, cb_loader_size);
+    }
+
+    arch_exec(cb, cb_size);
+}
+
+void
+launch_exit_to_bios(const gd_item* disc, int mount, int send_id) {
+    leave_disc();
+    if (disc && mount) {
+        select_image(disc); /* an image that does not come up: the BIOS shows what is in the drive */
+        history_record(disc);
+    }
+    if (disc && send_id) {
+        vm2_send_game_id(disc);
+    } else if (!disc) {
+        vm2_send_bios_id();
+    }
+    sound_shutdown();
+    exit_through_bios();
 }

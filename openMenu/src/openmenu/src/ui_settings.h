@@ -16,6 +16,14 @@
 int uis_count(void);
 /* Look for a Pico2Maple (or other device with settings of its own) and read them; call before opening the Settings list, as the list grows by its rows. */
 void uis_refresh_devices(void);
+/* Rows come and go (Serial VMU, its slots, the VMU game ID): a row's lasting number, and where the row with that number is now, -1 when
+ * it is hidden. After uis_set() / uis_change() the count and the cursor's place may be others. */
+int uis_row_key(int row);
+int uis_find_key(int key);
+/* The Serial VMU setting from another screen (the File screen's VMU menu), with what follows from it. */
+void uis_set_serial_vmu(int setting);
+/* Once the save file is read: Serial VMU and the VMU game ID are never both on. */
+void uis_check_vmu(void);
 int uis_net_first(void);
 int uis_net_count(void);
 
@@ -33,7 +41,7 @@ void uis_set(int row, int choice);
 const char* uis_value(int row);
 
 /* Rows that are not a choice but open something: the date and time editor, the About box. */
-enum { UIS_ACTION_NONE, UIS_ACTION_DATETIME, UIS_ACTION_ABOUT, UIS_ACTION_VMUCLOCK, UIS_ACTION_BENCH };
+enum { UIS_ACTION_NONE, UIS_ACTION_DATETIME, UIS_ACTION_ABOUT, UIS_ACTION_VMUCLOCK, UIS_ACTION_BENCH, UIS_ACTION_SAVELOAD };
 
 /* Run an action that does its work at once (the memory card clock); the result shows as the row value. */
 void uis_run(int row);
@@ -81,3 +89,5 @@ void uis_background(uint32_t* top, uint32_t* bottom);
 /* Dark mode and the colour of the background's waves (see bg_palette.h): the header bar turns dark grey, the clock white. */
 int uis_dark(void);
 uint32_t uis_wave_tint(void);
+/* DEFAULTS.INI, [MISC] serial_sd_warning=1: a start without a serial SD card is to be reported (known after uis_apply_card_defaults). */
+int uis_sd_warning(void);

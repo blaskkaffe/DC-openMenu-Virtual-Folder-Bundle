@@ -26,6 +26,7 @@
 #include "dbglog.h"
 #include "favorites.h"
 #include "serial_log.h"
+#include "launch.h"
 #include "online.h"
 #include "ui_bios.h"
 #include "video.h"
@@ -65,8 +66,10 @@ main(int argc, char* argv[]) {
     }
 
     dbglog_boot("rom", (unsigned)timer_ms_gettime64());
+    launch_vm2_menu_id(); /* before the save file is read: the card in such a device may be another one after it */
     savefile_init();
     uis_apply_card_defaults(); /* the card's [BIOSMENU] defaults (stock Card Manager), before online_boot reads them */
+    uis_check_vmu();
     dbglog_boot("save", (unsigned)timer_ms_gettime64());
 
     if (list_read_default() == 0) {

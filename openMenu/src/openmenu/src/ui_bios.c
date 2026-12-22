@@ -16,6 +16,7 @@
 
 #include <bios_audio.h>
 #include "bench.h"
+#include "backend/bgm.h"
 #include "backend/serial_port.h"
 #include "dbglog.h"
 #include "serial_log.h"
@@ -38,6 +39,7 @@
 #include "history.h"
 #include "input.h"
 #include "launch.h"
+#include "vm2/vm2_api.h"
 #include "serial_vmu.h"
 #include "serial_region.h"
 #include "sound.h"
@@ -258,6 +260,13 @@ show_notice(const char* text) {
 static int viewer_open; /* the case viewer is open (defined with it, further down) */
 static int svmu_active(void); /* the Serial VMU popup, further down */
 static void draw_vmu_menu(void);
+static void open_exit_menu(const gd_item* g);
+static void open_cheats(const gd_item* g);
+static void open_recent_confirm(int all);
+static void open_saveload(void);
+static int win_open(void);
+static int win_lines(void);
+static void draw_win(void);
 static void draw_svmu(void);
 
 /* ---- Game list -------------------------------------------------------------------------- */
@@ -1515,6 +1524,79 @@ draw_popup(const char* title, const char* hint, int count, int sel, popup_name_f
     gfx_set_on_top(GFX_TOP_NONE);
 }
 
+/* ---- A window of text lines with choices among them (Serial VMU, warnings, Exit to BIOS, Save/Load): BIOS panel, as wide and as tall as
+ * its lines. A line is plain text (row -1) or belongs to a choice; "" is a gap. ---- */
+#define WINDOW_LINE_H 24.0f
+#define WINDOW_GAP_H 10.0f
+#define WINDOW_HEAD_H 32.0f
+#define WINDOW_PAD 18.0f
+#define WINDOW_LARGE 12 /* lines from which the text behind the window is left out */
+
+typedef const char* (*window_line_fn)(int index, int* row);
+
+typedef struct {
+    float x, y, w, h; /* the inside: title, then the lines */
+} window_box;
+
+static window_box
+window_measure(const char* title, int lines, window_line_fn line) {
+    window_box b;
+    float w = (float)gfx_text_width(title);
+    b.h = WINDOW_HEAD_H;
+    for (int i = 0, row; i < lines; i++) {
+        const char* t = line(i, &row);
+        float lw = (float)gfx_text_width(t);
+        w = lw > w ? lw : w;
+        b.h += t[0] ? WINDOW_LINE_H : WINDOW_GAP_H;
+    }
+    b.w = w < 260.0f ? 260.0f : w;
+    b.x = 320.0f - b.w / 2.0f;
+    b.y = 240.0f - b.h / 2.0f;
+    return b;
+}
+
+static void
+draw_window(const char* title, int lines, window_line_fn line, int sel) {
+    window_box b = window_measure(title, lines, line);
+    float y = b.y + WINDOW_HEAD_H;
+    gfx_set_on_top(GFX_TOP_POPUP);
+    bscene_draw_panel(&menu.scene, b.x - WINDOW_PAD, b.y - WINDOW_PAD, b.w + 2.0f * WINDOW_PAD, b.h + 2.0f * WINDOW_PAD, screen_accent(),
+                      gfx_sink());
+    gfx_text(title, b.x, b.y, 0.7f, 0xFFFFFFFFu, 1);
+    for (int i = 0, row; i < lines; i++) {
+        const char* t = line(i, &row);
+        if (!t[0]) {
+            y += WINDOW_GAP_H;
+            continue;
+        }
+        int on = row >= 0 && row == sel;
+        if (on) {
+            gfx_rect(b.x - 8.0f, y - 1.0f, b.w + 16.0f, WINDOW_LINE_H, 0.65f, 0x60FFFFFFu);
+        }
+        gfx_text(t, b.x, y, 0.7f, on ? 0xFFFFFFFFu : (row >= 0 ? 0xFFC0C0C0u : 0xFFE0E0E0u), on);
+        y += WINDOW_LINE_H;
+    }
+    gfx_set_on_top(GFX_TOP_NONE);
+}
+
+/* The choice under a point, -1 for none. */
+static int
+window_row_at(const char* title, int lines, window_line_fn line, float px, float py) {
+    window_box b = window_measure(title, lines, line);
+    float y = b.y + WINDOW_HEAD_H;
+    if (px < b.x - 8.0f || px > b.x + b.w + 8.0f) {
+        return -1;
+    }
+    for (int i = 0, row; i < lines; i++) {
+        float h = line(i, &row)[0] ? WINDOW_LINE_H : WINDOW_GAP_H;
+        if (py >= y && py < y + h) {
+            return row;
+        }
+        y += h;
+    }
+    return -1;
+}
+
 static int
 popup_count(void) {
     return popup_favorites ? favorites_count() : history_recent_count();
@@ -1557,6 +1639,9 @@ vmu_menu_dim(int index) {
     int on = svmu_slot();
     if (index == 2) {
         return !savefile_sd_available(); /* the saves are on the serial SD card */
+    }
+    if (index == 0 && !savefile_sd_available()) {
+        return 1; /* as the Settings row, which only shows with the SD card */
     }
     return index == 0 ? on == vmu_menu_slot : on < 0; /* already so */
 }
@@ -1657,11 +1742,11 @@ handle_vmu_menu(button_t b) {
                 break;
             }
             if (vmu_menu_row == 0) {
-                sf_serial_vmu[0] = (uint8_t)(SERIAL_VMU_A1 + vmu_menu_slot);
+                uis_set_serial_vmu(SERIAL_VMU_A1 + vmu_menu_slot);
                 vmu_slot_name(vmu_menu_slot, slot);
                 snprintf(text, sizeof(text), "Serial VMU: On (%s)", slot);
             } else {
-                sf_serial_vmu[0] = SERIAL_VMU_OFF;
+                uis_set_serial_vmu(SERIAL_VMU_OFF);
                 snprintf(text, sizeof(text), "Serial VMU: Off");
             }
             if (uis_commit() != 0) {
@@ -2216,6 +2301,7 @@ draw_frame(void) {
         menu.hw_autosort = hw; /* not sorted by the PVR: the CPU sorter takes over */
     }
     gfx_begin_frame(top, bottom);
+    gfx_text_front_only((svmu_active() ? svmu_line_count() : win_lines()) >= WINDOW_LARGE);
     uint64_t t1 = timer_us_gettime64();
     phase_us[0] += t1 - t0;
 
@@ -2257,7 +2343,7 @@ draw_frame(void) {
                 if (popup_favorites) {
                     draw_popup("Favorites", "A: start  Y: remove  B: close", favorites_count(), recent_row, recent_name, NULL);
                 } else {
-                    draw_popup("Recently played", "A: start   B: close", history_recent_count(), recent_row, recent_name, NULL);
+                    draw_popup("Recently played", "A: start  Y: remove  X: clear", history_recent_count(), recent_row, recent_name, NULL);
                 }
             }
             if (options_open) {
@@ -2272,8 +2358,9 @@ draw_frame(void) {
         update_logo_mode();
         gfx_logo_badge();
     }
-    if (svmu_active()) {
-        draw_svmu();
+    if (svmu_active() || win_open()) {
+        gfx_text_front_only(0);
+        svmu_active() ? draw_svmu() : draw_win();
     }
     if (show_debug) {
         if (screen == SCREEN_MAIN) {
@@ -2424,11 +2511,18 @@ handle_main(button_t b) {
 /* ---- Serial VMU: before a game starts its VMU image is restored from the serial SD card (serial_vmu.c); at the next start
  * the VMU is backed up to the card. A popup shows the progress and asks what to do when something is not as expected. */
 static const gd_item* svmu_item; /* the game that starts when the restore is done (NULL for the backup at start-up) */
-static int svmu_row;
+static int svmu_mount;           /* an exit to the BIOS puts the game's image in the drive first */
+static int window_over = 1;      /* the mouse is on a choice of the window (a click elsewhere does nothing) */
 
 static int
 svmu_active(void) {
     return svmu_phase_get() != SVMU_OFF;
+}
+
+static void
+launch_failed(void) {
+    sound_sfx(BAUDIO_SFX_ERROR);
+    show_notice("Could not start the game");
 }
 
 /* Starts a game. Returns 1 if the Serial VMU restore went first (the game starts when it is done), 0 if the game was started
@@ -2437,28 +2531,16 @@ static int
 start_game(const gd_item* g) {
     if (svmu_applies(g)) {
         svmu_item = g;
-        svmu_row = 0;
-        svmu_begin_restore(g);
+        svmu_begin_restore(g, SVMU_GO_GAME);
         return 1;
     }
     launch_disc(g);
     return 0;
 }
 
-static const char*
-svmu_choice_name(int index) {
-    return svmu_choice_text(index);
-}
-
 static void
 draw_svmu(void) {
-    char hint[48];
-    if (svmu_phase_get() == SVMU_ASK) {
-        draw_popup(svmu_message(), "A: choose   B: cancel", svmu_choice_count(), svmu_row, svmu_choice_name, NULL);
-    } else {
-        snprintf(hint, sizeof(hint), "%d%%   do not turn the console off", svmu_progress());
-        draw_popup(svmu_message(), hint, 0, 0, svmu_choice_name, NULL);
-    }
+    draw_window("Serial VMU", svmu_line_count(), svmu_line, svmu_row());
 }
 
 static void
@@ -2466,68 +2548,553 @@ handle_svmu(button_t b) {
     if (svmu_phase_get() != SVMU_ASK) {
         return; /* busy: nothing to choose */
     }
-    int n = svmu_choice_count();
     switch (b) {
         case BTN_UP:
-            if (svmu_row > 0) {
-                svmu_row--;
-                sound_sfx(BAUDIO_SFX_CURSOR);
-            }
-            break;
         case BTN_DOWN:
-            if (svmu_row < n - 1) {
-                svmu_row++;
+            if (svmu_move(b == BTN_UP ? -1 : 1)) {
                 sound_sfx(BAUDIO_SFX_CURSOR);
             }
             break;
         case BTN_A:
         case BTN_START:
+            if (pointer.clicked && !window_over) {
+                break;
+            }
             sound_sfx(BAUDIO_SFX_CONFIRM);
-            svmu_choose(svmu_row);
-            svmu_row = 0;
+            svmu_accept();
             break;
         case BTN_B:
-        case BTN_X:
             sound_sfx(BAUDIO_SFX_CANCEL);
-            svmu_cancel();
-            svmu_row = 0;
+            svmu_back();
             break;
         default: break;
     }
 }
 
-/* Once per frame: one block of the copy, and what to do when it is over. */
+/* Once per frame: the copy's progress, and what to do when it is over. */
 static void
 svmu_tick(void) {
     svmu_step();
-    switch (svmu_phase_get()) {
-        case SVMU_LAUNCH:
-        case SVMU_LAUNCH_PLAIN: {
-            const gd_item* g = svmu_item;
-            svmu_item = NULL;
-            svmu_finish();
-            if (g) {
-                sound_sfx(BAUDIO_SFX_ENTER);
-                launch_disc(g); /* only returns if the launch failed */
-                sound_sfx(BAUDIO_SFX_ERROR);
-                show_notice("Could not start the game");
+    if (svmu_phase_get() == SVMU_LAUNCH) {
+        const gd_item* g = svmu_item;
+        svmu_item = NULL;
+        svmu_finish();
+        if (g) {
+            sound_sfx(BAUDIO_SFX_ENTER);
+            switch (svmu_action_get()) { /* all of them only return if the launch failed */
+                case SVMU_GO_CHEATS: launch_cheats(g); break;
+                case SVMU_GO_EXIT: launch_exit_to_bios(g, svmu_mount, 0); break;
+                default: launch_disc(g); break;
+            }
+            launch_failed();
+        }
+    } else if (svmu_phase_get() == SVMU_CLOSE) {
+        svmu_item = NULL;
+        svmu_finish();
+        int dev = svmu_take_loaded(); /* the save browser's copy is done */
+        if (dev >= 0) {
+            static char text[40]; /* the notice keeps the pointer */
+            char slot[3];
+            vmu_slot_name(dev, slot);
+            snprintf(text, sizeof(text), "Save copied to VMU %s", slot);
+            show_notice(text);
+            uif_reload_card(dev);
+        }
+    }
+}
+
+/* ---- The other windows: one at a time, over whatever screen is up ------------------------------------------------------ */
+enum { WIN_NONE, WIN_WARN_CLOCK, WIN_WARN_VMU_TIME, WIN_WARN_BAD_SD, WIN_WARN_NO_SD, WIN_EXIT, WIN_CHEATS, WIN_RECENT_REMOVE,
+       WIN_RECENT_CLEAR, WIN_SAVELOAD, WIN_SAVELOAD_DO, WIN_SAVELOAD_SURE, WIN_SAVELOAD_DONE };
+#define WIN_MAX_LINES 22
+
+static struct {
+    int kind, rows, row, lines;
+    const char* title;
+    char text[WIN_MAX_LINES][48];
+    int8_t line_row[WIN_MAX_LINES];
+    int choice[12]; /* what a row does, where the rows differ */
+    const gd_item* game;
+} win;
+
+static int warn_no_sd, warn_bad_sd; /* what the start has to report (next_warning) */
+
+static int
+win_open(void) {
+    return win.kind != WIN_NONE;
+}
+
+static int
+win_lines(void) {
+    return win.kind == WIN_NONE ? 0 : win.lines;
+}
+
+static const char*
+win_line(int index, int* row) {
+    *row = win.line_row[index];
+    return win.text[index];
+}
+
+static void
+win_begin(int kind, const char* title) {
+    win.kind = kind;
+    win.title = title;
+    win.rows = win.row = win.lines = 0;
+}
+
+static void
+win_add(int row, const char* text) {
+    if (win.lines < WIN_MAX_LINES) {
+        snprintf(win.text[win.lines], sizeof(win.text[0]), "%s", text);
+        win.line_row[win.lines++] = (int8_t)row;
+    }
+}
+
+static void
+win_text(const char* text) {
+    win_add(-1, text);
+}
+
+static void
+win_choice(const char* text, int what) {
+    if (win.rows < (int)(sizeof(win.choice) / sizeof(win.choice[0]))) {
+        win.choice[win.rows] = what;
+        win_add(win.rows++, text);
+    }
+}
+
+static void
+draw_win(void) {
+    draw_window(win.title, win.lines, win_line, win.row);
+}
+
+/* ---- Warnings at start (the wording is 1.7.3's) ---- */
+static int
+next_warning(void) {
+    static const char* const clock_full[] = {"Flashrom's system settings storage", "is full.", "", "Exit to BIOS and set the date/time",
+                                             "once to free space.", "", "VMU Clock Sync, Online Clock Sync,",
+                                             "and Clock Checkpoint Extender", "will work again.", "", "If you chose not to perform this",
+                                             "action, all openMenu clock sync", "features will be non-functional.", NULL};
+    static const char* const vmu_time[] = {"No attached VMU could provide a valid", "date and time.", "",
+                                           "Use a compatible device, or turn off", "VMU Clock Sync to prevent this",
+                                           "message from appearing again.", NULL};
+    static const char* const no_sd[] = {"No serial SD card reader was detected.", "", "If you know the reader is connected",
+                                        "and the card is okay, power cycle the", "console, or exit to BIOS and select",
+                                        "\"Play\" to try again.", NULL};
+    static const char* const bad_sd[] = {"The serial SD adapter's card could", "not be read.", "", "It may be corrupt or formatted with",
+                                         "an unsupported filesystem (only", "FAT16/32 is supported).", "",
+                                         "If you know the card is okay, power", "cycle the console, or exit to BIOS",
+                                         "and select \"Play\" to try again.", "", "Close to continue without Serial VMU",
+                                         "or saving settings to the SD card.", NULL};
+    const char* const* text;
+    if (clock_sync_warning_pending()) {
+        win_begin(WIN_WARN_CLOCK, "Clock Sync");
+        text = clock_full;
+    } else if (vmu_time_sync_warning_pending()) {
+        win_begin(WIN_WARN_VMU_TIME, "VMU Clock Sync");
+        text = vmu_time;
+    } else if (warn_bad_sd) {
+        win_begin(WIN_WARN_BAD_SD, "Serial SD");
+        text = bad_sd;
+    } else if (warn_no_sd) {
+        win_begin(WIN_WARN_NO_SD, "Serial VMU");
+        text = no_sd;
+    } else {
+        return 0;
+    }
+    for (int i = 0; text[i]; i++) {
+        win_text(text[i]);
+    }
+    win_text("");
+    if (win.kind != WIN_WARN_VMU_TIME) {
+        win_choice("Exit to BIOS", 1);
+    }
+    win_choice("Close", 0);
+    sound_sfx(BAUDIO_SFX_ERROR);
+    return 1;
+}
+
+/* ---- Exit to BIOS and cheats ---- */
+enum { EXIT_CLOSE, EXIT_ONLY, EXIT_MOUNT, EXIT_ID, EXIT_ID_MOUNT, EXIT_VMU, EXIT_VMU_MOUNT };
+
+/* What there is to choose for the game (NULL: a folder), as 1.7.3. */
+static void
+open_exit_menu(const gd_item* g) {
+    win_begin(WIN_EXIT, "Exit to BIOS");
+    win.game = g;
+    if (g) {
+        int is_game = g->type[0] && strcmp(g->type, "other") != 0;
+        if (is_game && sf_serial_vmu[0] != SERIAL_VMU_OFF) {
+            win_choice("Create/Restore Serial VMU", EXIT_VMU_MOUNT);
+            win_add(win.rows - 1, "  + Mount disc + Exit to BIOS");
+            win_choice("Create/Restore Serial VMU", EXIT_VMU);
+            win_add(win.rows - 1, "  + Exit to BIOS");
+        } else if (is_game && sf_vm2_send_all[0] != VM2_SEND_OFF && launch_vm2_count() > 0) {
+            win_choice("Send game ID + Mount disc + Exit to BIOS", EXIT_ID_MOUNT);
+            win_choice("Send game ID + Exit to BIOS", EXIT_ID);
+        }
+        win_choice("Mount disc + Exit to BIOS", EXIT_MOUNT);
+    }
+    win_choice("Exit to BIOS", EXIT_ONLY);
+    win_choice("Close", EXIT_CLOSE);
+    if (g && !strcmp(g->type, "game")) {
+        win_text("");
+        win_text("Region and VGA patching are not applied");
+        win_text("when launching games from the BIOS. Select");
+        win_text("\"Disc Image Options\" in GD MENU Card");
+        win_text("Manager to patch instead.");
+    }
+    sound_sfx(BAUDIO_SFX_ENTER);
+}
+
+static void
+exit_choose(int what) {
+    const gd_item* g = win.game;
+    switch (what) {
+        case EXIT_ONLY: launch_exit_to_bios(NULL, 0, 0); break;
+        case EXIT_MOUNT: launch_exit_to_bios(g, 1, 0); break;
+        case EXIT_ID: launch_exit_to_bios(g, 0, 1); break;
+        case EXIT_ID_MOUNT: launch_exit_to_bios(g, 1, 1); break;
+        case EXIT_VMU:
+        case EXIT_VMU_MOUNT:
+            svmu_mount = what == EXIT_VMU_MOUNT;
+            if (svmu_applies(g)) {
+                svmu_item = g;
+                svmu_begin_restore(g, SVMU_GO_EXIT);
+            } else {
+                launch_exit_to_bios(g, svmu_mount, 0); /* no serial: nothing to restore */
             }
             break;
-        }
-        case SVMU_CLOSE: {
-            svmu_item = NULL;
-            svmu_finish();
-            int dev = svmu_take_loaded(); /* the save browser's copy is done */
-            if (dev >= 0) {
-                char slot[3], text[40];
-                vmu_slot_name(dev, slot);
-                snprintf(text, sizeof(text), "Save copied to VMU %s", slot);
-                show_notice(text);
-                uif_reload_card(dev);
-            }
-            break;
-        }
         default: break;
+    }
+}
+
+static void
+open_cheats(const gd_item* g) {
+    win_begin(WIN_CHEATS, "Use Cheats");
+    win.game = g;
+    if (g && launch_cheats_available()) {
+        win_choice("Launch selected disc with CodeBreaker", 1);
+    } else {
+        win_text("CodeBreaker not found in");
+        win_text("this openMenu build.");
+        win_text("");
+    }
+    win_choice("Close", 0);
+    sound_sfx(BAUDIO_SFX_ENTER);
+}
+
+static void
+start_cheats(const gd_item* g) {
+    if (svmu_applies(g)) {
+        svmu_item = g;
+        svmu_begin_restore(g, SVMU_GO_CHEATS);
+        return;
+    }
+    launch_cheats(g); /* only returns if the launch failed */
+    launch_failed();
+}
+
+/* ---- The recently played list: take one game off it, or all ---- */
+static void
+open_recent_confirm(int all) {
+    if (history_recent_count() == 0) {
+        return;
+    }
+    win_begin(all ? WIN_RECENT_CLEAR : WIN_RECENT_REMOVE, all ? "Clear List" : "Remove Entry");
+    if (all) {
+        win_text("Remove all entries from the");
+    } else {
+        char name[40];
+        snprintf(name, sizeof(name), "%.38s", recent_name(recent_row));
+        win_text(name);
+        win_text("");
+        win_text("Remove this entry from the");
+    }
+    win_text("Recently Played list?");
+    win_text("");
+    win_choice("Yes", 1);
+    win_choice("No", 0);
+    sound_sfx(BAUDIO_SFX_ENTER);
+}
+
+/* ---- Save/Load: the settings to or from a memory card or the serial SD card ---- */
+#define SL_SD 8
+enum { SL_CLOSE = 100, SL_SAVE, SL_LOAD, SL_BACK };
+static int sl_device;  /* 0..7 a memory card, SL_SD */
+static int sl_action;  /* SL_SAVE or SL_LOAD, to be confirmed */
+static int sl_changed; /* the settings are other ones now */
+
+/* The state of a place as CRAYON_SF_STATUS_*. */
+static int
+sl_status(int device) {
+    if (device != SL_SD) {
+        return savefile_get_device_status((int8_t)device);
+    }
+    switch (savefile_get_sd_status()) {
+        case SD_STATUS_READY: return CRAYON_SF_STATUS_CURRENT_SF;
+        case SD_STATUS_OLD: return CRAYON_SF_STATUS_OLD_SF_ROOM;
+        case SD_STATUS_FUTURE: return CRAYON_SF_STATUS_FUTURE_SF;
+        case SD_STATUS_INVALID: return CRAYON_SF_STATUS_INVALID_SF;
+        case SD_STATUS_NO_FILE: return CRAYON_SF_STATUS_NO_SF_ROOM;
+        case SD_STATUS_NO_SPACE: return CRAYON_SF_STATUS_NO_SF_FULL;
+        default: return CRAYON_SF_STATUS_NO_DEVICE;
+    }
+}
+
+static unsigned
+sl_version(int device) {
+    return (unsigned)(device == SL_SD ? savefile_get_sd_version() : savefile_get_device_version((int8_t)device));
+}
+
+static void
+sl_place(int device, char* out, size_t size) {
+    if (device == SL_SD) {
+        snprintf(out, size, "Serial SD card");
+    } else {
+        snprintf(out, size, "Port %c - Socket %d", 'A' + device / 2, device % 2 + 1);
+    }
+}
+
+static void
+open_saveload(void) {
+    win_begin(WIN_SAVELOAD, "Save and Load Settings");
+    savefile_refresh_device_info();
+    if (savefile_sd_available()) {
+        savefile_refresh_sd_status();
+    }
+    for (int d = 0; d <= SL_SD; d++) {
+        char line[48], place[24], state[16];
+        int status = d == SL_SD && !savefile_sd_available() ? CRAYON_SF_STATUS_NO_DEVICE : sl_status(d);
+        int loaded = d == SL_SD ? savefile_was_loaded_from_sd() : (!savefile_was_loaded_from_sd() && savefile_get_startup_device_id() == d);
+        sl_place(d, place, sizeof(place));
+        switch (status) {
+            case CRAYON_SF_STATUS_NO_DEVICE: continue;
+            case CRAYON_SF_STATUS_NO_SF_ROOM: snprintf(state, sizeof(state), "(no save)"); break;
+            case CRAYON_SF_STATUS_NO_SF_FULL: snprintf(state, sizeof(state), "(full)"); break;
+            case CRAYON_SF_STATUS_CURRENT_SF: snprintf(state, sizeof(state), loaded ? "(loaded)" : "(saved)"); break;
+            case CRAYON_SF_STATUS_OLD_SF_ROOM:
+            case CRAYON_SF_STATUS_OLD_SF_FULL: snprintf(state, sizeof(state), "(old v%u)", sl_version(d)); break;
+            case CRAYON_SF_STATUS_FUTURE_SF: snprintf(state, sizeof(state), "(future)"); break;
+            default: snprintf(state, sizeof(state), "(invalid)"); break;
+        }
+        if (d == SL_SD) {
+            snprintf(line, sizeof(line), "%s %s", place, state);
+        } else {
+            snprintf(line, sizeof(line), "%s: %s %s", place, get_vmu_type_name(maple_enum_dev(d / 2, d % 2 + 1)), state);
+        }
+        win_choice(line, d);
+    }
+    if (win.rows == 0) {
+        win_text("No memory card and no serial SD card.");
+    }
+    win_text("");
+    win_choice("Close", SL_CLOSE);
+    sound_sfx(BAUDIO_SFX_ENTER);
+}
+
+static void
+sl_open_device(int device) {
+    static char title[24];
+    sl_device = device;
+    sl_place(device, title, sizeof(title));
+    win_begin(WIN_SAVELOAD_DO, title);
+    win_choice("Save to selected", SL_SAVE);
+    win_choice("Load from selected", SL_LOAD);
+    win_choice("Close", SL_BACK);
+    sound_sfx(BAUDIO_SFX_ENTER);
+}
+
+static void
+sl_result(const char* text) {
+    win_begin(WIN_SAVELOAD_DONE, "Save and Load Settings");
+    win_text(text);
+    win_text("");
+    win_choice("Close", 0);
+}
+
+static void
+sl_run(void) {
+    int before = sl_status(sl_device);
+    int ok;
+    if (sl_action == SL_SAVE) {
+        ok = (sl_device == SL_SD ? savefile_save_to_sd() : savefile_save_to_device((int8_t)sl_device)) == 0;
+        sound_sfx(ok ? BAUDIO_SFX_CONFIRM : BAUDIO_SFX_ERROR);
+        if (ok) {
+            uis_snapshot(); /* nothing left to save when Settings is left */
+            sl_result("Settings saved successfully.");
+        } else if (sl_device != SL_SD && savefile_get_save_size_blocks() > savefile_get_device_free_blocks((int8_t)sl_device)) {
+            sl_result("Error: Not enough space on VMU.");
+        } else {
+            sl_result(sl_device == SL_SD ? "Error: Failed to write to SD." : "Error: Failed to save settings.");
+        }
+        return;
+    }
+    ok = (sl_device == SL_SD ? savefile_load_from_sd() : savefile_load_from_device((int8_t)sl_device)) == 0;
+    sound_sfx(ok ? BAUDIO_SFX_CONFIRM : BAUDIO_SFX_ERROR);
+    if (!ok) {
+        sl_result(sl_device == SL_SD ? "Error: Failed to read from SD." : "Error: Failed to load settings.");
+        return;
+    }
+    if (before != CRAYON_SF_STATUS_CURRENT_SF) { /* an old or a newer file: written back in this version's form */
+        sl_device == SL_SD ? savefile_save_to_sd() : savefile_save_to_device((int8_t)sl_device);
+    }
+    uis_check_vmu();
+    uis_refresh_devices();
+    uis_snapshot();
+    sl_changed = 1;
+    sl_result(before == CRAYON_SF_STATUS_CURRENT_SF   ? "Settings loaded successfully."
+              : before == CRAYON_SF_STATUS_FUTURE_SF ? "Settings loaded and downgraded."
+                                                     : "Settings loaded and upgraded.");
+}
+
+static void
+sl_choose(int action) {
+    char line[48];
+    int status = sl_status(sl_device);
+    int none = status == CRAYON_SF_STATUS_NO_SF_ROOM || status == CRAYON_SF_STATUS_NO_SF_FULL;
+    sl_action = action;
+    if (status == CRAYON_SF_STATUS_NO_DEVICE) {
+        sound_sfx(BAUDIO_SFX_ERROR);
+        sl_result(sl_device == SL_SD ? "Error: SD card not detected." : "Error: VMU not detected.");
+    } else if (action == SL_SAVE && sl_device != SL_SD && sf_serial_vmu[0] != SERIAL_VMU_OFF) {
+        sound_sfx(BAUDIO_SFX_ERROR);
+        win_begin(WIN_SAVELOAD_DONE, "Error");
+        win_text("When Serial VMU is enabled, openMenu");
+        win_text("settings cannot be saved to a VMU.");
+        win_text("");
+        win_text("Save settings to serial SD card");
+        win_text("instead.");
+        win_text("");
+        win_choice("Close", 0);
+    } else if (action == SL_LOAD && none) {
+        sound_sfx(BAUDIO_SFX_ERROR);
+        sl_result(sl_device == SL_SD ? "Error: No save file on SD." : "Error: No save file on this VMU.");
+    } else if (action == SL_LOAD && status == CRAYON_SF_STATUS_INVALID_SF) {
+        sound_sfx(BAUDIO_SFX_ERROR);
+        sl_result(sl_device == SL_SD ? "Error: SD config file invalid." : "Error: Save file is corrupt.");
+    } else if ((action == SL_SAVE && none) || (action == SL_LOAD && status == CRAYON_SF_STATUS_CURRENT_SF)) {
+        sl_run();
+    } else {
+        win_begin(WIN_SAVELOAD_SURE, "Save and Load Settings");
+        if (action == SL_SAVE) {
+            snprintf(line, sizeof(line), "Overwrite existing save?");
+        } else if (status == CRAYON_SF_STATUS_FUTURE_SF) {
+            snprintf(line, sizeof(line), "Downgrade future save (v%u)?", sl_version(sl_device));
+        } else {
+            snprintf(line, sizeof(line), "Load will upgrade old save (v%u).", sl_version(sl_device));
+        }
+        win_text(line);
+        win_text("");
+        win_choice("Yes", 1);
+        win_choice("No", 0);
+        sound_sfx(BAUDIO_SFX_ENTER);
+    }
+}
+
+/* Loaded settings: the Settings list and the game list follow at once. */
+static void
+sl_leave(void) {
+    win.kind = WIN_NONE;
+    if (sl_changed) {
+        sl_changed = 0;
+        resort_list();
+        page.count = uis_count();
+        if (page.cursor >= page.count) {
+            page.cursor = page.top = 0;
+        }
+    }
+}
+
+/* ---- What A and B do in a window ---- */
+static void
+win_accept(int kind, int what) {
+    win.kind = WIN_NONE;
+    switch (kind) {
+        case WIN_WARN_CLOCK:
+        case WIN_WARN_VMU_TIME:
+        case WIN_WARN_BAD_SD:
+        case WIN_WARN_NO_SD:
+            if (kind == WIN_WARN_CLOCK) {
+                clock_sync_warning_dismiss();
+            } else if (kind == WIN_WARN_VMU_TIME) {
+                vmu_time_sync_warning_dismiss();
+            } else if (kind == WIN_WARN_BAD_SD) {
+                warn_bad_sd = 0;
+            } else {
+                warn_no_sd = 0;
+            }
+            if (what) {
+                launch_exit_to_bios(NULL, 0, 0);
+            }
+            break;
+        case WIN_EXIT: exit_choose(what); break;
+        case WIN_CHEATS:
+            if (what) {
+                start_cheats(win.game);
+            }
+            break;
+        case WIN_RECENT_REMOVE:
+        case WIN_RECENT_CLEAR:
+            if (what) {
+                kind == WIN_RECENT_CLEAR ? history_recent_clear() : history_recent_remove(recent_row);
+                recent_row = recent_row >= history_recent_count() ? history_recent_count() - 1 : recent_row;
+                if (history_recent_count() == 0) {
+                    recent_row = recent_open = 0;
+                }
+            }
+            break;
+        case WIN_SAVELOAD: what == SL_CLOSE ? sl_leave() : sl_open_device(what); break;
+        case WIN_SAVELOAD_DO: what == SL_BACK ? open_saveload() : sl_choose(what); break;
+        case WIN_SAVELOAD_SURE: what ? sl_run() : open_saveload(); break;
+        case WIN_SAVELOAD_DONE: open_saveload(); break;
+        default: break;
+    }
+}
+
+static void
+handle_win(button_t b) {
+    switch (b) {
+        case BTN_UP:
+        case BTN_DOWN:
+            if (win.rows > 1) {
+                win.row = (win.row + (b == BTN_UP ? win.rows - 1 : 1)) % win.rows;
+                sound_sfx(BAUDIO_SFX_CURSOR);
+            }
+            break;
+        case BTN_A:
+        case BTN_START:
+            if (pointer.clicked && !window_over) {
+                break;
+            }
+            sound_sfx(BAUDIO_SFX_CONFIRM);
+            win_accept(win.kind, win.choice[win.row]);
+            break;
+        case BTN_B:
+            sound_sfx(BAUDIO_SFX_CANCEL);
+            win_accept(win.kind, win.choice[win.rows - 1]); /* the last row is always "Close" or "No" */
+            break;
+        default: break;
+    }
+}
+
+/* The mouse over a window: the choice under it. */
+static void
+window_hover(float ux, float uy) {
+    int row;
+    if (svmu_active()) {
+        row = window_row_at("Serial VMU", svmu_line_count(), svmu_line, ux, uy);
+        if (row >= 0 && svmu_set_row(row)) {
+            sound_sfx(BAUDIO_SFX_CURSOR);
+        }
+        window_over = row >= 0 && row == svmu_row();
+    } else {
+        row = window_row_at(win.title, win.lines, win_line, ux, uy);
+        if (row >= 0 && row != win.row) {
+            win.row = row;
+            sound_sfx(BAUDIO_SFX_CURSOR);
+        }
+        window_over = row >= 0;
     }
 }
 
@@ -2562,7 +3129,9 @@ handle_recent(button_t b) {
             break;
         }
         case BTN_Y:
-            if (popup_favorites && popup_item(recent_row)) { /* take the game off the favorites */
+            if (!popup_favorites && popup_item(recent_row)) {
+                open_recent_confirm(0);
+            } else if (popup_favorites && popup_item(recent_row)) { /* take the game off the favorites */
                 favorites_toggle(popup_item(recent_row));
                 sound_sfx(BAUDIO_SFX_CONFIRM);
                 if (!favorites_save_ok()) {
@@ -2575,8 +3144,13 @@ handle_recent(button_t b) {
                 }
             }
             break;
-        case BTN_B:
         case BTN_X:
+            if (!popup_favorites) {
+                open_recent_confirm(1);
+                break;
+            }
+            /* fall through */
+        case BTN_B:
             sound_sfx(BAUDIO_SFX_CANCEL);
             recent_open = 0;
             break;
@@ -2614,8 +3188,8 @@ open_recent(void) {
 
 /* ---- Game options popup (X on a game, also from the case viewer): BIOS window with what can be chosen before a game
  * starts. Rows that are planned but not there yet are shown greyed and say so, as the brief asks. */
-enum { OPT_START, OPT_DISC, OPT_EMU, OPT_FAVORITE, OPT_INFO, OPT_CHEATS };
-#define OPT_MAX 7
+enum { OPT_START, OPT_DISC, OPT_EMU, OPT_FAVORITE, OPT_INFO, OPT_CHEATS, OPT_EXIT };
+#define OPT_MAX 8
 static int opt_ids[OPT_MAX];
 static int opt_count;
 
@@ -2632,7 +3206,10 @@ options_build(void) {
     }
     opt_ids[opt_count++] = OPT_FAVORITE;
     opt_ids[opt_count++] = OPT_INFO;
-    opt_ids[opt_count++] = OPT_CHEATS;
+    if (cur && !strcmp(cur->type, "game")) {
+        opt_ids[opt_count++] = OPT_CHEATS;
+    }
+    opt_ids[opt_count++] = OPT_EXIT;
     if (options_row >= opt_count) {
         options_row = opt_count - 1;
     }
@@ -2649,7 +3226,8 @@ options_name(int index) {
         case OPT_EMU: return launch_psx_emulator() ? "Emulator  < Bloom >" : "Emulator  < Bleem! >";
         case OPT_FAVORITE: return favorites_is(uil_item(uil_cursor())) ? "Favorite  < On >" : "Favorite  < Off >";
         case OPT_INFO: return "Game information";
-        case OPT_CHEATS: return "Cheats (coming soon)";
+        case OPT_CHEATS: return "Use cheats";
+        case OPT_EXIT: return "Exit to BIOS";
         default: return "?";
     }
 }
@@ -2657,7 +3235,7 @@ options_name(int index) {
 static int
 options_dim(int index) {
     int id = index >= 0 && index < opt_count ? opt_ids[index] : -1;
-    return id == OPT_CHEATS;
+    return id == OPT_CHEATS && !launch_cheats_available();
 }
 
 static void
@@ -2672,7 +3250,7 @@ static void
 open_options(void) {
     const gd_item* cur = uil_item(uil_cursor());
     if (!cur || uil_is_folder(cur)) {
-        sound_sfx(BAUDIO_SFX_ERROR);
+        open_exit_menu(NULL); /* a folder has nothing else to choose */
         return;
     }
     options_open = 1;
@@ -2696,6 +3274,14 @@ launch_selected(void) {
     }
     sound_sfx(BAUDIO_SFX_ERROR);
     show_notice("Could not start the game");
+}
+
+/* The game under the cursor, of a set the picked disc; NULL on a folder. */
+static const gd_item*
+selected_disc(void) {
+    const gd_item* game = NULL;
+    const gd_item* cur = uil_item(uil_cursor());
+    return cur && !uil_is_folder(cur) && uil_button(BTN_A, &game) == UIL_LAUNCH ? game : NULL;
 }
 
 /* Star or unstar the game under the cursor (the Favorite row of the options popup). */
@@ -2760,10 +3346,15 @@ handle_options(button_t b) {
                         sound_sfx(BAUDIO_SFX_CONFIRM);
                     }
                     break;
-                default:
-                    sound_sfx(BAUDIO_SFX_ERROR);
-                    show_notice("Not available yet");
+                case OPT_CHEATS:
+                    options_open = 0;
+                    open_cheats(selected_disc());
                     break;
+                case OPT_EXIT:
+                    options_open = 0;
+                    open_exit_menu(selected_disc());
+                    break;
+                default: break;
             }
             break;
         case BTN_B:
@@ -3155,6 +3746,23 @@ bench_apply(const bench_cmd* c) {
     }
 }
 
+/* Some rows show or hide others (Serial VMU, the VMU game ID): the cursor stays on the row that was changed. */
+static void
+change_setting(int row, int choice) {
+    int key = uis_row_key(row), count = uis_count();
+    uis_set(row, choice);
+    if (uis_count() != count) {
+        int now = uis_find_key(key);
+        page.count = uis_count();
+        if (now >= 0 && now != page.cursor) {
+            page.top += now - page.cursor;
+            page.cursor = now;
+        }
+        page.top = page.top > page.count - BPAGE_SLOTS ? page.count - BPAGE_SLOTS : page.top;
+        page.top = page.top < 0 ? 0 : page.top;
+    }
+}
+
 static void
 handle_settings(button_t b) {
     int row = page.cursor;
@@ -3182,7 +3790,7 @@ handle_settings(button_t b) {
                 break;
             case BTN_A:
             case BTN_START:
-                uis_set(row, settings_popup_sel);
+                change_setting(row, settings_popup_sel);
                 sound_sfx(BAUDIO_SFX_CONFIRM);
                 settings_popup = 0;
                 break;
@@ -3220,6 +3828,8 @@ handle_settings(button_t b) {
             } else if (uis_action(row) == UIS_ACTION_VMUCLOCK) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 uis_run(row);
+            } else if (uis_action(row) == UIS_ACTION_SAVELOAD) {
+                open_saveload();
             } else if (uis_action(row) == UIS_ACTION_BENCH) {
                 leave_settings();
                 bench_begin();
@@ -3228,7 +3838,7 @@ handle_settings(button_t b) {
                 settings_popup_sel = uis_get(row);
                 sound_sfx(BAUDIO_SFX_ENTER);
             } else {
-                uis_change(row, 1);
+                change_setting(row, (uis_get(row) + 1) % uis_choice_count(row));
                 sound_sfx(BAUDIO_SFX_CONFIRM);
             }
             break;
@@ -3244,6 +3854,10 @@ apply_hover(void) {
     float ux = (float)pointer.x, uy = (float)pointer.y;
     if (sf_aspect[0] == ASPECT_WIDE) {
         ux = 320.0f + (ux - 320.0f) / 0.75f;
+    }
+    if (svmu_active() || win_open()) {
+        window_hover(ux, uy);
+        return;
     }
     int popup_rows = 0, popup_sel = -1;
     int* popup_cur = NULL;
@@ -3412,7 +4026,9 @@ ui_bios_run(const bios_rom* rom) {
      * during the fade: probing the serial port or the modem keeps the CPU busy, and a woken menu thread only gets it back at the
      * next scheduler tick. */
     int online_started = 0;
-    svmu_item = NULL;
+    warn_no_sd = uis_sd_warning() && !savefile_sd_available() && !savefile_sd_unreadable();
+    warn_bad_sd = savefile_sd_unreadable();
+    bgm_init();
     svmu_begin_backup(); /* the last game's VMU goes back to the serial SD card, if it left a note */
 
     uint64_t last_ms = timer_ms_gettime64();
@@ -3496,6 +4112,11 @@ ui_bios_run(const bios_rom* rom) {
         if (svmu_active()) {
             handle_svmu(b);
             b = BTN_NONE;
+        } else if (win_open()) {
+            handle_win(b);
+            b = BTN_NONE;
+        } else if (fade_step >= FADE_STEPS && next_warning()) {
+            b = BTN_NONE;
         }
         if (screen == SCREEN_MAIN) {
             handle_main(b);
@@ -3539,6 +4160,7 @@ ui_bios_run(const bios_rom* rom) {
             notice_frames--;
         }
         svmu_tick();
+        bgm_tick();
 
         /* Real-time logic steps: as many as the elapsed time asks for. */
         uint64_t now = timer_ms_gettime64();
@@ -3603,7 +4225,7 @@ ui_bios_run(const bios_rom* rom) {
         }
         /* the online engine: a game the DreamPi's phone page asked for starts only on the plain main menu or game list */
         online_tick((screen == SCREEN_MAIN || screen == SCREEN_GAMES) && !recent_open && !settings_popup && !about_open &&
-                    !viewer_open && !options_open && !viewmenu_open && !svmu_active());
+                    !viewer_open && !options_open && !viewmenu_open && !svmu_active() && !win_open());
         clock_extender_tick(); /* openMenu 1.7.1's Clock extender: one date write per run when it is on */
 
         uint64_t logic_end = timer_us_gettime64();

@@ -14,9 +14,11 @@
 #include <dc/maple.h>
 #include <dc/maple/vmu.h>
 
+#include "backend/bgm.h"
 #include "bg_palette.h"
 #include "clock.h"
 #include "favorites.h"
+#include "launch.h"
 #include "serial_log.h"
 #include "sound.h"
 #include "ui_settings.h"
@@ -52,6 +54,7 @@ static const char* const recent_modes[] = {"Off", "Last 10", "Last 20", "Last 30
 static const char* const on_off[] = {"Off", "On"};
 static const char* const clock_modes[] = {"On (12-Hour)", "On (24-Hour)", "Off"}; /* sf_clock, as openMenu 1.7.1 */
 static const char* const serial_vmu_modes[] = {"Off", "On (A1)", "On (A2)", "On (B1)", "On (B2)", "On (C1)", "On (C2)", "On (D1)", "On (D2)"}; /* as 1.7.1 */
+static const char* const mouse_speeds[] = {"Slow", "Medium", "Fast"};
 static const char* const vm2_modes[] = {"Send to all", "Send to first", "Off"};
 static const char* const aspect_modes[] = {"4:3", "16:9"};
 static const char* const boot_modes[] = {"Full", "License only", "Animation only", "Fast"};
@@ -89,6 +92,7 @@ static const row_def rows[] = {
      * are written to the flash with the clock */
     {0, UIS_ICON_LANGUAGE, "BIOS", "Language", "Language of the BIOS messages", NULL, 6, languages, 5},
     {0, UIS_ICON_SOUND, "BIOS", "Sound", "Stereo or mono output", NULL, 2, sound_modes, 6},
+    {0, UIS_ICON_SOUND, "BIOS", "Play BGM", "The background music on the card", &sf_music, MUSIC_END + 1, on_off},
     {0, UIS_ICON_OTHER, "BIOS", "Auto start", "Start the disc in the drive at power on", NULL, 2, autostart_modes, 7},
     /* everything about the clock and the date, one group: the BIOS clock, the header clock, and the three ways to keep it right */
     {UIS_ACTION_DATETIME, UIS_ICON_CLOCK, "Clock and date", "Date and time", "Set the clock of the console", NULL, 0, NULL, 0},
@@ -121,6 +125,9 @@ static const row_def rows[] = {
     {0, UIS_ICON_DISC, "Starting games", "Exit to BIOS", "How other discs return to the BIOS", &sf_bios_3d, BIOS_3D_END + 1, disc_exit},
     {0, UIS_ICON_SOUND, "System", "VMU beep on save", "The VMU beeps when a save is written", &sf_beep, BEEP_END + 1, on_off},
     {0, UIS_ICON_VMU, "System", "VM2 game ID", "Tell VM2, VMU Pro and co. the game", &sf_vm2_send_all, VM2_SEND_END + 1, vm2_modes},
+    {0, UIS_ICON_PAD, "System", "Mouse cursor speed", "Speed of the mouse pointer", &sf_mouse_cursor_speed, MOUSE_SPEED_END + 1, mouse_speeds},
+    {0, UIS_ICON_PAD, "System", "Mouse scroll speed", "Speed of the mouse wheel", &sf_mouse_scroll_speed, MOUSE_SPEED_END + 1, mouse_speeds},
+    {UIS_ACTION_SAVELOAD, UIS_ICON_VMU, "System", "Save/Load", "Settings to or from a memory card or the SD card", NULL, 0, NULL},
     /* the main branch's online (DC Now) setting, same values: Off, On, Auto-connect. While it is on, the third main
      * menu icon is "Internet" instead of "Music". It stays here: the Internet screen only exists once it is on. */
     {0, -1, "Internet", "Online features", "On: the Music icon becomes Internet", &sf_dcnow, DCNOW_END + 1, online_modes},
@@ -202,7 +209,85 @@ p2m_parse(int live, const char* v) {
     return 0;
 }
 
-/* Look for a Pico2Maple and read its settings; call when the Settings screen opens, before uis_count(). */
+/* ---- Which rows show ----------------------------------------------------------------------------------------------------
+ * The front end counts the rows that show: 0 .. uis_count() - 1, and the Internet screen's from uis_net_first() on. ROW() gives the entry
+ * of rows[] for such a number, -1 for none. The rules are openMenu 1.7.3's: Serial VMU needs the serial SD card and excludes the VMU game
+ * ID (and the other way round), which needs a device that takes one; its Slots only while it is on. */
+static int shown[NUM_ROWS];
+static int shown_count = -1;
+static int have_vm2, have_mouse;
+
+static int
+row_shows(int r) {
+    uint8_t** v = rows[r].var;
+    int vm2_on = have_vm2 && sf_vm2_send_all[0] != VM2_SEND_OFF;
+    if (rows[r].live) {
+        return p2m_dev != NULL;
+    }
+    if (v == &sf_serial_vmu) {
+        return savefile_sd_available() && !vm2_on;
+    }
+    if (v == &sf_serial_vmu_multislot) {
+        return savefile_sd_available() && !vm2_on && sf_serial_vmu[0] != SERIAL_VMU_OFF;
+    }
+    if (v == &sf_vm2_send_all) {
+        return have_vm2 && sf_serial_vmu[0] == SERIAL_VMU_OFF;
+    }
+    if (v == &sf_mouse_cursor_speed || v == &sf_mouse_scroll_speed) {
+        return have_mouse;
+    }
+    if (v == &sf_music) {
+        return bgm_available();
+    }
+    return 1;
+}
+
+static void
+build_shown(void) {
+    shown_count = 0;
+    for (int r = 0; r < NUM_ROWS - NET_ROWS; r++) {
+        if (row_shows(r)) {
+            shown[shown_count++] = r;
+        }
+    }
+}
+
+static int
+ROW(int row) {
+    if (shown_count < 0) {
+        build_shown();
+    }
+    if (row >= 0 && row < shown_count) {
+        return shown[row];
+    }
+    return row >= NUM_ROWS - NET_ROWS && row < NUM_ROWS ? row : -1;
+}
+
+/* Serial VMU and the VMU game ID exclude each other: `kept` is the one the user has just set, or NULL (Serial VMU wins, as 1.7.3). */
+static void
+vmu_exclusive(uint8_t** kept) {
+    if (kept == &sf_vm2_send_all && sf_vm2_send_all[0] != VM2_SEND_OFF) {
+        sf_serial_vmu[0] = SERIAL_VMU_OFF;
+    } else if (sf_serial_vmu[0] != SERIAL_VMU_OFF) {
+        sf_vm2_send_all[0] = VM2_SEND_OFF;
+    }
+    if (sf_serial_vmu[0] == SERIAL_VMU_OFF) {
+        sf_serial_vmu_multislot[0] = SERIAL_VMU_MULTISLOT_OFF;
+    }
+}
+
+void
+uis_set_serial_vmu(int setting) {
+    sf_serial_vmu[0] = (uint8_t)setting;
+    vmu_exclusive(&sf_serial_vmu);
+}
+
+void
+uis_check_vmu(void) {
+    vmu_exclusive(NULL);
+}
+
+/* Look for the devices some rows need and read a Pico2Maple's settings; call when the Settings screen opens, before uis_count(). */
 void
 uis_refresh_devices(void) {
     p2m_dev = p2m_find();
@@ -212,11 +297,30 @@ uis_refresh_devices(void) {
             p2m_val[i] = (uint8_t)p2m_parse(i, v);
         }
     }
+    have_vm2 = launch_vm2_count() > 0;
+    have_mouse = maple_enum_type(0, MAPLE_FUNC_MOUSE) != NULL;
+    build_shown();
 }
 
 int
 uis_count(void) {
-    return NUM_ROWS - NET_ROWS - P2M_ROWS + (p2m_dev ? P2M_ROWS : 0);
+    ROW(0); /* makes the list */
+    return shown_count;
+}
+
+int
+uis_row_key(int row) {
+    return ROW(row);
+}
+
+int
+uis_find_key(int key) {
+    for (int i = 0; i < uis_count(); i++) {
+        if (shown[i] == key) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 int
@@ -231,26 +335,31 @@ uis_net_count(void) {
 
 const char*
 uis_label(int row) {
+    row = ROW(row);
     return VALID(row) ? rows[row].label : "";
 }
 
 const char*
 uis_group(int row) {
+    row = ROW(row);
     return VALID(row) ? rows[row].group : "";
 }
 
 const char*
 uis_help(int row) {
+    row = ROW(row);
     return VALID(row) ? rows[row].help : "";
 }
 
 int
 uis_choice_count(int row) {
+    row = ROW(row);
     return VALID(row) ? rows[row].count : 0;
 }
 
 const char*
 uis_choice_name(int row, int choice) {
+    row = ROW(row);
     return VALID(row) && choice >= 0 && choice < rows[row].count ? rows[row].names[choice] : "?";
 }
 
@@ -278,6 +387,7 @@ uis_clock_migrate(void) {
 
 int
 uis_get(int row) {
+    row = ROW(row);
     if (VALID(row) && rows[row].live) {
         return p2m_val[rows[row].live];
     }
@@ -301,8 +411,8 @@ uis_get(int row) {
     return VALID(row) && rows[row].var ? (*rows[row].var)[0] : 0;
 }
 
-void
-uis_set(int row, int choice) {
+static void
+set_row(int row, int choice) {
     if (VALID(row) && rows[row].live && choice >= 0 && choice < rows[row].count) {
         char v[32];
         p2m_text(rows[row].live, choice, v, sizeof(v));
@@ -342,6 +452,16 @@ uis_set(int row, int choice) {
 }
 
 void
+uis_set(int row, int choice) {
+    row = ROW(row);
+    set_row(row, choice);
+    if (VALID(row) && (rows[row].var == &sf_serial_vmu || rows[row].var == &sf_vm2_send_all)) {
+        vmu_exclusive(rows[row].var);
+        build_shown(); /* the rows that depend on them come and go */
+    }
+}
+
+void
 uis_background(uint32_t* top, uint32_t* bottom) {
     unsigned f = favorites_flags();
     bg_palette_apply((int)((f & FORK_BG_MASK) >> FORK_BG_SHIFT), (f & FORK_FLAG_DARK) != 0, top, bottom);
@@ -359,7 +479,8 @@ uis_wave_tint(void) {
 }
 
 const char*
-uis_value(int row) {
+uis_value(int shown_row) {
+    int row = ROW(shown_row);
     static char date[24];
     if (VALID(row) && rows[row].action == UIS_ACTION_DATETIME) {
         int y, mo, d, h, mi;
@@ -373,38 +494,43 @@ uis_value(int row) {
     if (VALID(row) && rows[row].action) {
         return "";
     }
-    return uis_choice_name(row, uis_get(row));
+    return uis_choice_name(shown_row, uis_get(shown_row));
 }
 
 int
 uis_action(int row) {
+    row = ROW(row);
     return VALID(row) ? rows[row].action : UIS_ACTION_NONE;
 }
 
 int
 uis_icon(int row) {
+    row = ROW(row);
     return VALID(row) ? rows[row].icon : -1;
 }
 
 int
 uis_opens_popup(int row) {
+    row = ROW(row);
     return VALID(row) && rows[row].count > 2;
 }
 
 void
 uis_change(int row, int delta) {
-    if (!VALID(row) || !(rows[row].var || rows[row].sysoff || rows[row].live)) {
+    int r = ROW(row);
+    if (!VALID(r) || !(rows[r].var || rows[r].sysoff || rows[r].live)) {
         return;
     }
-    int v = (uis_get(row) + delta) % rows[row].count;
+    int v = (uis_get(row) + delta) % rows[r].count;
     if (v < 0) {
-        v += rows[row].count;
+        v += rows[r].count;
     }
     uis_set(row, v);
 }
 
 void
 uis_run(int row) {
+    row = ROW(row);
     if (!VALID(row) || rows[row].action != UIS_ACTION_VMUCLOCK) {
         return;
     }
@@ -443,7 +569,7 @@ uis_commit(void) {
         sys_dirty = 0;
         save_syscfg_settings();
     }
-    if (savefile_save() < 0) {
+    if (savefile_save_home() < 0) {
         return -1;
     }
     uis_snapshot(); /* what is on the card now */
@@ -492,11 +618,16 @@ cfg_norm(const char* in, char* out, size_t size) {
 }
 
 static int cfg_applied;
+static int cfg_sd_warning;
 
 static int
 cfg_handler(void* user, const char* section, const char* name, const char* value) {
     (void)user;
-    if (strcasecmp(section, "BIOSMENU") != 0) {
+    if (!strcasecmp(section, "MISC") && !strcasecmp(name, "serial_sd_warning")) { /* the Card Manager's "Warn when no serial SD card" */
+        cfg_sd_warning = !strcmp(value, "1");
+        return 1;
+    }
+    if (strcasecmp(section, "BIOSMENU") != 0 || sf_honor_defaults[0] != HONOR_DEFAULTS_ON) {
         return 1;
     }
     char key[48], want[48], have[48], line[96];
@@ -540,15 +671,18 @@ cfg_handler(void* user, const char* section, const char* name, const char* value
 int
 uis_apply_card_defaults(void) {
     cfg_applied = 0;
-    if (sf_honor_defaults[0] != HONOR_DEFAULTS_ON) {
-        return 0;
-    }
     if (ini_parse("/cd/DEFAULTS.INI", cfg_handler, NULL) == -1) {
         return 0; /* no file: nothing to do */
     }
     settings_sanitize();
+    vmu_exclusive(NULL);
     char line[48];
     snprintf(line, sizeof(line), "%d settings from DEFAULTS.INI", cfg_applied);
     serial_log_block("cfg", line);
     return cfg_applied;
+}
+
+int
+uis_sd_warning(void) {
+    return cfg_sd_warning;
 }

@@ -17,3 +17,6 @@ int history_restore(void);
 /* Recently played games, newest first, limited by the setting. NULL entries never occur. */
 int history_recent_count(void);
 const gd_item* history_recent(int index);
+/* Take one game off the list, or all of them; the save file is written at once. */
+void history_recent_remove(int index);
+void history_recent_clear(void);

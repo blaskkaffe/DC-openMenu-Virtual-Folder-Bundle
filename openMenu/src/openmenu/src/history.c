@@ -71,7 +71,7 @@ history_record(const gd_item* disc) {
     int changed = recent_update(disc);
     changed |= last_game_update(disc);
     if (changed) {
-        savefile_save(); /* best effort, the launch goes ahead either way */
+        savefile_save_home(); /* best effort, the launch goes ahead either way */
     }
 }
 
@@ -132,4 +132,34 @@ history_recent(int index) {
     int n = 0;
     gd_item** e = list_recent_entries(&n);
     return index >= 0 && index < n ? e[index] : NULL;
+}
+
+void
+history_recent_remove(int index) {
+    const gd_item* item = history_recent(index);
+    if (!item) {
+        return;
+    }
+    unsigned int hash = gd_item_recent_hash(item);
+    int out = 0;
+    for (int i = 0; i < (int)sf_recent_games_slots; i++) {
+        unsigned int h = sf_recent_games_get(i);
+        if (h != hash) {
+            sf_recent_games_set(out++, h);
+        }
+    }
+    while (out < (int)sf_recent_games_slots) {
+        sf_recent_games_set(out++, 0);
+    }
+    list_recent_refresh();
+    savefile_save_home();
+}
+
+void
+history_recent_clear(void) {
+    for (int i = 0; i < (int)sf_recent_games_slots; i++) {
+        sf_recent_games_set(i, 0);
+    }
+    list_recent_refresh();
+    savefile_save_home();
 }

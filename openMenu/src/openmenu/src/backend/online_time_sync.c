@@ -202,7 +202,8 @@ online_time_sync_tick(void) {
         set_state(SYNC_IDLE, 0);
         if (state == SYNC_DONE && setting != ONLINE_TIME_SYNC_OFF && sf_dcnow[0] != DCNOW_OFF) {
             time_t local = utc + (time_t)online_time_sync_minutes(setting) * 60;
-            if (set_rtc_and_syscfg(local) == 0) {
+            int result = set_rtc_and_syscfg(local);
+            if (result >= 0 || result == CLOCK_SYNC_STORAGE_FULL) { /* full: asking the net again would not help */
                 done = true;
                 return;
             }

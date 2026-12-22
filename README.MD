@@ -39,7 +39,8 @@ The pictures in this file are renders made on a PC with the real menu code and a
 | File screen | None (the BIOS has one) | The BIOS File screen inside the menu: cards, files, copy, delete, memory reset, change icon and colour, full size |
 | Controllers | The first controller | Every controller, mouse and keyboard in every port |
 | Online | Dreamcast Now! | Dreamcast Now! and DCNET on an Internet screen, with the network shown in the header logo |
-| Themes, background music, cheats menu | Yes | Not in this fork (the look is the BIOS's) |
+| Themes and list styles | Yes | Not in this fork (the look is the BIOS's) |
+| Background music, CodeBreaker cheats, Exit to BIOS menu, Save/Load | Yes | Yes, as in 1.7.3 |
 
 The old interface and its themes are not part of this fork, so their settings are not documented here.
 
@@ -57,7 +58,10 @@ The old interface and its themes are not part of this fork, so their settings ar
 - Five buttons along the bottom, as in the BIOS's CD player: **Recent**, **Favorites**, **Folders**, **Sort** (A-Z, release year, SD card order) and **Group** (more groups are coming).
 - **X** opens the game's options (start, disc, emulator, favorite, game information), **Y** opens the case viewer: rotate and zoom the case, read genre, online play, accessories and the description from `META.DAT`.
 - Favorites are starred games kept in the menu's own file, so the list works with a VMU, an SD card or both.
-- **Serial VMU**: a game's VMU image is restored from the serial SD card before it starts and backed up the next time the menu starts, in the same folders as the original (`OPENMENU/SAVES/<serial>/SLOT1.VMU`).
+- **Serial VMU**: as in the original 1.7.3, step for step. A game's VMU image is restored from the serial SD card before it starts (or before an exit to the BIOS, or a start with cheats) and backed up the next time the menu starts, in the same folders (`OPENMENU/SAVES/<serial>/SLOT1.VMU`). With **Serial VMU Slots** there are five images per game, and both the restore and the backup ask which one. When the VMU is missing, you pick another one from a list that follows what you plug in.
+- **Use cheats** (X on a game): starts it with CodeBreaker, when `PELICAN.BIN` is on the menu disc (the Card Manager puts it there).
+- **Exit to BIOS** (X on a game or folder): with or without the game's disc in the drive, its Serial VMU restored, or its ID sent to a VM2.
+- **Recently played**: Y takes a game off the list, X clears it.
 
 ### File
 
@@ -124,7 +128,7 @@ This menu is meant to be swapped with the original on the same card without dama
 
 - **`OPENMENU.SYS` and the SD copy `OPENMENU/OPENMENU.CFG`** have the same version and the same variables as the original's, in the same order, and this menu only writes values the original knows. Nothing is added to them.
 - **Things only this menu has** are stored beside them: the favorites and the Swatch .beat clock flag in `EXTENDED.SYS` on a memory card and `/sd/OPENMENU/EXTENDED.SYS` on the SD card. The original does not read these files.
-- **Serial VMU** uses the original's layout (`OPENMENU/SAVES/<serial>/SLOT1.VMU`, `TITLE.TXT`, `OPENMENU/LASTDISC.TXT`), so both menus restore and back up the same images. **Serial VMU Slots** (five images per game) are not supported yet: with it on, a game starts without Serial VMU and no file is touched.
+- **Serial VMU** uses the original's layout (`OPENMENU/SAVES/<serial>/SLOT1.VMU` to `SLOT5.VMU`, `SLOT<n>.TXT` labels, `TITLE.TXT`, `OPENMENU/LASTDISC.TXT`), so both menus restore and back up the same images.
 - The **Card Manager** needs no change: the card it writes (`OPENMENU.INI`, `ICON.DAT`, `BOX.DAT`, `META.DAT`, `DISC.DAT`, folders) is what this menu reads. The only additions are three small logo pictures (`NOWO.PVR`, `NOWB.PVR`, `CNET.PVR`) in its `tools/openMenu/menu_data` folder, which the original menu ignores.
 - The BIOS settings rows and the Clock extender write the console's flash, as the BIOS and the original do.
 
@@ -153,7 +157,10 @@ Building the menu needs Docker and takes the steps in `openMenu/BUILD_INSTRUCTIO
 | Game list | Disc sets from | Anywhere, Same folder only |
 | Game list | Recently played | Off, last 10 to 50 |
 | Game list | Remember last game | Off, On |
-| Game list | Serial VMU | Off, or On with the port and socket (also set from the File screen) |
+| Game list | Serial VMU | Off, or On with the port and socket (also set from the File screen); shown while a serial SD card is there. It and VM2 game ID exclude each other |
+| BIOS | Play BGM | Off, On (shown while `BGM.ADP` is on the menu disc) |
+| System | Mouse cursor speed, Mouse scroll speed | Slow, Medium, Fast (shown while a mouse is plugged in) |
+| System | Save/Load | The settings to or from a memory card or the serial SD card |
 | Display | Clock format | 12 hour, 24 hour, Date only, each also with Swatch .beat |
 | Display | Aspect ratio | 4:3, 16:9 (squeezes everything but the background) |
 | Online | Online features, Player list refresh, VMU online status, Online time sync | as in the original's Dreamcast Now! settings |
@@ -167,11 +174,10 @@ Building the menu needs Docker and takes the steps in `openMenu/BUILD_INSTRUCTIO
 
 - **Group** on the Play screen: genre, developer, publisher, release year (needs more data from the Card Manager), local and online multiplayer, modem, broadband, serial.
 - **Versions of a game** grouped together, a version picker in the game options.
-- **Game options**: per-game network (Dreamcast Now! or DCNET), cheats.
+- **Game options**: per-game network (Dreamcast Now! or DCNET).
 - **Case viewer** with a scrolling description, flipping to the back, optionally opening the case.
 - **File screen**: Serial VMU on and off moved here from Settings, back up now and load backup, VMU slot and GameID for VM2, VMU Pro, USB4Maple and Pico2Maple, battery level, more controller modes, Serial VMU saves.
 - **Internet**: the online game catalogue with connection methods, news, notifications for starred players and games, the ISP settings editor, Ethernet and Wi-Fi settings through a DreamPi.
-- **Serial VMU Slots** (five images per game) for compatibility with the original.
 - **Performance**: 60 frames a second everywhere.
 
 ---

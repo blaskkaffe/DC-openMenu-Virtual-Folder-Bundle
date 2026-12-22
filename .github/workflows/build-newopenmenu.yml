@@ -63,6 +63,13 @@ jobs:
             openMenu/src/openmenu/test/dcnet_parse_test.c openMenu/src/openmenu/src/backend/dcnet_parse.c -o dcnet_parse_test
           ./dcnet_parse_test
 
+      - name: Serial VMU flow test
+        run: |
+          gcc -std=gnu99 -Wall -Wno-format-truncation -Wno-unused-function -fsanitize=address,undefined \
+            -IopenMenu/src/openmenu/test/serial_vmu_stub -IopenMenu/src/openmenu/src -IopenMenu/src/openmenu_shared/include \
+            openMenu/src/openmenu/test/serial_vmu_test.c -o serial_vmu_test
+          ./serial_vmu_test
+
       - name: dc99 chat parse test
         run: |
           gcc -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined -IopenMenu/src/openmenu/src \

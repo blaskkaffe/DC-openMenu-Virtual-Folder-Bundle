@@ -1394,6 +1394,11 @@ list_set_recent(void) {
     list_view_set(LIST_VIEW_RECENT, 0, 0);
 }
 
+void
+list_recent_refresh(void) {
+    list_recent_resolve();
+}
+
 int
 list_recent_count(void) {
     return num_recent_resolved;

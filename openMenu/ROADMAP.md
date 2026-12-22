@@ -14,8 +14,9 @@ Storage rule from the 1.7.1 work: `OPENMENU.SYS` is shared with Derek's menu, so
 it (a version step there would make 1.7.1 treat it as unknown). Our own saved data (per-game network, favourites,
 background colour, dark mode) needs a separate file on the VMU / SD, or keys in DEFAULTS.INI `[BIOSMENU]`.
 
-Serial VMU (`serial_vmu.c`) restores a game's VMU image from the serial SD card before the game starts and backs it up at the next start, with 1.7.1's file layout (five images per game with Serial VMU Slots on; not yet: the fallback VMU picker, exit to BIOS). Written without a console build: untested.
-Version string is v1.7.1-ateam (the 1.7.1 features ported so far; this is not a merge of Derek's code). Serial VMU Slots are in (Settings > Game list > Serial VMU Slots). Not in this branch yet from 1.7.1: background music (BGM.ADP), the theme styles (not wanted: the look is the BIOS's).
+Feature set of 1.7.3 (KOS222 branch): Serial VMU is 1.7.3's flow in full (`serial_vmu.c`), and CodeBreaker, the Exit to BIOS menu,
+BGM.ADP, Save/Load, the start-up warnings, the clock storage check, the Recently Played management and the mouse speeds are in. Left out
+because they belong to the original's own screens: themes and list styles, the genre filter, marquee speed, artwork and detail switches.
 
 ## Decisions needed before coding
 
@@ -71,7 +72,7 @@ Version string is v1.7.1-ateam (the 1.7.1 features ported so far; this is not a 
 | Sort and group as separate controls on the bottom row | Partial | bottom row, left to right: Recent, Favorites (the starred games, popup), Folders (top of the folder tree), Sort (A cycles A-Z / Year / SD order, shows the active one, saved), Group (shows None; says no other groups yet). Group needs the other groups first |
 | Disc organisation setting | Done | Settings > Multi-disc games, Disc sets from |
 | Version organisation | Missing | decision 5 |
-| X popup: cheats | Missing | no cheat code in this branch (removed in Phase 0) |
+| X popup: cheats | Done in code | "Use cheats" starts the game with CodeBreaker as 1.7.3 (`launch.c`, `launch_cheats`); untested on hardware |
 | X popup: disc / version picker | Missing | disc pick exists as Left/Right on the row |
 | X popup: per-game network | Missing | decision 6 |
 | Y screen: rotatable case | Done | eased rotate/zoom, mouse drag |

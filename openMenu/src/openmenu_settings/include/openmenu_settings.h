@@ -560,23 +560,6 @@ online_time_sync_minutes(int setting) {
 
 typedef CFG_REGION region;
 
-/* COMPACTION_TEST_START */
-enum draw_state {
-    DRAW_UI = 0,
-    DRAW_MULTIDISC,
-    DRAW_EXIT,
-    DRAW_MENU,
-    DRAW_CREDITS,
-    DRAW_CODEBREAKER,
-    DRAW_PSX_LAUNCHER,
-    DRAW_SAVELOAD,
-    DRAW_COMPACTION_TEST,
-    DRAW_SERIAL_VMU,
-    DRAW_RECENT_MANAGE,
-    DRAW_DCNOW
-};
-
-/* COMPACTION_TEST_END */
 
 void settings_sanitize();
 

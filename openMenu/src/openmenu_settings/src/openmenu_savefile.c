@@ -69,6 +69,23 @@ static bool savefile_was_migrated = false;
 static int8_t startup_device_id = -1; /* Device we loaded settings from at startup */
 static bool loaded_from_sd = false;   /* True if settings were loaded from SD at startup */
 static bool vmu_time_sync_warning;
+static bool clock_storage_is_full;
+static bool clock_storage_warning;
+
+bool
+clock_sync_storage_full(void) {
+    return clock_storage_is_full;
+}
+
+bool
+clock_sync_warning_pending(void) {
+    return clock_storage_warning;
+}
+
+void
+clock_sync_warning_dismiss(void) {
+    clock_storage_warning = false;
+}
 
 bool
 vmu_time_sync_warning_pending(void) {
@@ -595,196 +612,206 @@ vmu_icon_restore_thread(void* param) {
 #endif
 
 #ifdef _arch_dreamcast
-/* Epoch delta: seconds between Jan 1, 1950 and Jan 1, 1970 */
-#define DC_EPOCH_DELTA 631152000
+/* The clock and the system config block in the flash (partition 2). The storage handling is openMenu 1.7.3's: the whole partition is read
+ * twice and checked before anything is written, a new record is appended (bitmap bit, body, then the id, which makes it valid), every
+ * step is read back, and a full or odd partition is left alone. A full one is reported (clock_sync_warning_pending): setting the date in
+ * the BIOS frees the space. */
+#define DC_EPOCH_DELTA   631152000LL
+#define CLOCK_LAST_DATE  0xffd872ffULL
+#define CLOCK_PART_START 0x1c000
+#define CLOCK_PART_SIZE  0x4000
+#define CLOCK_BITMAP     0x3fc0
+#define CLOCK_SLOTS      254
 
-/**
- * CRC calculation for flashrom blocks (matches KOS flashrom_calc_crc).
- * CRC is calculated over the first 62 bytes of the 64-byte block.
- */
+static unsigned checkpoint_generation;
+
+static void
+clock_storage_full(void) {
+    clock_storage_is_full = true;
+    clock_storage_warning = true;
+}
+
+static bool
+clock_date(time_t local_time, uint32_t* date) {
+    int64_t seconds = (int64_t)local_time;
+    if (seconds < 0 || (uint64_t)seconds > CLOCK_LAST_DATE - DC_EPOCH_DELTA) {
+        return false;
+    }
+    *date = (uint32_t)(seconds + DC_EPOCH_DELTA);
+    return true;
+}
+
 static uint16_t
 calc_flashrom_crc(const uint8_t* buffer) {
-    int i, c, n = 0xffff;
+    uint32_t crc = 0xffff;
+    for (int i = 0; i < 62; i++) {
+        crc ^= (uint32_t)buffer[i] << 8;
+        for (int bit = 0; bit < 8; bit++) {
+            crc = ((crc << 1) ^ ((crc & 0x8000) ? 0x1021u : 0u)) & 0xffff;
+        }
+    }
+    return (uint16_t)~crc;
+}
 
-    for (i = 0; i < 62; i++) {
-        n ^= buffer[i] << 8;
-        for (c = 0; c < 8; c++) {
-            if (n & 0x8000) {
-                n = (n << 1) ^ 4129;
-            } else {
-                n = (n << 1);
+static bool
+clock_read(int offset, uint8_t* data, int size) {
+    uint8_t verify[64];
+    if (size <= 0 || size > 64 || offset < CLOCK_PART_START || offset > CLOCK_PART_START + CLOCK_PART_SIZE - size) {
+        return false;
+    }
+    /* Different fills expose partial reads and no-op success returns. */
+    memset(data, 0xa5, size);
+    memset(verify, 0x5a, size);
+    int first = flashrom_read(offset, data, size);
+    int second = flashrom_read(offset, verify, size);
+    return (first == 0 || first == size) && (second == 0 || second == size) && memcmp(data, verify, size) == 0;
+}
+
+static bool
+clock_scan(const uint8_t* part, int* used, int* latest) {
+    const uint8_t* bitmap = part + CLOCK_BITMAP;
+    bool seen_free = false;
+    *used = 0;
+    *latest = 0;
+    if (memcmp(part, "KATANA_FLASH____", 16) != 0 || part[16] != 2 || part[17] != 0) {
+        return false;
+    }
+    for (int bit = 0; bit < CLOCK_SLOTS; bit++) {
+        const uint8_t* record = part + (bit + 1) * 64;
+        if (bitmap[bit / 8] & (0x80 >> (bit % 8))) {
+            seen_free = true;
+            for (int i = 0; i < 64; i++) {
+                if (record[i] != 0xff) {
+                    return false;
+                }
+            }
+        } else {
+            if (seen_free) {
+                return false;
+            }
+            (*used)++;
+            /* Interrupted appends consume a slot but do not replace a valid record. */
+            uint16_t crc = (uint16_t)record[62] | ((uint16_t)record[63] << 8);
+            if (record[0] == FLASHROM_B1_SYSCFG && record[1] == 0 && crc == calc_flashrom_crc(record)) {
+                *latest = bit + 1;
             }
         }
     }
-    return (uint16_t)((~n) & 0xffff);
+    for (int bit = CLOCK_SLOTS; bit < 64 * 8; bit++) {
+        if (!(bitmap[bit / 8] & (0x80 >> (bit % 8)))) {
+            return false;
+        }
+    }
+    return *latest != 0;
 }
 
-/* update flashrom BLOCK_1/SYSCFG date so BIOS doesn't prompt for time on next boot.
- * writes bitmap before block data; skips physical block 1 (KOS never reads it).
- * The BIOS's own routine (syscfg_write_fields 0x8C0A0944 and the block library under it, 0x8C0C2B48): the block is read,
- * the date (block offsets 2..5) and language, mono, autostart (7, 8, 9) are replaced, the other bytes stay as they are,
- * CRC over the first 62 bytes (CRC-16 CCITT, 0x1021, start 0xFFFF, inverted; its table at 0x8C0E2F68 was compared),
- * the bitmap bit of the next free block is cleared first, then the block is programmed into that slot.
- * The BIOS formats (erases) a partition whose header is wrong and compacts a full one; this routine does neither: it
- * leaves the flash alone and fails. It also writes nothing when the block would stay as it is (the BIOS writes a new
- * block on every visit to Settings; there are only about 250 free slots), and reads the block back afterwards.
- * keep_date: leave the date of the block as it is (else the date is unix_time).
- * returns 0 on success, -1 on failure */
 static int8_t
-update_flashrom_syscfg_date(time_t unix_time, int keep_date) {
-    uint8_t buffer[64], original[64];
-    int start, size;
-    int bmcnt, i;
-    uint8_t* bitmap = NULL;
-    int first_unused = -1;
-    uint32_t dc_time;
-    uint16_t crc, verify_crc;
-    int8_t rv = -1;
-    uint8_t new_bitmap_byte;
-
-    /* Read current syscfg block to preserve other settings */
-    if (flashrom_get_block(FLASHROM_PT_BLOCK_1, FLASHROM_B1_SYSCFG, buffer) < 0) {
-        return -1;
+clock_prepare(uint8_t** part, int* used, int* latest) {
+    int start = -1, size = -1;
+    *part = NULL;
+    if (clock_storage_is_full) {
+        return CLOCK_SYNC_STORAGE_FULL;
     }
-
-    /* Verify block_id is correct (should be 5 = FLASHROM_B1_SYSCFG) */
-    if (buffer[0] != 0x05 || buffer[1] != 0x00) {
-        return -1; /* Unexpected block structure */
+    if (flashrom_info(FLASHROM_PT_BLOCK_1, &start, &size) != 0 || start != CLOCK_PART_START
+        || size != CLOCK_PART_SIZE) {
+        return CLOCK_SYNC_STORAGE_ERROR;
     }
-    memcpy(original, buffer, sizeof(original));
-
-    /* The partition must have the header the BIOS checks (0x8C0C2CC8): "KATANA_FLASH____", the partition number
-     * (2), the format 0 or 1. The BIOS would format a partition without it; we leave it alone. */
-    {
-        uint8_t header[64];
-        if (flashrom_info(FLASHROM_PT_BLOCK_1, &start, &size) != 0 || flashrom_read(start, header, 64) < 0 ||
-            memcmp(header, "KATANA_FLASH____", 16) != 0 || header[16] != 2 || header[17] > 1) {
-            return -1;
+    *part = malloc(CLOCK_PART_SIZE);
+    if (*part == NULL) {
+        return CLOCK_SYNC_STORAGE_ERROR;
+    }
+    for (int offset = 0; offset < CLOCK_PART_SIZE; offset += 64) {
+        if (!clock_read(start + offset, *part + offset, 64)) {
+            free(*part);
+            *part = NULL;
+            return CLOCK_SYNC_STORAGE_ERROR;
         }
     }
-
-    if (!keep_date) {
-        /* Convert Unix time to DC epoch (seconds since Jan 1, 1950) */
-        dc_time = (uint32_t)(unix_time + DC_EPOCH_DELTA);
-
-        /* Update the date field at offset 2 (little-endian, 4 bytes) */
-        buffer[2] = (dc_time) & 0xFF;
-        buffer[3] = (dc_time >> 8) & 0xFF;
-        buffer[4] = (dc_time >> 16) & 0xFF;
-        buffer[5] = (dc_time >> 24) & 0xFF;
+    if (!clock_scan(*part, used, latest)) {
+        free(*part);
+        *part = NULL;
+        return CLOCK_SYNC_STORAGE_ERROR;
     }
-
-    /* As the BIOS (settings_save_syscfg 0x8C0228C0 -> syscfg_write_fields(0x17) 0x8C0A0944): language, mono and
-     * autostart go into the block from the BIOS's RAM copy at 0x8C00007D..7F (what it read from this block at boot),
-     * at block offsets 7, 8, 9. Values the BIOS would not have written leave the block's own bytes. */
-    {
-        volatile uint8_t* sys = (volatile uint8_t*)0x8C000078;
-        if (sys[5] <= 5) buffer[7] = sys[5]; /* language */
-        if (sys[6] <= 1) buffer[8] = sys[6]; /* mono */
-        if (sys[7] <= 1) buffer[9] = sys[7]; /* autostart */
+    if (*used == CLOCK_SLOTS) {
+        free(*part);
+        *part = NULL;
+        clock_storage_full();
+        return CLOCK_SYNC_STORAGE_FULL;
     }
-
-    if (memcmp(original, buffer, 62) == 0) {
-        return 0; /* nothing to change: no slot is used */
-    }
-
-    /* Recalculate CRC and store at offset 62 (little-endian, 2 bytes) */
-    crc = calc_flashrom_crc(buffer);
-    buffer[62] = crc & 0xFF;
-    buffer[63] = (crc >> 8) & 0xFF;
-
-    /* Verify our CRC calculation by reading it back */
-    verify_crc = (uint16_t)buffer[62] | ((uint16_t)buffer[63] << 8);
-    if (verify_crc != crc) {
-        return -1; /* CRC storage failed somehow */
-    }
-
-    /* Calculate bitmap size (one bit per 64-byte block, rounded to 64 bytes) */
-    bmcnt = size / 64;
-    bmcnt = (bmcnt + (64 * 8) - 1) & ~(64 * 8 - 1);
-    bmcnt = bmcnt / 8;
-
-    if (bmcnt > 65536 || bmcnt <= 0) {
-        return -1;
-    }
-
-    /* Allocate and read bitmap from end of partition */
-    bitmap = (uint8_t*)malloc(bmcnt);
-    if (!bitmap) {
-        return -1;
-    }
-
-    if (flashrom_read(start + size - bmcnt, bitmap, bmcnt) < 0) {
-        goto cleanup;
-    }
-
-    /* Find first unused physical block (first set bit in bitmap).
-     * Bit = 1 means unused (erased flash is all 1s).
-     * IMPORTANT: Skip bit 0 - KOS's flashrom_get_block() uses "i > 0" in its
-     * read loop, meaning it never checks bitmap bit 0 / physical block 1.
-     * If we wrote there, it would never be found! */
-    for (i = 1; i < bmcnt * 8; i++) {
-        if (bitmap[i / 8] & (0x80 >> (i % 8))) {
-            first_unused = i;
-            break;
-        }
-    }
-
-    if (first_unused < 0) {
-        /* No free blocks - partition is full. This is extremely rare
-         * (partition is 16KB = 256 blocks). Fail gracefully. */
-        goto cleanup;
-    }
-
-    /* SAFETY: Write bitmap FIRST, then block data.
-     * If block write fails after bitmap update, we lose one 64-byte slot
-     * but cause no data corruption - the old syscfg remains valid.
-     * The alternative order (block then bitmap) risks having an orphaned
-     * block that could be overwritten by the next partition write. */
-
-    /* Prepare new bitmap byte with the bit cleared (1->0 = mark as used) */
-    new_bitmap_byte = bitmap[first_unused / 8] & ~(0x80 >> (first_unused % 8));
-
-    /* Write updated bitmap byte to flash - syscall returns 0 on success */
-    if (flashrom_write(start + size - bmcnt + (first_unused / 8), &new_bitmap_byte, 1) < 0) {
-        /* Bitmap update failed - abort without writing block */
-        goto cleanup;
-    }
-
-    /* Now write the block data to the slot we just reserved.
-     * Physical block offset: start + (first_unused + 1) * 64
-     * (bit 0 = physical block 1, bit N = physical block N+1) */
-    if (flashrom_write(start + (first_unused + 1) * 64, buffer, 64) < 0) {
-        /* Block write failed. We've "lost" one slot (it's marked used but
-         * has invalid/partial data). This is unfortunate but not corruption.
-         * The old syscfg block remains valid and will be found. */
-        goto cleanup;
-    }
-
-    /* Read it back: the newest block of this id must be the one just written */
-    {
-        uint8_t check[64];
-        if (flashrom_get_block(FLASHROM_PT_BLOCK_1, FLASHROM_B1_SYSCFG, check) < 0 || memcmp(check, buffer, 64) != 0) {
-            goto cleanup;
-        }
-    }
-
-    rv = 0; /* Success */
-
-cleanup:
-    free(bitmap);
-    return rv;
+    return CLOCK_SYNC_OK;
 }
 
-/* The clock as the BIOS's own date screen sets it (datetime_cursor_cb 0x8C01ADBC):
- * 1. syRtcSetDate (0x8C0903F8), tried up to 11 times: enable writing (0xA0710008 = 1), low 16 bits to 0xA0710004,
- *    high 16 bits to 0xA0710000 (which locks writing again), read the counter back; it took if it reads the value
- *    written or one second later. Writing is enabled again for every try (KOS's rtc_set_unix_secs enables it once,
- *    so its retries cannot write, and it wants the exact value back).
- * 2. g_clock_secs = the new count, kept in the BIOS's RAM copy of the system settings at 0x8C000078.
- * 3. settings_save_syscfg (0x8C0228C0): the system config block 5 of flash partition 2 rewritten with the date (and
- *    language, mono, autostart from the same RAM copy), tried up to 10 times.
- * The counter counts seconds from 1950-01-01 00:00. Returns 0 when the clock was set. */
+static bool
+clock_verify_partition(const uint8_t* expected) {
+    uint8_t actual[64];
+    for (int offset = 0; offset < CLOCK_PART_SIZE; offset += 64) {
+        if (!clock_read(CLOCK_PART_START + offset, actual, 64) || memcmp(actual, expected + offset, 64) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool
+clock_program(uint8_t* expected, int offset, uint8_t* data, int size) {
+    bool bitmap = size == 1 && offset >= CLOCK_BITMAP && offset < CLOCK_BITMAP + (CLOCK_SLOTS + 7) / 8;
+    bool body = size == 62 && offset >= 66 && offset <= CLOCK_BITMAP - 62 && offset % 64 == 2;
+    bool id = size == 2 && offset >= 64 && offset <= CLOCK_BITMAP - 64 && offset % 64 == 0;
+    if ((!bitmap && !body && !id) || flashrom_write(CLOCK_PART_START + offset, data, size) != size) {
+        return false;
+    }
+    memcpy(expected + offset, data, size);
+    return clock_verify_partition(expected);
+}
+
+/* The record that replaces the newest one: its bytes, with the date (NULL keeps it) and the BIOS's RAM copy of language, mono and
+ * autostart (0x8C00007D..7F; settings_save_syscfg 0x8C0228C0 writes them with the date). Returns false when nothing would change. */
+static bool
+clock_record(const uint8_t* part, int latest, const uint32_t* date, uint8_t record[64]) {
+    const uint8_t* old = part + latest * 64;
+    volatile uint8_t* sys = (volatile uint8_t*)0x8C000078;
+    memcpy(record, old, 64);
+    if (date) {
+        for (int i = 0; i < 4; i++) {
+            record[2 + i] = (uint8_t)(*date >> (i * 8));
+        }
+    }
+    if (sys[5] <= 5) record[7] = sys[5]; /* language */
+    if (sys[6] <= 1) record[8] = sys[6]; /* mono */
+    if (sys[7] <= 1) record[9] = sys[7]; /* autostart */
+    uint16_t crc = calc_flashrom_crc(record);
+    record[62] = (uint8_t)crc;
+    record[63] = (uint8_t)(crc >> 8);
+    return memcmp(record, old, 64) != 0;
+}
+
+static bool
+clock_append(uint8_t* part, int used, uint8_t record[64]) {
+    int offset = (used + 1) * 64;
+    int bitmap_offset = CLOCK_BITMAP + used / 8;
+    uint8_t bitmap = part[bitmap_offset] & ~(0x80 >> (used % 8));
+    if (!clock_program(part, bitmap_offset, &bitmap, 1)) {
+        return false;
+    }
+    if (used + 1 == CLOCK_SLOTS) {
+        clock_storage_full();
+    }
+    if (!clock_program(part, offset + 2, record + 2, 62) || !clock_program(part, offset, record, 2)) {
+        return false;
+    }
+    int final_used, final_latest;
+    if (!clock_scan(part, &final_used, &final_latest) || final_used != used + 1 || final_latest != used + 1
+        || memcmp(part + final_latest * 64, record, 64) != 0) {
+        return false;
+    }
+    checkpoint_generation++;
+    return true;
+}
+
+/* The clock as the BIOS's own date screen sets it (datetime_cursor_cb 0x8C01ADBC): syRtcSetDate (0x8C0903F8), tried up to 11 times:
+ * enable writing (0xA0710008 = 1), low 16 bits to 0xA0710004, high 16 bits to 0xA0710000 (which locks writing again), read the counter
+ * back; it took if it reads the value written or one second later. Then g_clock_secs, the BIOS's RAM copy at 0x8C000078. The counter
+ * counts seconds from 1950-01-01 00:00. */
 #define RTC_HIGH 0xA0710000u
 #define RTC_LOW 0xA0710004u
 #define RTC_CTRL 0xA0710008u
@@ -799,16 +826,9 @@ rtc_read_count(void) {
     return a;
 }
 
-/* A date was written to the flash during this run (clock set, online or VMU time sync, clock extender). */
-static int clock_checkpoint_done;
-
-int8_t
-set_rtc_and_syscfg(time_t local_time) {
-    if (local_time + (time_t)DC_EPOCH_DELTA < 0 || (uint64_t)(local_time + DC_EPOCH_DELTA) > 0xFFFFFFFFull) {
-        return -1;
-    }
-    uint32_t count = (uint32_t)(local_time + DC_EPOCH_DELTA);
-    int ok = 0;
+static bool
+rtc_write_count(uint32_t count) {
+    bool ok = false;
     for (int attempt = 0; attempt < 11 && !ok; attempt++) {
         g2_write_32(RTC_CTRL, 1);
         g2_write_32(RTC_LOW, count & 0xFFFF);
@@ -816,64 +836,88 @@ set_rtc_and_syscfg(time_t local_time) {
         uint32_t back = rtc_read_count();
         ok = back == count || back == count + 1;
     }
-    if (!ok) {
-        return -1;
+    if (ok) {
+        /* KOS keeps its own copy of the time at boot for time(): bring it up to date (writes the counter's current value again) */
+        rtc_set_unix_secs((time_t)rtc_read_count() - (time_t)DC_EPOCH_DELTA);
+        *(volatile uint32_t*)0x8C000078 = count; /* g_clock_secs */
     }
-    /* KOS keeps its own copy of the time at boot for time(): bring it up to date (this writes the counter's current
-     * value again, nothing changes) */
-    rtc_set_unix_secs((time_t)rtc_read_count() - (time_t)DC_EPOCH_DELTA);
-
-    *(volatile uint32_t*)0x8C000078 = count; /* g_clock_secs */
-
-    /* If the flash write fails the clock is still set; the BIOS may then ask for the date on the next boot. */
-    for (int attempt = 0; attempt < 9; attempt++) {
-        if (update_flashrom_syscfg_date(local_time, 0) == 0) {
-            clock_checkpoint_done = 1;
-            break;
-        }
-    }
-    return 0;
-}
-
-/* Clock extender (openMenu 1.7.1's setting, same save file byte): with it on, the date of the console clock is written
- * to the system config block once per run, when the setting is first seen on (at start, or when switched on), unless
- * a date was written already in this run. The BIOS takes the date from that block when the clock battery has run flat,
- * so the console comes back near today instead of asking from 1999 on. One flash block per start: when the partition
- * is full nothing is written (no compaction yet). Same BIOS routine as the clock setting. */
-void
-clock_extender_tick(void) {
-    static int seen = -1;
-    int setting = sf_clock_extender[0];
-    int extend = setting == CLOCK_EXTENDER_ON && setting != seen && !clock_checkpoint_done;
-    seen = setting;
-    if (!extend) {
-        return;
-    }
-    uint32_t count = rtc_read_count();
-    if (count < (uint32_t)DC_EPOCH_DELTA) { /* before 1970: the clock was never set, nothing worth keeping */
-        return;
-    }
-    for (int attempt = 0; attempt < 9; attempt++) {
-        if (update_flashrom_syscfg_date((time_t)count - (time_t)DC_EPOCH_DELTA, 0) == 0) {
-            *(volatile uint32_t*)0x8C000078 = count; /* g_clock_secs, as after a clock setting */
-            clock_checkpoint_done = 1;
-            break;
-        }
-    }
+    return ok;
 }
 
 int8_t
-save_syscfg_settings(void) {
-    /* As settings_save_syscfg (0x8C0228C0): the date written is the BIOS's RAM copy g_clock_secs (0x8C000078, what
-     * it read from the flash at boot, or the date set since); up to 9 tries. A RAM copy of 0 was never set: the
-     * block's date stays. */
-    uint32_t count = *(volatile uint32_t*)0x8C000078;
-    for (int attempt = 0; attempt < 9; attempt++) {
-        if (update_flashrom_syscfg_date((time_t)count - (time_t)DC_EPOCH_DELTA, count == 0) == 0) {
-            return 0;
+set_rtc_and_syscfg(time_t local_time) {
+    uint32_t date;
+    uint8_t* part;
+    uint8_t record[64];
+    int used, latest;
+    if (clock_storage_is_full) {
+        return CLOCK_SYNC_STORAGE_FULL;
+    }
+    if (!clock_date(local_time, &date)) {
+        return CLOCK_SYNC_INVALID_TIME;
+    }
+    int8_t result = clock_prepare(&part, &used, &latest);
+    if (result != CLOCK_SYNC_OK) {
+        return result;
+    }
+    if (!rtc_write_count(date)) {
+        free(part);
+        return CLOCK_SYNC_RTC_FAILED;
+    }
+    bool saved = !clock_record(part, latest, &date, record) || clock_append(part, used, record);
+    free(part);
+    return saved ? CLOCK_SYNC_OK : CLOCK_SYNC_CHECKPOINT_FAILED;
+}
+
+int8_t
+set_rtc_by_hand(time_t local_time) {
+    uint32_t date;
+    int8_t result = set_rtc_and_syscfg(local_time);
+    if (result != CLOCK_SYNC_STORAGE_FULL && result != CLOCK_SYNC_STORAGE_ERROR) {
+        return result;
+    }
+    return clock_date(local_time, &date) && rtc_write_count(date) ? CLOCK_SYNC_CHECKPOINT_FAILED : CLOCK_SYNC_RTC_FAILED;
+}
+
+/* Clock Checkpoint Extender: with it on, the date of the console clock goes to the flash once per run (at start, or when switched on),
+ * unless a date was written already. The BIOS takes the date from there when the clock battery has run flat. */
+void
+clock_extender_tick(void) {
+    static int seen_setting = -1;
+    static unsigned seen_generation;
+    int setting = sf_clock_extender[0];
+    bool extend = setting == CLOCK_EXTENDER_ON && setting != seen_setting
+                  && (seen_setting == -1 ? checkpoint_generation == 0 : checkpoint_generation == seen_generation);
+    seen_setting = setting;
+    if (extend && !clock_storage_is_full) {
+        uint32_t date;
+        uint8_t* part;
+        uint8_t record[64];
+        int used, latest;
+        if (clock_date(rtc_unix_secs(), &date) && clock_prepare(&part, &used, &latest) == CLOCK_SYNC_OK) {
+            if (clock_record(part, latest, &date, record) && clock_append(part, used, record)) {
+                *(volatile uint32_t*)0x8C000078 = date; /* g_clock_secs, as after a clock setting */
+            }
+            free(part);
         }
     }
-    return -1;
+    seen_generation = checkpoint_generation;
+}
+
+/* As settings_save_syscfg (0x8C0228C0): the date written is the BIOS's RAM copy g_clock_secs (what it read from the flash at boot, or the
+ * date set since). A RAM copy of 0 was never set: the record's date stays. No slot is used when nothing changed. */
+int8_t
+save_syscfg_settings(void) {
+    uint32_t date = *(volatile uint32_t*)0x8C000078;
+    uint8_t* part;
+    uint8_t record[64];
+    int used, latest;
+    if (clock_prepare(&part, &used, &latest) != CLOCK_SYNC_OK) {
+        return -1;
+    }
+    bool saved = !clock_record(part, latest, date ? &date : NULL, record) || clock_append(part, used, record);
+    free(part);
+    return saved ? 0 : -1;
 }
 
 static bool
@@ -979,6 +1023,9 @@ sync_rtc_from_vmu(void) {
 #if DEBUG_VMU_SYNC
     return vmu_sync_debug_query();
 #else
+    if (clock_sync_storage_full()) {
+        return CLOCK_SYNC_STORAGE_FULL;
+    }
     bool attached = false;
     bool received_time = false;
     for (int i = 0; i < 8; i++) {
@@ -1002,8 +1049,9 @@ sync_rtc_from_vmu(void) {
         received_time = true;
 
         /* Set Dreamcast RTC */
-        if (set_rtc_and_syscfg(vmu_time) == 0) {
-            return 0; /* Success */
+        int8_t sync_result = set_rtc_and_syscfg(vmu_time);
+        if (sync_result != CLOCK_SYNC_RTC_FAILED && sync_result != CLOCK_SYNC_INVALID_TIME) {
+            return sync_result;
         }
     }
     vmu_time_sync_warning = attached && !received_time;
@@ -1021,6 +1069,16 @@ sync_rtc_from_vmu(void) {
 int8_t
 set_rtc_and_syscfg(time_t local_time) {
     (void)local_time;
+    return CLOCK_SYNC_RTC_FAILED;
+}
+
+int8_t
+set_rtc_by_hand(time_t local_time) {
+    return set_rtc_and_syscfg(local_time);
+}
+
+int8_t
+save_syscfg_settings(void) {
     return -1;
 }
 
@@ -1208,6 +1266,15 @@ savefile_sd_available(void) {
 #endif
 }
 
+bool
+savefile_sd_unreadable(void) {
+#ifdef _arch_dreamcast
+    return sd_savefile_get_status() == SD_STATUS_UNREADABLE;
+#else
+    return false;
+#endif
+}
+
 SD_STATUS
 savefile_get_sd_status(void) {
 #ifdef _arch_dreamcast
@@ -1276,313 +1343,6 @@ savefile_refresh_sd_status(void) {
 #endif
 }
 
-/* COMPACTION_TEST_START */
-#ifdef _arch_dreamcast
-
-#include <stdio.h>
-
-/* Compaction test state */
-static int ct_write_count = 0;
-static int ct_total_blocks = 0;
-static int ct_result = 0; /* 0 = not done, 1 = no compaction, 2 = compaction detected */
-static const char* ct_status = "Not started";
-static char ct_debug_buf[64] = {0}; /* Debug info buffer */
-static uint8_t* ct_backup_data = NULL;
-static int ct_backup_start = 0;
-static int ct_backup_size = 0;
-static bool ct_initialized = false;
-
-/* Count free blocks in partition 2 */
-static int
-ct_count_free_blocks(int start, int size) {
-    int bmcnt = size / 64;
-    bmcnt = (bmcnt + (64 * 8) - 1) & ~(64 * 8 - 1);
-    bmcnt = bmcnt / 8;
-
-    uint8_t* bitmap = (uint8_t*)malloc(bmcnt);
-    if (!bitmap) {
-        return -1;
-    }
-
-    if (flashrom_read(start + size - bmcnt, bitmap, bmcnt) < 0) {
-        free(bitmap);
-        return -1;
-    }
-
-    int free_count = 0;
-    for (int i = 1; i < bmcnt * 8; i++) {
-        if (bitmap[i / 8] & (0x80 >> (i % 8))) {
-            free_count++;
-        }
-    }
-
-    free(bitmap);
-    return free_count;
-}
-
-/* Initialize the compaction test - backup partition to RAM */
-int8_t
-compaction_test_init(void) {
-    int info_ret, read_ret;
-
-    if (ct_initialized) {
-        ct_status = "Already running";
-        return -1;
-    }
-
-    /* Get partition info */
-    info_ret = flashrom_info(FLASHROM_PT_BLOCK_1, &ct_backup_start, &ct_backup_size);
-    if (info_ret != 0) {
-        snprintf(ct_debug_buf, sizeof(ct_debug_buf), "info ret=%d", info_ret);
-        ct_status = ct_debug_buf;
-        return -1;
-    }
-
-    /* Allocate backup buffer */
-    ct_backup_data = (uint8_t*)malloc(ct_backup_size);
-    if (!ct_backup_data) {
-        snprintf(ct_debug_buf, sizeof(ct_debug_buf), "alloc fail sz=%d", ct_backup_size);
-        ct_status = ct_debug_buf;
-        return -1;
-    }
-
-    /* Read entire partition - syscall returns 0 on success, -1 on failure */
-    ct_status = "Backing up...";
-    read_ret = flashrom_read(ct_backup_start, ct_backup_data, ct_backup_size);
-    if (read_ret < 0) {
-        snprintf(ct_debug_buf, sizeof(ct_debug_buf), "read ret=%d start=%X sz=%d", read_ret, ct_backup_start,
-                 ct_backup_size);
-        ct_status = ct_debug_buf;
-        free(ct_backup_data);
-        ct_backup_data = NULL;
-        return -1;
-    }
-
-    /* Count initial free blocks */
-    ct_total_blocks = ct_count_free_blocks(ct_backup_start, ct_backup_size);
-    if (ct_total_blocks <= 0) {
-        free(ct_backup_data);
-        ct_backup_data = NULL;
-        ct_status = "No free blocks";
-        return -1;
-    }
-
-    ct_write_count = 0;
-    ct_result = 0;
-    ct_initialized = true;
-    ct_status = "Ready";
-
-    return 0;
-}
-
-/* Perform one write step - call each frame */
-int8_t
-compaction_test_step(void) {
-    if (!ct_initialized || !ct_backup_data) {
-        return -1;
-    }
-
-    uint8_t buffer[64];
-    int bmcnt, i, first_unused = -1;
-    uint8_t* bitmap;
-    uint16_t crc;
-    uint32_t test_date;
-
-    /* Read current syscfg */
-    if (flashrom_get_block(FLASHROM_PT_BLOCK_1, FLASHROM_B1_SYSCFG, buffer) < 0) {
-        ct_status = "Read syscfg failed";
-        ct_result = 1;
-        return 1; /* Done with error */
-    }
-
-    /* Update date field with unique test value */
-    test_date = 0x50000000 + ct_write_count;
-    buffer[2] = (test_date) & 0xFF;
-    buffer[3] = (test_date >> 8) & 0xFF;
-    buffer[4] = (test_date >> 16) & 0xFF;
-    buffer[5] = (test_date >> 24) & 0xFF;
-
-    /* Recalculate CRC */
-    crc = calc_flashrom_crc(buffer);
-    buffer[62] = crc & 0xFF;
-    buffer[63] = (crc >> 8) & 0xFF;
-
-    /* Calculate bitmap size */
-    bmcnt = ct_backup_size / 64;
-    bmcnt = (bmcnt + (64 * 8) - 1) & ~(64 * 8 - 1);
-    bmcnt = bmcnt / 8;
-
-    /* Read bitmap */
-    bitmap = (uint8_t*)malloc(bmcnt);
-    if (!bitmap) {
-        ct_status = "Bitmap alloc failed";
-        ct_result = 1;
-        return 1;
-    }
-
-    if (flashrom_read(ct_backup_start + ct_backup_size - bmcnt, bitmap, bmcnt) < 0) {
-        free(bitmap);
-        ct_status = "Bitmap read failed";
-        ct_result = 1;
-        return 1;
-    }
-
-    /* Find first unused block (skip bit 0) */
-    for (i = 1; i < bmcnt * 8; i++) {
-        if (bitmap[i / 8] & (0x80 >> (i % 8))) {
-            first_unused = i;
-            break;
-        }
-    }
-
-    if (first_unused < 0) {
-        /* Partition full! Check if compaction happened */
-        int new_free = ct_count_free_blocks(ct_backup_start, ct_backup_size);
-        free(bitmap);
-
-        if (new_free > 5) {
-            /* Significant free space appeared - compaction detected! */
-            ct_status = "COMPACTION DETECTED!";
-            ct_result = 2;
-        } else {
-            ct_status = "NO compaction";
-            ct_result = 1;
-        }
-        return 1; /* Done */
-    }
-
-    /* Update status */
-    ct_status = "Writing...";
-
-    /* Write bitmap byte first (mark slot as used) */
-    uint8_t new_bm_byte = bitmap[first_unused / 8] & ~(0x80 >> (first_unused % 8));
-    free(bitmap);
-
-    /* Syscalls return 0 on success, -1 on failure */
-    if (flashrom_write(ct_backup_start + ct_backup_size - bmcnt + (first_unused / 8), &new_bm_byte, 1) < 0) {
-        ct_status = "Bitmap write failed";
-        ct_result = 1;
-        return 1;
-    }
-
-    /* Write block data */
-    if (flashrom_write(ct_backup_start + (first_unused + 1) * 64, buffer, 64) < 0) {
-        ct_status = "Block write failed";
-        ct_result = 1;
-        return 1;
-    }
-
-    ct_write_count++;
-    return 0; /* Continue */
-}
-
-/* Restore partition from backup */
-int8_t
-compaction_test_restore(void) {
-    if (!ct_backup_data) {
-        ct_status = "No backup data";
-        return -1;
-    }
-
-    ct_status = "Erasing...";
-
-    /* Erase partition (takes partition start address) */
-    if (flashrom_delete(ct_backup_start) != 0) {
-        ct_status = "Erase failed!";
-        return -1;
-    }
-
-    ct_status = "Restoring...";
-
-    /* Write backup data back - syscall returns 0 on success, -1 on failure */
-    int write_ret = flashrom_write(ct_backup_start, ct_backup_data, ct_backup_size);
-    if (write_ret < 0) {
-        snprintf(ct_debug_buf, sizeof(ct_debug_buf), "write ret=%d", write_ret);
-        ct_status = ct_debug_buf;
-        return -1;
-    }
-
-    ct_status = "Restored OK";
-    return 0;
-}
-
-/* Cleanup - free resources */
-void
-compaction_test_cleanup(void) {
-    if (ct_backup_data) {
-        free(ct_backup_data);
-        ct_backup_data = NULL;
-    }
-    ct_initialized = false;
-    ct_write_count = 0;
-    ct_total_blocks = 0;
-    ct_result = 0;
-    ct_status = "Not started";
-}
-
-/* Getters for UI */
-int
-compaction_test_get_write_count(void) {
-    return ct_write_count;
-}
-
-int
-compaction_test_get_total_blocks(void) {
-    return ct_total_blocks;
-}
-
-int
-compaction_test_get_result(void) {
-    return ct_result;
-}
-
-const char*
-compaction_test_get_status(void) {
-    return ct_status;
-}
-
-#else
-/* Non-Dreamcast stubs */
-int8_t
-compaction_test_init(void) {
-    return -1;
-}
-
-int8_t
-compaction_test_step(void) {
-    return -1;
-}
-
-int8_t
-compaction_test_restore(void) {
-    return -1;
-}
-
-void
-compaction_test_cleanup(void) {}
-
-int
-compaction_test_get_write_count(void) {
-    return 0;
-}
-
-int
-compaction_test_get_total_blocks(void) {
-    return 0;
-}
-
-int
-compaction_test_get_result(void) {
-    return 0;
-}
-
-const char*
-compaction_test_get_status(void) {
-    return "N/A";
-}
-#endif
-
-/* COMPACTION_TEST_END */
 
 /* Every call repaints. The app calls this when the icon changes and again
  * when it hands the LCD back with the same variant. */
@@ -1633,4 +1393,21 @@ savefile_set_lcd_owner(bool owned) {
 bool
 savefile_lcd_owned(void) {
     return lcd_owned;
+}
+
+int8_t
+savefile_save_home(void) {
+    if (savefile_sd_available() && (loaded_from_sd || sf_serial_vmu[0] != SERIAL_VMU_OFF)) {
+        return savefile_save_to_sd();
+    }
+    if (startup_device_id >= 0) {
+        return savefile_save_to_device(startup_device_id);
+    }
+    int8_t result = savefile_save(); /* never saved before: the first memory card with room */
+    if (result == 0) {
+        startup_device_id = savefile_details.save_device_id;
+    } else if (savefile_sd_available()) {
+        result = savefile_save_to_sd();
+    }
+    return result;
 }

@@ -7,6 +7,8 @@
 #include <dc/maple/keyboard.h>
 #include <dc/maple/mouse.h>
 
+#include <openmenu_settings.h>
+
 #include "input.h"
 
 #define DPAD_MASK (CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT)
@@ -38,6 +40,8 @@ static int typed_ascii; /* a printable character (8 = backspace) typed this fram
 static int from_keyboard; /* the button of this frame came from a keyboard */
 static mouse_t mouse = {0, 0, 320, 240, 0, 0, 0, 0};
 static int mouse_idle;
+#define WHEEL_QUEUE 8
+static int wheel_steps; /* turns of the wheel still to act on */
 static uint32_t mouse_prev_buttons[PORTS];
 
 static int
@@ -105,6 +109,18 @@ pad_poll(void) {
     return out;
 }
 
+/* Settings > Mouse speed, as openMenu 1.7.3: slow is half (the odd count is kept for the next frame), fast double. */
+static int
+mouse_scale(int delta, int speed, int* rest) {
+    if (speed == MOUSE_SPEED_SLOW) {
+        int total = delta + *rest;
+        *rest = total % 2;
+        return total / 2;
+    }
+    *rest = 0;
+    return speed == MOUSE_SPEED_FAST ? delta * 2 : delta;
+}
+
 /* Move the pointer; a button press or the wheel turns into a button event. Every mouse in every port moves the one pointer. */
 static button_t
 mouse_poll(void) {
@@ -141,6 +157,19 @@ mouse_poll(void) {
         return BTN_NONE;
     }
     mouse.left = (held_buttons & MOUSE_LEFTBUTTON) != 0;
+    {
+        static int rest_x, rest_y, rest_z;
+        dx = mouse_scale(dx, sf_mouse_cursor_speed[0], &rest_x);
+        dy = mouse_scale(dy, sf_mouse_cursor_speed[0], &rest_y);
+        dz = mouse_scale(dz, sf_mouse_scroll_speed[0], &rest_z);
+        /* one step of the wheel per frame, the rest in the next ones; turning back drops what is left */
+        if (dz && (dz < 0) != (wheel_steps < 0)) {
+            wheel_steps = 0;
+        }
+        wheel_steps += dz;
+        wheel_steps = wheel_steps < -WHEEL_QUEUE ? -WHEEL_QUEUE : (wheel_steps > WHEEL_QUEUE ? WHEEL_QUEUE : wheel_steps);
+        dz = wheel_steps;
+    }
     if (dx || dy) {
         mouse.x += dx;
         mouse.y += dy;
@@ -162,9 +191,11 @@ mouse_poll(void) {
     } else if (dz < 0) {
         out = BTN_UP; /* the wheel turned away from the user */
         mouse.wheel = -1;
+        wheel_steps++;
     } else if (dz > 0) {
         out = BTN_DOWN;
         mouse.wheel = 1;
+        wheel_steps--;
     }
     if (out != BTN_NONE) {
         mouse.visible = 1;

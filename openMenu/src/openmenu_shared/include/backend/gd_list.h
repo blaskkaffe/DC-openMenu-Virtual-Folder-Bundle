@@ -70,6 +70,8 @@ const struct gd_item* list_item_get(int idx);
 /* Recently played view */
 void list_set_recent(void);
 int list_recent_count(void);
+/* Look the saved list up again after an entry was taken off it. */
+void list_recent_refresh(void);
 struct gd_item** list_recent_entries(int* count);
 
 /* Finding a game again after a reboot */

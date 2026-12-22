@@ -1,4 +1,5 @@
 /* serial_vmu: see serial_vmu.h. */
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +24,10 @@
 #include <fat/fs_fat.h>
 #include <kos/fs.h>
 #include <kos/thread.h>
+
+#include "backend/dcnow_net.h"
+#include "vm2/vm2_api.h"
+#include "vmu_lcd_utils.h"
 #define SVMU_SD "/sd"
 #define SVMU_EMPTY_VMU "/cd/EMPTY.VMU" /* a BIOS-formatted blank card, on the menu disc */
 #endif
@@ -33,31 +38,39 @@
 #define SAVES_DIR SVMU_SD "/OPENMENU/SAVES"
 #define LASTDISC SVMU_SD "/OPENMENU/LASTDISC.TXT"
 #define NUM_SLOTS 5
-#define MAX_CHOICES 8
+#define NUM_DEVICES 8
+#define LABEL_MAX 28
+#define MAX_LINES 24
 
-enum { ASK_NONE, ASK_NO_SD, ASK_NO_VMU, ASK_FIRST_TIME, ASK_CORRUPT, ASK_WIPE, ASK_RESTORE_FAILED, ASK_BACKUP_FAILED,
-       ASK_BACKUP_NO_VMU, ASK_PENDING, ASK_SLOT, ASK_LOAD_CONFIRM, ASK_LOAD_FAILED };
-enum { ACT_CANCEL, ACT_PLAIN, ACT_ASIS, ACT_WIPE_ASK, ACT_WIPE, ACT_RETRY, ACT_SKIP, ACT_DISCARD, ACT_BACK, ACT_BACKUP_NOW,
-       ACT_OVERWRITE, ACT_LOAD, ACT_SLOT_1 /* ... ACT_SLOT_1 + 4 */ };
+enum { ST_IDLE, ST_BUSY, ST_NO_SD, ST_NO_SD_BACKUP, ST_NO_VMU, ST_FIRST_TIME, ST_CORRUPT, ST_WIPE_CONFIRM, ST_RESTORE_FAILED,
+       ST_BACKUP_FAILED, ST_SLOT_SELECT, ST_LOAD_CONFIRM, ST_LOAD_FAILED };
 enum { MODE_RESTORE, MODE_BACKUP, MODE_WIPE, MODE_LOAD };
 
 static struct {
     svmu_phase phase;
-    int mode;
-    int ask;
-    int ask_return;               /* the question to go back to from "Erase the VMU?" */
+    svmu_action action;
+    int state;                    /* ST_*: the question, or the copy */
+    int mode;                     /* MODE_*: what is copied */
+    int is_backup;
     char serial[16];
     char name[128];
-    const gd_item* item;
     int device;                   /* 0..7: A1 A2 B1 B2 C1 C2 D1 D2 */
     int slot;                     /* 1..5: the image of the game (SLOT<n>.VMU); 1 without Serial VMU Slots */
     int block;
+    int error_block;              /* where the copy failed, -1 when it was not a block */
+    long file_size;               /* of an image with the wrong size */
     uint8_t* buffer;
-    char message[48];
-    int count;
-    const char* text[MAX_CHOICES];
-    int act[MAX_CHOICES];
-    char slot_text[NUM_SLOTS][64];
+    /* the window */
+    int lines, rows, row;
+    char line[MAX_LINES][SVMU_LINE_CHARS + 1];
+    int8_t line_row[MAX_LINES];
+    /* the device picker */
+    int devices, picked;
+    uint8_t present[NUM_DEVICES];
+    char type[NUM_DEVICES][16];
+    /* the slots */
+    char slot_when[NUM_SLOTS][24];
+    char slot_label[NUM_SLOTS][LABEL_MAX + 1];
 } s;
 static int loaded_device = -1; /* the card a save browser copy went to (svmu_take_loaded) */
 
@@ -71,11 +84,6 @@ device_of_setting(void) {
 int
 svmu_slot(void) {
     return device_of_setting();
-}
-
-static void
-device_name(int device, char* out, size_t size) {
-    snprintf(out, size, "%c%d", 'A' + device / 2, device % 2 + 1);
 }
 
 static int
@@ -111,13 +119,15 @@ slot_path(const char* serial, int slot, char* out, size_t size) {
 
 /* 0 = there and the right size, 1 = not there, 2 = the wrong size */
 static int
-file_status(const char* serial, int slot) {
+file_status(const char* serial, int slot, long* size) {
     char path[256];
     struct stat st;
     slot_path(serial, slot, path, sizeof(path));
+    *size = 0;
     if (stat(path, &st) != 0) {
         return 1;
     }
+    *size = (long)st.st_size;
     return st.st_size == TOTAL_SIZE ? 0 : 2;
 }
 
@@ -156,7 +166,16 @@ write_title(const char* serial, const char* title) {
         return;
     }
     snprintf(path, sizeof(path), "%s/%s/TITLE.TXT", SAVES_DIR, serial);
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    char old[132];
+    int fd = open(path, O_RDONLY);
+    if (fd >= 0) {
+        ssize_t n = read(fd, old, sizeof(old));
+        close(fd);
+        if (n == (ssize_t)strlen(title) && memcmp(old, title, (size_t)n) == 0) {
+            return; /* already there */
+        }
+    }
+    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) {
         write(fd, title, strlen(title));
         close(fd);
@@ -241,25 +260,239 @@ static int
 vmu_present(int device) {
     return vmu_dev(device) != NULL;
 }
+static const char*
+vmu_type(int device) {
+    return get_vmu_type_name(vmu_dev(device));
+}
+/* The access picture on the VMU's screen while it is copied, then the logo again. */
+static void
+vmu_lcd(int device, int busy) {
+    maple_device_t* dev = vmu_dev(device);
+    if (busy) {
+        savefile_set_lcd_busy(true);
+    }
+    if (dev && (dev->info.functions & MAPLE_FUNC_LCD)) {
+        vmu_draw_lcd_auto(dev, busy ? savefile_lcd_access() : savefile_lcd_logo());
+    }
+    if (!busy) {
+        savefile_set_lcd_busy(false);
+    }
+}
+/* "Retry detection": the card is looked for again, unless a connection may be using the port's pins. */
+static void
+retry_sd(void) {
+    dcnow_status_t conn;
+    dcnow_conn_poll(&conn);
+    if (!savefile_sd_available() && conn.state != DCNOW_CONN_CONNECTING && conn.state != DCNOW_CONN_ONLINE) {
+        savefile_refresh_sd_status();
+    }
+}
 #else
+const char* vmu_type(int device);
+void vmu_lcd(int device, int busy);
+void retry_sd(void);
 int vmu_read_block(int device, int block, uint8_t* out);
 int vmu_write_block(int device, int block, const uint8_t* in);
 int vmu_present(int device);
 #endif
 
-/* ---- The questions ---- */
+/* ---- What the window shows -------------------------------------------------------------------------------------------- */
 
 static void
-set_ask(int kind, const char* message, int n, const char* t0, int a0, const char* t1, int a1, const char* t2, int a2,
-        const char* t3, int a3) {
-    s.phase = SVMU_ASK;
-    s.ask = kind;
-    snprintf(s.message, sizeof(s.message), "%s", message);
-    s.count = n;
-    s.text[0] = t0; s.act[0] = a0;
-    s.text[1] = t1; s.act[1] = a1;
-    s.text[2] = t2; s.act[2] = a2;
-    s.text[3] = t3; s.act[3] = a3;
+add_line(int row, const char* fmt, ...) {
+    va_list ap;
+    if (s.lines >= MAX_LINES) {
+        return;
+    }
+    va_start(ap, fmt);
+    vsnprintf(s.line[s.lines], sizeof(s.line[0]), fmt, ap);
+    va_end(ap);
+    s.line_row[s.lines++] = (int8_t)row;
+}
+
+#define TEXT(...) add_line(-1, __VA_ARGS__)
+#define GAP() add_line(-1, "%s", "")
+#define ROW(...) add_line(s.rows++, __VA_ARGS__)
+
+/* "SERIAL - Name", cut with "..." when it is too long for the window. */
+static void
+add_game_line(void) {
+    int name_max = SVMU_LINE_CHARS - ((int)strlen(s.serial) + 3);
+    if (name_max < 4) {
+        TEXT("%s", s.serial);
+    } else if ((int)strlen(s.name) <= name_max) {
+        TEXT("%s - %s", s.serial, s.name);
+    } else {
+        TEXT("%s - %.*s...", s.serial, name_max - 3, s.name);
+    }
+    GAP();
+}
+
+/* The wording is openMenu 1.7.3's, for a launch and for an exit to the BIOS. */
+static void
+build_view(void) {
+    const int is_exit = s.action == SVMU_GO_EXIT;
+    const char* const go = is_exit ? "Exit" : "Launch";
+    const char port = (char)('A' + s.device / 2);
+    const int socket = s.device % 2 + 1;
+    s.lines = s.rows = 0;
+    switch (s.state) {
+        case ST_NO_SD:
+            TEXT("Serial SD adapter not detected.");
+            GAP();
+            TEXT("Per-game Serial VMUs are not available.");
+            GAP();
+            ROW("Retry detection");
+            ROW("%s without Serial VMU", go);
+            ROW("Cancel");
+            break;
+        case ST_NO_SD_BACKUP:
+            add_game_line();
+            TEXT("Backup pending, but no serial SD card found.");
+            GAP();
+            ROW("Retry detection");
+            ROW("Skip for now (ask again on next boot)");
+            ROW("Skip entirely");
+            break;
+        case ST_NO_VMU:
+            add_game_line();
+            TEXT("No VMU in Port %c Socket %d.", port, socket);
+            GAP();
+            TEXT(s.is_backup ? "Select a VMU for this backup." : "Select a VMU for this restore.");
+            GAP();
+            for (int i = 0; i < NUM_DEVICES; i++) { /* the devices present are the first rows, in port order */
+                const char* mark = s.picked == i && s.row >= s.devices ? " <" : "";
+                char what[40];
+                if (i % 2 == 0) {
+                    snprintf(what, sizeof(what), "Port %c - Socket 1: %s%s", 'A' + i / 2, s.present[i] ? s.type[i] : "None", mark);
+                } else {
+                    snprintf(what, sizeof(what), "           Socket 2: %s%s", s.present[i] ? s.type[i] : "None", mark);
+                }
+                if (s.present[i]) {
+                    ROW("%s", what);
+                } else {
+                    TEXT("%s", what);
+                }
+            }
+            GAP();
+            ROW("Use selected");
+            if (s.is_backup) {
+                ROW("Skip for now (ask again on next boot)");
+                ROW("Skip entirely");
+            } else {
+                ROW(is_exit ? "Cancel exit" : "Cancel launch");
+                ROW("%s without Serial VMU restore/backup", go);
+            }
+            break;
+        case ST_FIRST_TIME:
+            add_game_line();
+            TEXT("No existing Serial VMU found.");
+            GAP();
+            TEXT("Choose how to initialize connected VMU.");
+            GAP();
+            ROW("Start fresh and format VMU");
+            ROW(is_exit ? "Exit to BIOS with VMU as is" : "Launch with VMU as is");
+            ROW("%s without Serial VMU restore/backup", go);
+            ROW("Cancel");
+            break;
+        case ST_CORRUPT:
+            add_game_line();
+            TEXT("Serial VMU is corrupted.");
+            GAP();
+            TEXT("Expected %d bytes, found %ld.", TOTAL_SIZE, s.file_size);
+            GAP();
+            TEXT("A new Serial VMU will be created.");
+            GAP();
+            ROW("Start fresh and format VMU");
+            ROW(is_exit ? "Exit to BIOS with VMU as is" : "Launch with VMU as is");
+            ROW("Cancel");
+            break;
+        case ST_WIPE_CONFIRM:
+            add_game_line();
+            TEXT("Format VMU in Port %c Socket %d?", port, socket);
+            GAP();
+            TEXT("All data on this VMU will be lost.");
+            GAP();
+            ROW("Yes");
+            ROW("No");
+            break;
+        case ST_RESTORE_FAILED:
+        case ST_BACKUP_FAILED: {
+            const char* const what = s.state == ST_BACKUP_FAILED ? "backup" : "restore";
+            add_game_line();
+            if (s.error_block >= 0) {
+                TEXT("Failed to %s save at block %d.", what, s.error_block);
+            } else {
+                TEXT("Failed to %s save.", what);
+            }
+            GAP();
+            ROW("Retry");
+            if (s.state == ST_BACKUP_FAILED) {
+                ROW("Skip for now (ask again on next boot)");
+                ROW("Skip entirely");
+            } else {
+                ROW("%s with VMU as is (back up on return)", go);
+                ROW("%s without Serial VMU restore/backup", go);
+                ROW("Cancel");
+            }
+            break;
+        }
+        case ST_SLOT_SELECT:
+            add_game_line();
+            TEXT(s.is_backup ? "Select a Serial VMU slot for backup." : "Select a Serial VMU slot to restore.");
+            GAP();
+            for (int i = 0; i < NUM_SLOTS; i++) {
+                ROW("Slot %d (%s)", i + 1, s.slot_when[i]);
+                if (s.slot_label[i][0]) {
+                    add_line(s.rows - 1, "%s", s.slot_label[i]); /* a second line of the same row */
+                }
+            }
+            GAP();
+            if (s.is_backup) {
+                ROW("Skip for now (ask again on next boot)");
+                ROW("Skip entirely");
+            } else {
+                ROW("%s without Serial VMU restore/backup", go);
+                ROW(is_exit ? "Cancel exit" : "Cancel launch");
+            }
+            break;
+        case ST_BUSY:
+            add_game_line();
+            TEXT(s.mode == MODE_BACKUP ? "Backing up Serial VMU..."
+                 : s.mode == MODE_WIPE ? "Formatting VMU..."
+                 : s.mode == MODE_LOAD ? "Copying the save to the VMU..."
+                                       : "Restoring Serial VMU...");
+            GAP();
+            if (s.mode == MODE_WIPE) {
+                TEXT("Block %d / %d", s.block, BLOCKS);
+            } else {
+                TEXT("Block %d / %d (%d KB)", s.block, BLOCKS, s.block * BLOCK_SIZE / 1024);
+            }
+            break;
+        case ST_LOAD_CONFIRM: /* the save browser's own two questions */
+            add_game_line();
+            TEXT("Copy slot %d to Port %c Socket %d?", s.slot, port, socket);
+            GAP();
+            TEXT("All data on this VMU will be lost.");
+            GAP();
+            ROW("Yes");
+            ROW("No");
+            break;
+        case ST_LOAD_FAILED:
+            add_game_line();
+            if (!savefile_sd_available()) {
+                TEXT("Serial SD adapter not detected.");
+            } else if (s.error_block >= 0) {
+                TEXT("Failed to copy save at block %d.", s.error_block);
+            } else {
+                TEXT("Failed to copy save.");
+            }
+            GAP();
+            ROW("Retry");
+            ROW("Cancel");
+            break;
+        default: break;
+    }
 }
 
 static void
@@ -269,224 +502,304 @@ free_buffer(void) {
 }
 
 static void
-ask(int kind) {
-    char dev[8];
-    char msg[48];
-    device_name(s.device, dev, sizeof(dev));
+go(int state) {
     free_buffer();
-    switch (kind) {
-        case ASK_NO_SD:
-            set_ask(kind, "Serial SD card not found", 2, "Launch without Serial VMU", ACT_PLAIN, "Cancel", ACT_CANCEL, NULL, 0, NULL, 0);
-            break;
-        case ASK_NO_VMU:
-            snprintf(msg, sizeof(msg), "No VMU in slot %s", dev);
-            set_ask(kind, msg, 2, "Launch without Serial VMU", ACT_PLAIN, "Cancel", ACT_CANCEL, NULL, 0, NULL, 0);
-            break;
-        case ASK_FIRST_TIME:
-            set_ask(kind, "No Serial VMU for this game yet", 4, "Start with a blank VMU", ACT_WIPE_ASK, "Launch with the VMU as is",
-                    ACT_ASIS, "Launch without Serial VMU", ACT_PLAIN, "Cancel", ACT_CANCEL);
-            break;
-        case ASK_CORRUPT:
-            set_ask(kind, "The Serial VMU file is damaged", 3, "Start with a blank VMU", ACT_WIPE_ASK, "Launch with the VMU as is",
-                    ACT_ASIS, "Cancel", ACT_CANCEL, NULL, 0);
-            break;
-        case ASK_WIPE:
-            snprintf(msg, sizeof(msg), "Erase the VMU in %s?", dev);
-            set_ask(kind, msg, 2, "Yes, erase it", ACT_WIPE, "No", ACT_BACK, NULL, 0, NULL, 0);
-            break;
-        case ASK_RESTORE_FAILED:
-            set_ask(kind, "Could not restore the Serial VMU", 4, "Try again", ACT_RETRY, "Launch with the VMU as is", ACT_ASIS,
-                    "Launch without Serial VMU", ACT_PLAIN, "Cancel", ACT_CANCEL);
-            break;
-        case ASK_BACKUP_FAILED:
-            set_ask(kind, "Could not back up the VMU", 3, "Try again", ACT_RETRY, "Skip for now", ACT_SKIP, "Discard the backup",
-                    ACT_DISCARD, NULL, 0);
-            break;
-        case ASK_PENDING:
-            set_ask(kind, "The last game's VMU is not backed up", 3, "Back it up now", ACT_BACKUP_NOW, "Overwrite it", ACT_OVERWRITE,
-                    "Cancel", ACT_CANCEL, NULL, 0);
-            break;
-        case ASK_LOAD_CONFIRM:
-            snprintf(msg, sizeof(msg), "Overwrite the VMU in %s?", dev);
-            set_ask(kind, msg, 2, "Yes, copy the save to it", ACT_LOAD, "No", ACT_CANCEL, NULL, 0, NULL, 0);
-            break;
-        case ASK_LOAD_FAILED:
-            snprintf(msg, sizeof(msg), "Could not copy to the VMU in %s", dev);
-            set_ask(kind, msg, 2, "Try again", ACT_RETRY, "Cancel", ACT_CANCEL, NULL, 0, NULL, 0);
-            break;
-        case ASK_BACKUP_NO_VMU:
-            snprintf(msg, sizeof(msg), "No VMU in slot %s to back up", dev);
-            set_ask(kind, msg, 3, "Try again", ACT_RETRY, "Skip for now", ACT_SKIP, "Discard the backup", ACT_DISCARD, NULL, 0);
-            break;
-        default: break;
-    }
+    s.state = state;
+    s.phase = SVMU_ASK;
+    s.row = 0;
+    build_view();
 }
 
-static void start_restore_flow(void);
+/* ---- The device picker ("No VMU in Port A Socket 1") -------------------------------------------------------------------- */
 
-/* The label of a slot: "Slot 2  2026-01-02 10:11", "Slot 3  EMPTY", with the custom label of SLOT<n>.TXT (1.7.1 reads it) when there is one.
- * Returns the number of slots that hold an image. */
+/* Reads which memory cards are there. A device's kind is asked for when it appears only: that is a question over the bus. Returns the
+ * number of the device that was plugged in since the last call, -1 when none was; *changed tells of any change. */
 static int
-fill_slot_texts(void) {
+scan_devices(int* changed) {
+    int inserted = -1;
+    *changed = 0;
+    s.devices = 0;
+    for (int i = 0; i < NUM_DEVICES; i++) {
+        int now = vmu_present(i);
+        if (now != s.present[i]) {
+            *changed = 1;
+            if (now) {
+                inserted = i;
+                snprintf(s.type[i], sizeof(s.type[i]), "%s", vmu_type(i));
+            }
+        }
+        s.present[i] = (uint8_t)now;
+        s.devices += now;
+    }
+    return inserted;
+}
+
+static int
+row_to_device(int row) {
+    for (int i = 0; i < NUM_DEVICES; i++) {
+        if (s.present[i] && row-- == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int
+device_to_row(int device) {
+    int row = 0;
+    for (int i = 0; i < NUM_DEVICES; i++) {
+        if (s.present[i]) {
+            if (i == device) {
+                return row;
+            }
+            row++;
+        }
+    }
+    return -1;
+}
+
+static void
+go_no_vmu(void) {
+    int changed;
+    memset(s.present, 0, sizeof(s.present));
+    s.picked = -1;
+    scan_devices(&changed);
+    go(ST_NO_VMU);
+    s.row = s.devices > 0 ? 0 : s.devices + 1; /* the first device, or "Cancel" / "Skip for now" */
+    build_view();
+}
+
+/* Once per frame while the picker is up: the cursor follows the device it is on, and goes to a device that is plugged in. */
+static void
+follow_devices(void) {
+    int changed;
+    int on_device = s.row < s.devices ? row_to_device(s.row) : -1;
+    int on_button = s.row - s.devices;
+    int inserted = scan_devices(&changed);
+    if (!changed) {
+        return;
+    }
+    if (inserted >= 0) {
+        s.row = device_to_row(inserted);
+    } else if (on_device >= 0) {
+        if (!s.present[on_device]) { /* it was pulled out: the next one there is, else past "Use selected" */
+            int next = -1;
+            for (int i = 1; i <= NUM_DEVICES && next < 0; i++) {
+                next = s.present[(on_device + i) % NUM_DEVICES] ? (on_device + i) % NUM_DEVICES : -1;
+            }
+            on_device = next;
+        }
+        s.row = on_device >= 0 ? device_to_row(on_device) : s.devices + 1;
+    } else {
+        s.row = s.devices + on_button;
+    }
+    if (s.picked >= 0 && !s.present[s.picked]) {
+        s.picked = -1;
+    }
+    if (s.picked < 0 && s.row == s.devices) { /* not on "Use selected" with nothing selected */
+        s.row = s.devices > 0 ? s.devices - 1 : s.devices + 1;
+    }
+    build_view();
+}
+
+/* ---- The slots ---------------------------------------------------------------------------------------------------------- */
+
+/* The time of each slot's image and its label (SLOT<n>.TXT). Returns how many slots hold an image. */
+static int
+read_slots(void) {
     int used = 0;
     for (int i = 0; i < NUM_SLOTS; i++) {
-        char path[256], when[40] = "EMPTY", label[32] = "";
+        char path[256], text[64];
         struct stat st;
         slot_path(s.serial, i + 1, path, sizeof(path));
+        snprintf(s.slot_when[i], sizeof(s.slot_when[i]), "EMPTY");
+        s.slot_label[i][0] = '\0';
         if (stat(path, &st) == 0 && st.st_size > 0) {
-            used++;
             struct tm* tm = st.st_mtime > 0 ? localtime(&st.st_mtime) : NULL;
-            if (tm) {
-                snprintf(when, sizeof(when), "%04d-%02d-%02d %02d:%02d", tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour,
-                         tm->tm_min);
-            } else {
-                snprintf(when, sizeof(when), "UNKNOWN");
+            used++;
+            if (!tm || strftime(s.slot_when[i], sizeof(s.slot_when[i]), "%Y-%m-%d %H:%M:%S", tm) == 0) {
+                snprintf(s.slot_when[i], sizeof(s.slot_when[i]), "UNKNOWN");
             }
         }
         snprintf(path, sizeof(path), "%s/%s/SLOT%d.TXT", SAVES_DIR, s.serial, i + 1);
         int fd = open(path, O_RDONLY);
-        if (fd >= 0) {
-            ssize_t n = read(fd, label, sizeof(label) - 1);
-            close(fd);
-            n = n > 0 ? n : 0;
-            label[n] = '\0';
-            char* end = strpbrk(label, "\r\n");
-            if (end) {
-                *end = '\0';
-            }
+        if (fd < 0) {
+            continue;
         }
-        if (label[0]) {
-            snprintf(s.slot_text[i], sizeof(s.slot_text[i]), "Slot %d  %.20s", i + 1, label);
+        ssize_t n = read(fd, text, sizeof(text) - 1);
+        close(fd);
+        if (n <= 0) {
+            continue;
+        }
+        text[n] = '\0';
+        while (n > 0 && (text[n - 1] == '\n' || text[n - 1] == '\r' || text[n - 1] == ' ')) {
+            text[--n] = '\0';
+        }
+        char* start = text + strspn(text, " \t");
+        start[strcspn(start, "\r\n")] = '\0';
+        if (strlen(start) > LABEL_MAX) {
+            snprintf(s.slot_label[i], sizeof(s.slot_label[i]), "%.*s...", LABEL_MAX - 3, start);
         } else {
-            snprintf(s.slot_text[i], sizeof(s.slot_text[i]), "Slot %d  %s", i + 1, when);
+            snprintf(s.slot_label[i], sizeof(s.slot_label[i]), "%.*s", LABEL_MAX, start);
         }
     }
     return used;
 }
 
-/* Which image of the game to start with: no question without Serial VMU Slots, or when no slot holds an image yet. */
+/* ---- Flows -------------------------------------------------------------------------------------------------------------- */
+
 static void
-choose_slot_then_restore(void) {
-    s.slot = 1;
-    if (sf_serial_vmu_multislot[0] == SERIAL_VMU_MULTISLOT_ON && savefile_sd_available() && fill_slot_texts() > 0) {
-        s.phase = SVMU_ASK;
-        s.ask = ASK_SLOT;
-        snprintf(s.message, sizeof(s.message), "Serial VMU slot");
-        for (int i = 0; i < NUM_SLOTS; i++) {
-            s.text[i] = s.slot_text[i];
-            s.act[i] = ACT_SLOT_1 + i;
-        }
-        s.text[NUM_SLOTS] = "Launch without Serial VMU";
-        s.act[NUM_SLOTS] = ACT_PLAIN;
-        s.text[NUM_SLOTS + 1] = "Cancel";
-        s.act[NUM_SLOTS + 1] = ACT_CANCEL;
-        s.count = NUM_SLOTS + 2;
-        return;
-    }
-    start_restore_flow();
+start_copy(int mode) {
+    s.mode = mode;
+    s.block = 0;
+    s.error_block = -1;
+    s.state = ST_BUSY;
+    s.phase = SVMU_BUSY;
+    vmu_lcd(s.device, 1);
+    build_view();
 }
 
-/* ---- Flows ---- */
+/* A failure without a block number (no memory, the file could not be read or written). */
+static void
+fail(int state) {
+    s.error_block = -1;
+    go(state);
+}
 
 static void
 start_restore_flow(void) {
     free_buffer();
     if (!savefile_sd_available()) {
-        ask(ASK_NO_SD);
+        go(ST_NO_SD);
         return;
     }
     if (!vmu_present(s.device)) {
-        ask(ASK_NO_VMU);
+        go_no_vmu();
         return;
     }
-    switch (file_status(s.serial, s.slot)) {
-        case 1: ask(ASK_FIRST_TIME); return;
-        case 2: ask(ASK_CORRUPT); return;
+    switch (file_status(s.serial, s.slot, &s.file_size)) {
+        case 1: go(ST_FIRST_TIME); return;
+        case 2: go(ST_CORRUPT); return;
         default: break;
     }
     char path[256];
     slot_path(s.serial, s.slot, path, sizeof(path));
     s.buffer = malloc(TOTAL_SIZE);
     if (!s.buffer || read_image(path, s.buffer) != 0) {
-        ask(ASK_RESTORE_FAILED);
+        fail(ST_RESTORE_FAILED);
         return;
     }
-    s.mode = MODE_RESTORE;
-    s.block = 0;
-    s.phase = SVMU_BUSY;
-    snprintf(s.message, sizeof(s.message), "Restoring the Serial VMU");
+    start_copy(MODE_RESTORE);
 }
 
 static void
 start_backup_flow(void) {
     free_buffer();
     if (!savefile_sd_available()) {
-        s.phase = SVMU_CLOSE; /* nothing can be done; the note stays for the next start */
+        go(ST_NO_SD_BACKUP);
         return;
     }
     if (!vmu_present(s.device)) {
-        ask(ASK_BACKUP_NO_VMU);
+        go_no_vmu();
         return;
     }
     s.buffer = malloc(TOTAL_SIZE);
     if (!s.buffer) {
-        ask(ASK_BACKUP_FAILED);
+        fail(ST_BACKUP_FAILED);
         return;
     }
-    s.mode = MODE_BACKUP;
-    s.block = 0;
-    s.phase = SVMU_BUSY;
-    snprintf(s.message, sizeof(s.message), "Backing up the VMU");
+    start_copy(MODE_BACKUP);
 }
 
 static void
+start_flow(void) {
+    if (s.is_backup) {
+        start_backup_flow();
+    } else {
+        start_restore_flow();
+    }
+}
+
+/* The slot is picked first when Serial VMU Slots is on, for the restore (unless every slot is empty: slot 1) and for the backup (the
+ * cursor on the slot the game was started from). */
+static void
+choose_slot(int remembered) {
+    s.slot = 1;
+    if (sf_serial_vmu_multislot[0] == SERIAL_VMU_MULTISLOT_ON && savefile_sd_available()) {
+        int used = read_slots();
+        if (s.is_backup || used > 0) {
+            go(ST_SLOT_SELECT);
+            s.row = s.is_backup ? remembered - 1 : 0;
+            return;
+        }
+    }
+    start_flow();
+}
+
+/* "Start fresh": the blank card image is on the menu disc. When it cannot be read the question stays. */
+static void
 start_wipe(void) {
     free_buffer();
-    s.buffer = malloc(TOTAL_SIZE);
-    if (!s.buffer || read_image(SVMU_EMPTY_VMU, s.buffer) != 0) { /* the blank card image is on the menu disc */
-        ask(ASK_RESTORE_FAILED);
+    if (!vmu_present(s.device)) {
         return;
     }
-    s.mode = MODE_WIPE;
-    s.block = 0;
-    s.phase = SVMU_BUSY;
-    snprintf(s.message, sizeof(s.message), "Erasing the VMU");
+    s.buffer = malloc(TOTAL_SIZE);
+    if (!s.buffer || read_image(SVMU_EMPTY_VMU, s.buffer) != 0) {
+        free_buffer();
+        return;
+    }
+    start_copy(MODE_WIPE);
 }
 
 /* The save browser's copy: an image of the SD card onto a card, nothing started. */
 static void
 start_load_flow(void) {
-    free_buffer();
-    if (!savefile_sd_available()) {
-        ask(ASK_NO_SD);
-        return;
-    }
-    if (!vmu_present(s.device)) {
-        ask(ASK_LOAD_FAILED);
-        return;
-    }
     char path[256];
+    free_buffer();
     slot_path(s.serial, s.slot, path, sizeof(path));
-    s.buffer = malloc(TOTAL_SIZE);
+    s.buffer = savefile_sd_available() && vmu_present(s.device) ? malloc(TOTAL_SIZE) : NULL;
     if (!s.buffer || read_image(path, s.buffer) != 0) {
-        ask(ASK_LOAD_FAILED);
+        fail(ST_LOAD_FAILED);
         return;
     }
-    s.mode = MODE_LOAD;
-    s.block = 0;
-    s.phase = SVMU_BUSY;
-    snprintf(s.message, sizeof(s.message), "Copying the save to the VMU");
+    start_copy(MODE_LOAD);
 }
 
+/* Start, with the note for the backup at the next boot. */
 static void
-go_launch(void) {
+launch(void) {
     free_buffer();
-    write_lastdisc(s.serial, s.slot); /* so the next start backs the VMU up */
+    write_lastdisc(s.serial, s.slot);
     write_title(s.serial, s.name);
     s.phase = SVMU_LAUNCH;
 }
 
-/* ---- Public ---- */
+/* Start without any Serial VMU record. */
+static void
+launch_plain(void) {
+    free_buffer();
+    s.phase = SVMU_LAUNCH;
+}
+
+static void
+leave(void) {
+    free_buffer();
+    s.phase = SVMU_CLOSE;
+}
+
+static void
+skip_entirely(void) {
+    clear_lastdisc();
+    leave();
+}
+
+/* From "Format VMU?" back to the question before it: which one that was, the file tells. */
+static void
+back_from_wipe(void) {
+    go(file_status(s.serial, s.slot, &s.file_size) == 2 ? ST_CORRUPT : ST_FIRST_TIME);
+}
+
+/* ---- Public ------------------------------------------------------------------------------------------------------------- */
 
 int
 svmu_applies(const gd_item* item) {
@@ -494,19 +807,15 @@ svmu_applies(const gd_item* item) {
 }
 
 void
-svmu_begin_restore(const gd_item* item) {
+svmu_begin_restore(const gd_item* item, svmu_action action) {
+    free_buffer();
     memset(&s, 0, sizeof(s));
-    s.item = item;
     snprintf(s.serial, sizeof(s.serial), "%s", item->product);
     snprintf(s.name, sizeof(s.name), "%s", item->name);
+    s.action = action;
+    s.error_block = -1;
     s.device = device_of_setting();
-    /* A backup left undone (skipped at the last start) would be overwritten by this restore */
-    char text[32], pending[16];
-    if (savefile_sd_available() && read_lastdisc(text, sizeof(text)) && parse_lastdisc(text, pending, sizeof(pending)) > 0) {
-        ask(ASK_PENDING);
-        return;
-    }
-    choose_slot_then_restore();
+    choose_slot(1);
 }
 
 int
@@ -515,12 +824,15 @@ svmu_begin_backup(void) {
     if (sf_serial_vmu[0] == SERIAL_VMU_OFF || !savefile_sd_available() || !read_lastdisc(text, sizeof(text))) {
         return 0;
     }
+    free_buffer();
     memset(&s, 0, sizeof(s));
-    s.slot = parse_lastdisc(text, s.serial, sizeof(s.serial)); /* the image the game was started from gets the backup */
+    int remembered = parse_lastdisc(text, s.serial, sizeof(s.serial));
     const gd_item* g = list_find_by_product(s.serial);
     snprintf(s.name, sizeof(s.name), "%s", g ? g->name : "");
+    s.is_backup = 1;
+    s.error_block = -1;
     s.device = device_of_setting();
-    start_backup_flow();
+    choose_slot(remembered);
     return s.phase != SVMU_OFF;
 }
 
@@ -535,33 +847,33 @@ transfer_block(int block) {
 /* After the copy (all blocks, and for a backup the SD file): what to do next. */
 static void
 xfer_finish(int rc) {
-    if (rc == XFER_VMU_FAILED) {
-        if (s.mode == MODE_BACKUP) {
-            ask(ASK_BACKUP_FAILED);
-        } else if (s.mode == MODE_LOAD) {
-            ask(ASK_LOAD_FAILED);
-        } else if (s.mode == MODE_WIPE) {
-            go_launch(); /* the wipe did not work: start anyway, as 1.7.1 */
-        } else {
-            ask(ASK_RESTORE_FAILED);
-        }
-        return;
-    }
-    if (s.mode == MODE_BACKUP) {
-        if (rc == XFER_SD_FAILED) {
-            ask(ASK_BACKUP_FAILED);
-            return;
-        }
-        write_title(s.serial, s.name);
-        free_buffer();
-        clear_lastdisc();
-        s.phase = SVMU_CLOSE;
-    } else if (s.mode == MODE_LOAD) {
-        free_buffer();
-        loaded_device = s.device;
-        s.phase = SVMU_CLOSE;
-    } else {
-        go_launch();
+    vmu_lcd(s.device, 0);
+    s.error_block = rc == XFER_VMU_FAILED ? s.block : -1;
+    switch (s.mode) {
+        case MODE_BACKUP:
+            if (rc != XFER_OK) {
+                go(ST_BACKUP_FAILED);
+                return;
+            }
+            write_title(s.serial, s.name);
+            skip_entirely(); /* done: the note goes */
+            break;
+        case MODE_LOAD:
+            if (rc != XFER_OK) {
+                go(ST_LOAD_FAILED);
+                return;
+            }
+            loaded_device = s.device;
+            leave();
+            break;
+        case MODE_WIPE: launch(); break; /* also when a block could not be written, as 1.7.3 */
+        default:
+            if (rc != XFER_OK) {
+                go(ST_RESTORE_FAILED);
+                return;
+            }
+            launch();
+            break;
     }
 }
 
@@ -573,7 +885,7 @@ static void*
 xfer_main(void* param) {
     (void)param;
     int rc = XFER_OK;
-    for (; s.block < BLOCKS; s.block++) { /* s.block is read by the popup for the progress */
+    for (; s.block < BLOCKS; s.block++) { /* s.block is read by the window for the progress */
         if (transfer_block(s.block) != 0) {
             rc = XFER_VMU_FAILED;
             break;
@@ -590,9 +902,14 @@ xfer_main(void* param) {
 
 void
 svmu_step(void) {
+    if (s.phase == SVMU_ASK && s.state == ST_NO_VMU) {
+        follow_devices();
+        return;
+    }
     if (s.phase != SVMU_BUSY) {
         return;
     }
+    build_view(); /* the block counter */
 #ifndef SVMU_HOST_TEST
     /* The copy runs on a thread: every VMU block read or write waits for the next maple cycle (a vblank), so one block per
      * frame on the menu's thread held it to 30 fps for the 256 blocks; the 128 KB SD write at the end of a backup stalls too. */
@@ -629,96 +946,149 @@ svmu_step(void) {
 
 svmu_phase
 svmu_phase_get(void) {
-    return (svmu_phase)s.phase;
+    return s.phase;
 }
 
-const char*
-svmu_title(void) {
-    return "Serial VMU";
-}
-
-const char*
-svmu_message(void) {
-    return s.message;
+svmu_action
+svmu_action_get(void) {
+    return s.action;
 }
 
 int
-svmu_progress(void) {
-    return s.block * 100 / BLOCKS;
-}
-
-int
-svmu_choice_count(void) {
-    return s.phase == SVMU_ASK ? s.count : 0;
+svmu_line_count(void) {
+    return s.lines;
 }
 
 const char*
-svmu_choice_text(int index) {
-    return index >= 0 && index < s.count ? s.text[index] : "";
+svmu_line(int index, int* row) {
+    if (index < 0 || index >= s.lines) {
+        *row = -1;
+        return "";
+    }
+    *row = s.line_row[index];
+    return s.line[index];
+}
+
+/* "Use selected" cannot be stood on while nothing is selected. */
+static int
+row_allowed(int row) {
+    return row >= 0 && row < s.rows && !(s.state == ST_NO_VMU && row == s.devices && s.picked < 0);
+}
+
+int
+svmu_row(void) {
+    return s.phase == SVMU_ASK ? s.row : -1;
+}
+
+int
+svmu_set_row(int row) {
+    if (s.phase != SVMU_ASK || !row_allowed(row) || row == s.row) {
+        return 0;
+    }
+    s.row = row;
+    build_view(); /* the picker's mark depends on it */
+    return 1;
+}
+
+int
+svmu_move(int delta) {
+    if (s.phase != SVMU_ASK || s.rows < 2) {
+        return 0;
+    }
+    int row = s.row;
+    do {
+        row = (row + delta + s.rows) % s.rows;
+    } while (!row_allowed(row) && row != s.row);
+    return svmu_set_row(row);
 }
 
 void
-svmu_choose(int index) {
-    if (s.phase != SVMU_ASK || index < 0 || index >= s.count) {
-        return;
-    }
-    int backup = s.ask == ASK_BACKUP_FAILED || s.ask == ASK_BACKUP_NO_VMU;
-    switch (s.act[index]) {
-        case ACT_CANCEL: free_buffer(); s.phase = SVMU_CLOSE; break;
-        case ACT_PLAIN: free_buffer(); s.phase = SVMU_LAUNCH_PLAIN; break;
-        case ACT_ASIS: go_launch(); break;
-        case ACT_WIPE_ASK: s.ask_return = s.ask; ask(ASK_WIPE); break;
-        case ACT_WIPE: start_wipe(); break;
-        case ACT_BACK: ask(s.ask_return ? s.ask_return : ASK_FIRST_TIME); break;
-        case ACT_RETRY:
-            if (s.ask == ASK_LOAD_FAILED) {
-                start_load_flow();
-            } else if (backup) {
-                start_backup_flow();
-            } else {
-                start_restore_flow();
-            }
-            break;
-        case ACT_LOAD: start_load_flow(); break;
-        case ACT_BACKUP_NOW: { /* back the last game's VMU up first; the game is started again afterwards */
-            char text[32];
-            if (read_lastdisc(text, sizeof(text))) {
-                s.slot = parse_lastdisc(text, s.serial, sizeof(s.serial));
-                const gd_item* g = list_find_by_product(s.serial);
-                snprintf(s.name, sizeof(s.name), "%s", g ? g->name : "");
-                start_backup_flow();
-            } else {
-                s.phase = SVMU_CLOSE;
-            }
-            break;
-        }
-        case ACT_OVERWRITE:
-            clear_lastdisc();
-            choose_slot_then_restore();
-            break;
-        case ACT_SKIP: free_buffer(); s.phase = SVMU_CLOSE; break;        /* LASTDISC.TXT stays: asked again at the next start */
-        case ACT_DISCARD: free_buffer(); clear_lastdisc(); s.phase = SVMU_CLOSE; break;
-        default:
-            if (s.act[index] >= ACT_SLOT_1 && s.act[index] < ACT_SLOT_1 + NUM_SLOTS) {
-                s.slot = s.act[index] - ACT_SLOT_1 + 1;
-                start_restore_flow();
-            }
-            break;
-    }
-}
-
-void
-svmu_cancel(void) {
+svmu_accept(void) {
     if (s.phase != SVMU_ASK) {
         return;
     }
-    if (s.ask == ASK_WIPE) {
-        svmu_choose(1); /* No */
-    } else if (s.ask == ASK_BACKUP_FAILED || s.ask == ASK_BACKUP_NO_VMU) {
-        svmu_choose(1); /* skip for now */
+    const int row = s.row;
+    switch (s.state) {
+        case ST_NO_SD:
+        case ST_NO_SD_BACKUP:
+            if (row == 0) {
+                retry_sd();
+                choose_slot(1);
+            } else if (s.state == ST_NO_SD) {
+                row == 1 ? launch_plain() : leave();
+            } else {
+                row == 1 ? leave() : skip_entirely();
+            }
+            break;
+        case ST_NO_VMU:
+            if (row < s.devices) {
+                s.picked = row_to_device(row);
+                s.row = s.devices; /* on to "Use selected" */
+                build_view();
+            } else if (row == s.devices) {
+                if (s.picked >= 0 && vmu_present(s.picked)) {
+                    s.device = s.picked;
+                    start_flow();
+                }
+            } else if (row == s.devices + 1) {
+                leave(); /* Cancel, or skip the backup for now: LASTDISC.TXT stays, asked again at the next boot */
+            } else {
+                s.is_backup ? skip_entirely() : launch_plain();
+            }
+            break;
+        case ST_FIRST_TIME:
+        case ST_CORRUPT:
+            if (row == 0) {
+                go(ST_WIPE_CONFIRM);
+            } else if (row == 1) {
+                launch();
+            } else if (row == 2 && s.state == ST_FIRST_TIME) {
+                launch_plain();
+            } else {
+                leave();
+            }
+            break;
+        case ST_WIPE_CONFIRM: row == 0 ? start_wipe() : back_from_wipe(); break;
+        case ST_RESTORE_FAILED:
+            switch (row) {
+                case 0: start_restore_flow(); break;
+                case 1: launch(); break;
+                case 2: launch_plain(); break;
+                default: leave(); break;
+            }
+            break;
+        case ST_BACKUP_FAILED:
+            switch (row) {
+                case 0: start_backup_flow(); break;
+                case 1: leave(); break;
+                default: skip_entirely(); break;
+            }
+            break;
+        case ST_SLOT_SELECT:
+            if (row < NUM_SLOTS) {
+                s.slot = row + 1;
+                start_flow();
+            } else if (row == NUM_SLOTS) {
+                s.is_backup ? leave() : launch_plain();
+            } else {
+                s.is_backup ? skip_entirely() : leave();
+            }
+            break;
+        case ST_LOAD_CONFIRM:
+        case ST_LOAD_FAILED: row == 0 ? start_load_flow() : leave(); break;
+        default: break;
+    }
+}
+
+void
+svmu_back(void) {
+    if (s.phase != SVMU_ASK) {
+        return;
+    }
+    if (s.state == ST_WIPE_CONFIRM) {
+        back_from_wipe();
     } else {
-        free_buffer();
-        s.phase = SVMU_CLOSE;
+        leave();
     }
 }
 
@@ -910,7 +1280,8 @@ svmu_begin_load(int index, int device) {
     snprintf(s.name, sizeof(s.name), "%s", b->title);
     s.slot = b->slot;
     s.device = device;
-    ask(ASK_LOAD_CONFIRM);
+    s.error_block = -1;
+    go(ST_LOAD_CONFIRM);
 }
 
 int

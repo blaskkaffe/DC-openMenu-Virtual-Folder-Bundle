@@ -6,6 +6,8 @@
  */
 #pragma once
 
+#include <stdint.h>
+
 #include <bios_rom.h>
 
 /* Returns 0 when the driver and banks are loaded. */
@@ -15,6 +17,9 @@ int sound_init(const bios_rom* rom);
 void sound_sfx(int sfx);
 
 void sound_stereo(int mono);
+
+/* Where the BIOS's sound banks end in sound RAM, 0 while the driver is not running (bgm.c plays from the RAM above). */
+uint32_t sound_ram_end(void);
 
 /* Short human readable state for the on-screen status line, e.g. "sound ok". */
 const char* sound_status(void);

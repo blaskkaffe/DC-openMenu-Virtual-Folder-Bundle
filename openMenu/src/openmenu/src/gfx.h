@@ -64,6 +64,8 @@ void gfx_set_label(uint16_t obj_id, const char* text);
 
 /* Draw `str` with its top-left corner at (x, y). Strings are cut to 42 characters.
  * `shadow` is ignored: the BIOS glyphs carry their own shade. */
+/* While on, only text over everything (gfx_set_on_top) is drawn: a large window keeps the video memory for its own lines. */
+void gfx_text_front_only(int on);
 void gfx_text(const char* str, float x, float y, float z, uint32_t argb, int shadow);
 
 /* The same, scaled (the debug pages). */

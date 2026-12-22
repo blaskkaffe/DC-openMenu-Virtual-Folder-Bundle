@@ -37,6 +37,7 @@ set(OPENMENU_SOURCES
         src/video.c
         src/vmu_files.c
         src/online.c
+        src/backend/bgm.c
         src/backend/gdemu_sdk.c
         src/backend/dcnow_net.c
         src/backend/netsel.c

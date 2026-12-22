@@ -18,6 +18,7 @@
 #define UI_PRIORITY 4
 
 static int ready;
+static uint32_t ram_end; /* the first byte of sound RAM after the BIOS's banks */
 static char status[40] = "sound off";
 
 /* spu_memload wants word aligned, word sized data: stage through the heap. */
@@ -84,6 +85,9 @@ sound_init(const bios_rom* rom) {
             snprintf(status, sizeof(status), "sound: out of memory");
             return -1;
         }
+        if (blocks[i].ram_addr + blocks[i].size > ram_end) {
+            ram_end = blocks[i].ram_addr + blocks[i].size;
+        }
         uint32_t map = baudio_datamap_addr(&blocks[i]);
         if (map) {
             uint32_t words[2];
@@ -123,6 +127,11 @@ sound_stereo(int mono) {
     uint8_t slot[16];
     baudio_cmd_stereo(slot, mono);
     send_command(slot);
+}
+
+uint32_t
+sound_ram_end(void) {
+    return ready ? ram_end : 0;
 }
 
 const char*

@@ -40,7 +40,7 @@
 #define MAX_LOGO_FILE (256 * 1024)
 #define MAX_TEXTURES 96
 #define MAX_TEXT_ENTRIES 80 /* each key of the on-screen keyboard is a string of its own: 48 were too few (a slot is 2 KB for a single character) */
-#define MAX_TEXT_CHARS 42
+#define MAX_TEXT_CHARS 46 /* 46 x 11 pixels: the most a 512 wide picture holds */
 #define MAX_TEXT_W 512
 #define MAX_LABELS 16
 #define LABEL_CHARS 120 /* a label may hold several lines / columns, see sink_text */
@@ -144,6 +144,7 @@ static int hdr_valid;
 static int on_top; /* gfx_set_on_top(): a GFX_TOP_* level, 0 = none */
 static float on_top_lift; /* added to 1/w while it is on: the PVR's autosort puts it in front by depth */
 
+static int text_front_only; /* gfx_text_front_only() */
 static uint16_t text_canvas[MAX_TEXT_W * GFX_LINE_H] __attribute__((aligned(32)));
 
 #ifndef GFX_VERTEX_DMA
@@ -2387,6 +2388,9 @@ gfx_text_scaled(const char* str, float x, float y, float z, uint32_t argb, float
     if (!str || !str[0]) {
         return;
     }
+    if (text_front_only && !on_top) {
+        return;
+    }
     char clipped[MAX_TEXT_CHARS + 1];
     strncpy(clipped, str, MAX_TEXT_CHARS);
     clipped[MAX_TEXT_CHARS] = '\0';
@@ -2404,6 +2408,11 @@ gfx_text_scaled(const char* str, float x, float y, float z, uint32_t argb, float
 }
 
 void
+gfx_text_front_only(int on) {
+    text_front_only = on;
+}
+
+void
 gfx_text(const char* str, float x, float y, float z, uint32_t argb, int shadow) {
     (void)shadow; /* the glyphs carry their own shade, see btext_blit() */
     gfx_text_scaled(str, x, y, z, argb, 1.0f);
@@ -2412,6 +2421,9 @@ gfx_text(const char* str, float x, float y, float z, uint32_t argb, int shadow) 
 /* A string shown through a window of `window` pixels, moved `offset` pixels to the left. */
 static void
 text_windowed(const char* str, float x, float y, float z, uint32_t argb, int window, int offset) {
+    if (text_front_only && !on_top) {
+        return;
+    }
     char clipped[MAX_TEXT_CHARS + 1];
     strncpy(clipped, str, MAX_TEXT_CHARS);
     clipped[MAX_TEXT_CHARS] = '\0';
