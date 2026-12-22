@@ -247,3 +247,49 @@ I
 - [ ] Keys the editor does not allow (a nick has no spaces, a dial number has no letters) are dimmed and give the error sound
 - [ ] SHIFT toggles upper case, #+= shows the symbols (ABC goes back); a password shows only the last typed character
 - [ ] The IP address editor (four numbers) is unchanged
+
+## KOS222: Derek's 1.7.3 features (none of this has run on a console yet)
+Do the first two with a memory card you have a backup of.
+
+### Serial VMU
+- [ ] Settings > Serial VMU On: start a game, save in it, return to the menu: the backup window comes up and the save is on the SD card
+- [ ] The same with Slots on: each slot keeps its own save
+- [ ] Start game A, save, back up; start game B; start A again: A's save is back on the memory card
+- [ ] Memory card not plugged in: the list of cards follows plugging and unplugging, and the copy goes to the one you pick
+- [ ] Skip a backup, and "Skip entirely": the menu goes on as the window says
+- [ ] VM2 card: Serial VMU and the VM2's own game ID do not both switch the card
+- [ ] Files > X: the Serial VMU browser scrolls through more than one page and loads a save to the selected card
+
+### Settings are kept
+- [ ] Serial SD card in: change a setting, switch off and on: it is still changed
+- [ ] The same without the serial SD card (memory card only)
+- [ ] Save/Load window: save to one place, change something, load: the old value is back
+- [ ] The console's own language, sound and clock settings are untouched after a save
+
+### Starting games
+- [ ] X on a game > Use cheats: CodeBreaker starts, and the game after it
+- [ ] X on a game or folder > Exit to BIOS: the console's own menu comes up
+- [ ] Recently played: Y removes one, X clears the list
+
+### Background music (the riskiest one)
+- [ ] With BGM.ADP on the menu disc: it plays, and loops
+- [ ] Move through a list of 13 or more games while it plays: menu sounds are heard and the music does not stutter
+- [ ] Start a game and a music CD from the menu while it plays: no noise, no hang
+
+### Other
+- [ ] Mouse: each speed setting feels different and the pointer reaches every edge
+- [ ] Start-up warnings show once and go away (no serial SD card, with that warning turned on)
+
+## Card Manager in the browser
+Use a card you have a copy of the first time. Note the device and browser with the result.
+
+- [ ] Computer, Chrome or Edge: Open SD card shows all games with the right names and covers
+- [ ] Rename one, change its folder and cover, save: the console's menu shows it
+- [ ] Add a GDI, a CDI and a ZIP, save: all three start on the console
+- [ ] Delete one in the middle, save: the rest start, and no game is behind the wrong name
+- [ ] Empty FAT32 card: add 13 or more games, save: the console starts openMenu; scroll through the whole list
+- [ ] "Put this site's openMenu on the card": the console shows the version the site named
+- [ ] Open the same card in the desktop Card Manager afterwards: same games, no errors
+- [ ] Pull the card out while a game is being copied, open it again, save again: nothing else is lost
+- [ ] Android, Chrome, USB card reader: does the phone let you pick the card? Rename and add one game. How long does saving take?
+- [ ] iPhone, Safari: pick the files of folder 01, rename one, make the ZIP, unpack it to the card in Files: the console shows the new name
