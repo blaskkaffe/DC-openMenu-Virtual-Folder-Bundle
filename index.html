@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Manage the games on a GDEMU SD card in the browser: names, folders, covers and the openMenu disc.">
+<meta name="theme-color" content="#e9edf2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14181f" media="(prefers-color-scheme: dark)">
+<title>Card Manager for openMenu</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<noscript>This app needs JavaScript.</noscript>
+
+<main id="start" class="start">
+  <h1>Card Manager <span>for openMenu</span></h1>
+  <p class="lead">Name, sort and add the Dreamcast games on your GDEMU SD card, right here in the browser. Nothing on the card is uploaded.</p>
+  <div id="start-card">
+    <button id="open-card" class="primary big">Open SD card</button>
+    <p class="hint">Pick the card itself, not a folder on it. A new card must be formatted as FAT32.</p>
+  </div>
+  <div id="start-files" hidden>
+    <p class="note">This browser can't write to an SD card. You can still edit: pick the menu's files from the card, and copy the finished ZIP back to it.
+      To work on the card directly, use Chrome or Edge on a computer, or Chrome on Android.</p>
+    <label class="button primary big">Pick the files of folder 01<input id="open-files" type="file" multiple hidden></label>
+    <p class="hint">Select <b>disc.gdi</b> and every <b>track</b> file in the card's folder <b>01</b>, and <b>DISCDB.JSON</b> if it is on the card.</p>
+    <button id="new-files">Start a new card</button>
+  </div>
+  <p id="start-error" class="error" role="alert" hidden></p>
+</main>
+
+<div id="app" hidden>
+  <header>
+    <div class="bar">
+      <button id="close-card" class="quiet" title="Close the card">Close</button>
+      <nav role="tablist">
+        <button role="tab" id="tab-games" aria-selected="true" aria-controls="games">Games <span id="count"></span></button>
+        <button role="tab" id="tab-menu" aria-selected="false" aria-controls="menu">Menu disc</button>
+      </nav>
+      <button id="add" class="primary" aria-label="Add games">Add<span>&nbsp;games</span></button>
+    </div>
+    <div class="tools" id="tools">
+      <input id="search" type="search" placeholder="Search name or serial" aria-label="Search">
+      <select id="folder-filter" aria-label="Folder"></select>
+      <select id="sort" aria-label="Order">
+        <option value="name">By name</option><option value="folder">By folder</option><option value="number">By card number</option>
+      </select>
+      <button id="select-mode" aria-pressed="false">Select</button>
+    </div>
+    <div class="tools" id="select-tools" hidden>
+      <span id="selected-count">0 selected</span>
+      <button id="select-all">All shown</button>
+      <button id="set-folder">Set folder</button>
+      <button id="delete-many" class="danger">Delete</button>
+    </div>
+  </header>
+
+  <section id="games" role="tabpanel" aria-labelledby="tab-games">
+    <ul id="list"></ul>
+    <p id="empty" class="empty" hidden></p>
+  </section>
+
+  <section id="menu" role="tabpanel" aria-labelledby="tab-menu" hidden>
+    <div class="panel">
+      <h2>Menu program</h2>
+      <p id="menu-state"></p>
+      <label class="check"><input type="checkbox" id="opt-update"> <span>Put this site's openMenu on the card<small id="update-note"></small></span></label>
+    </div>
+    <div class="panel">
+      <h2>Covers</h2>
+      <p id="cover-state"></p>
+      <label class="check"><input type="checkbox" id="opt-covers"> <span>Keep covers of games that are not on the card<small>Off makes the menu disc smaller, so saving is faster.</small></span></label>
+    </div>
+    <div class="panel">
+      <h2>Options</h2>
+      <label class="check"><input type="checkbox" id="opt-warning"> <span>Warn at start when no serial SD card is found<small>For consoles with a serial SD adapter.</small></span></label>
+      <label class="check"><input type="checkbox" id="opt-order"> <span>Renumber the folders to match the list<small id="order-note"></small></span></label>
+      <label class="check" id="clone-row"><input type="checkbox" id="opt-clone"> <span>My GDEMU is a clone<small>Sets longer waiting times in GDEMU.INI, which this card does not have yet.</small></span></label>
+    </div>
+    <button id="export">Export the list as a CSV file</button>
+  </section>
+
+  <footer id="save-bar" hidden>
+    <span id="changes"></span>
+    <button id="undo">Undo all</button>
+    <button id="save" class="primary">Save to card</button>
+  </footer>
+</div>
+
+<dialog id="editor" aria-labelledby="ed-title">
+  <form method="dialog" id="ed-form">
+    <h2 id="ed-title"></h2>
+    <p id="ed-broken" class="error" hidden></p>
+    <div class="ed-top">
+      <div class="cover-box">
+        <canvas id="ed-cover" width="256" height="256"></canvas>
+        <label class="button">Change cover<input type="file" id="ed-pick" accept="image/*" hidden></label>
+        <button type="button" id="ed-uncover" class="quiet">Reset</button>
+      </div>
+      <div class="fields">
+        <label>Name<input id="ed-name" maxlength="127" autocomplete="off"></label>
+        <label>Folder<input id="ed-folder" maxlength="256" list="folders" placeholder="Racing\Arcade" autocomplete="off"></label>
+        <details id="ed-more"><summary>Show in more folders</summary><div id="ed-alts"></div></details>
+        <div class="row">
+          <label>Serial<input id="ed-serial" maxlength="10" autocapitalize="characters" autocomplete="off"></label>
+          <label>Disc<input id="ed-disc" maxlength="3" placeholder="1/1" autocomplete="off"></label>
+          <label>Type<select id="ed-type"><option value="game">Dreamcast</option><option value="psx">PlayStation</option><option value="other">Other</option></select></label>
+        </div>
+      </div>
+    </div>
+    <p id="ed-info" class="hint"></p>
+    <datalist id="folders"></datalist>
+    <div class="buttons">
+      <button type="button" id="ed-delete" class="danger">Delete</button>
+      <button type="button" id="ed-revert">Undo changes</button>
+      <span class="space"></span>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="ok" class="primary">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="add-dialog" aria-labelledby="add-title">
+  <h2 id="add-title">Add games</h2>
+  <p>GDI, CDI, Redump CUE/BIN of GD-ROMs, CCD and MDS, also inside ZIP files. Pick an image together with its track files.</p>
+  <div class="stack">
+    <button id="add-folder" class="primary">Pick a folder</button>
+    <label class="button">Pick files<input id="add-files" type="file" multiple hidden></label>
+  </div>
+  <p class="hint" id="drop-hint">Or drop files and folders anywhere on this page.</p>
+  <div class="buttons"><button id="add-close">Cancel</button></div>
+</dialog>
+
+<dialog id="ask" aria-labelledby="ask-title">
+  <form method="dialog">
+    <h2 id="ask-title"></h2>
+    <div id="ask-body"></div>
+    <div class="buttons"><span class="space"></span><button value="cancel" id="ask-no">Cancel</button><button value="ok" id="ask-yes" class="primary">OK</button></div>
+  </form>
+</dialog>
+
+<dialog id="busy" aria-labelledby="busy-title">
+  <h2 id="busy-title"></h2>
+  <progress id="busy-bar" max="1"></progress>
+  <p id="busy-text" aria-live="polite"></p>
+  <p id="busy-warn" class="hint" hidden>Keep this page open and the card in. If it is interrupted, open the card again and save once more.</p>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
