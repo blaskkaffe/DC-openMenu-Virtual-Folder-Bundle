@@ -250,6 +250,11 @@ static const bscene_sink* out;
 static float out_depth;
 static int out_alpha; /* of 256 */
 
+/* The picture of the BIOS's waves without its colour, mirrored at its edges so that it goes on for ever. It drifts slowly. */
+static const bscene_texref wave = {BSCENE_TEX_TEXLIST, RV_TEXLIST, 0, NJ_TEX_FLIP_U | NJ_TEX_FLIP_V};
+static float drift_u, drift_v;
+static int boxes; /* in this frame: each shows another part of the picture */
+
 /* Everything goes through here; changes the corners it is given. */
 static void
 emit(bscene_vtx* v, int n, bscene_texref tex) {
@@ -265,15 +270,18 @@ emit(bscene_vtx* v, int n, bscene_texref tex) {
 }
 static float flat_z; /* each flat piece a little in front of the one before: the PVR sorts by depth */
 
+#define FLAT_UV (1.0f / 320.0f) /* the picture on the flat ones: 320 pixels wide */
+
 static void
 box2(float x, float y, float w, float h, uint32_t top, uint32_t bottom) {
     if (w <= 0 || h <= 0) {
         return;
     }
     flat_z += 2e-6f;
-    bscene_vtx v[4] = {{x, y, flat_z, 0, 0, top, 0}, {x + w, y, flat_z, 0, 0, top, 0}, {x, y + h, flat_z, 0, 0, bottom, 0}, {x + w, y + h, flat_z, 0, 0, bottom, 0}};
-    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
-    emit(v, 4, none);
+    /* the picture lies still behind all of them, as if they were windows */
+    const float u0 = x * FLAT_UV + drift_u, u1 = (x + w) * FLAT_UV + drift_u, v0 = y * FLAT_UV + drift_v, v1 = (y + h) * FLAT_UV + drift_v;
+    bscene_vtx v[4] = {{x, y, flat_z, u0, v0, top, 0}, {x + w, y, flat_z, u1, v0, top, 0}, {x, y + h, flat_z, u0, v1, bottom, 0}, {x + w, y + h, flat_z, u1, v1, bottom, 0}};
+    emit(v, 4, wave);
 }
 
 static void
@@ -339,7 +347,6 @@ project(v3 p, bscene_vtx* v) {
     return 1;
 }
 
-static const bscene_texref tile = {BSCENE_TEX_TEXLIST, RV_TEXLIST, 0, 0};
 
 static int
 on_screen(const bscene_vtx* v, int n) {
@@ -358,6 +365,7 @@ box3(v3 c, v3 ax, v3 ay, float hx, float hy, float hz, uint32_t col) {
     static const float light[6] = {0.8f, 0.5f, 1.0f, 0.4f, 0.72f, 0.6f};
     const v3 az = {ax.y * ay.z - ax.z * ay.y, ax.z * ay.x - ax.x * ay.z, ax.x * ay.y - ax.y * ay.x};
     bscene_vtx p[8];
+    const float off = (float)(++boxes & 31) * 0.37f;
     for (int i = 0; i < 8; i++) {
         const float x = i & 1 ? hx : -hx, y = i & 2 ? hy : -hy, z = i & 4 ? hz : -hz;
         const v3 q = {c.x + x * ax.x + y * ay.x + z * az.x, c.y + x * ax.y + y * ay.y + z * az.y, c.z + x * ax.z + y * ay.z + z * az.z};
@@ -368,33 +376,39 @@ box3(v3 c, v3 ax, v3 ay, float hx, float hy, float hz, uint32_t col) {
     if (!on_screen(p, 8)) {
         return;
     }
+    /* the short side of a box shows a fifth of the picture, longer ones more */
+    const float least = hx < hy ? (hx < hz ? hx : hz) : (hy < hz ? hy : hz), k = 0.22f / least;
+    const float sx = clampf(hx * k, 0, 1.4f), sy = clampf(hy * k, 0, 1.4f), sz = clampf(hz * k, 0, 1.4f);
     for (int s = 0; s < 6; s++) {
+        const float su = s < 2 ? sx : s < 4 ? sz : sy, sv = s < 2 ? sy : s < 4 ? sx : sz;
         bscene_vtx v[4];
         for (int i = 0; i < 4; i++) {
             v[i] = p[side[s][i]];
-            v[i].u = (float)(i & 1), v[i].v = (float)(i >> 1);
+            v[i].u = off + drift_u + (i & 1 ? su : 0), v[i].v = off * 1.7f + (float)s * 0.4f + (i >> 1 ? sv : 0);
         }
         const float area = (v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y);
         if (area <= 0) {
             continue;
         }
         v[0].argb = v[1].argb = v[2].argb = v[3].argb = dimmed(col, light[s]);
-        emit(v, 4, tile);
+        emit(v, 4, wave);
     }
 }
 
-/* A net of points as strips of tiles, `w` along a strip. Points behind the eye cut it. */
+/* A net of points, `w` in a row, with the picture over it: `du` of it from one point to the next. Points behind the eye cut it. */
 #define NET_W 101
 static bscene_vtx net_row[2][NET_W];
 static int net_which, net_w;
+static float net_du;
 static void
-net_begin(int w) {
+net_begin(int w, float du) {
+    net_du = du;
     net_w = w;
     net_which = -1;
 }
-/* The next row; colours per point. The tiles between it and the row before are drawn. */
+/* The next row; colours per point, `v` where in the picture it is. The strip between it and the row before is drawn. */
 static void
-net_add(const v3* p, const uint32_t* col) {
+net_add(const v3* p, const uint32_t* col, float v) {
     const int first = net_which < 0;
     const int now = first ? 0 : 1 - net_which;
     bscene_vtx* a = net_row[1 - now];
@@ -402,6 +416,7 @@ net_add(const v3* p, const uint32_t* col) {
     for (int i = 0; i < net_w; i++) {
         project(p[i], &b[i]);
         b[i].argb = col[i];
+        b[i].u = (float)i * net_du, b[i].v = v;
     }
     net_which = now;
     if (first) {
@@ -411,11 +426,11 @@ net_add(const v3* p, const uint32_t* col) {
     int n = 0;
     for (int i = 0; i <= net_w; i++) {
         if (i < net_w && a[i].invw > 0 && b[i].invw > 0) {
-            s[n] = a[i], s[n].u = (float)i, s[n++].v = 0;
-            s[n] = b[i], s[n].u = (float)i, s[n++].v = 1;
+            s[n++] = a[i];
+            s[n++] = b[i];
         } else {
             if (n >= 4 && on_screen(s, n)) {
-                emit(s, n, tile);
+                emit(s, n, wave);
             }
             n = 0;
         }
@@ -526,7 +541,6 @@ ring_step(void) {
 static void
 circle2(float cx, float cy, float r, float half, uint32_t c) {
     static float cs[41], sn[41];
-    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
     if (cs[0] == 0) {
         round_table(cs, sn, 40);
     }
@@ -534,9 +548,11 @@ circle2(float cx, float cy, float r, float half, uint32_t c) {
     flat_z += 2e-6f;
     for (int i = 0; i < 41; i++) {
         v[2 * i] = (bscene_vtx){cx + cs[i] * (r - half), cy + sn[i] * (r - half), flat_z, 0, 0, c, 0};
+        v[2 * i].u = v[2 * i].x * FLAT_UV + drift_u, v[2 * i].v = v[2 * i].y * FLAT_UV + drift_v;
         v[2 * i + 1] = (bscene_vtx){cx + cs[i] * (r + half), cy + sn[i] * (r + half), flat_z, 0, 0, c, 0};
+        v[2 * i + 1].u = v[2 * i + 1].x * FLAT_UV + drift_u, v[2 * i + 1].v = v[2 * i + 1].y * FLAT_UV + drift_v;
     }
-    emit(v, 82, none);
+    emit(v, 82, wave);
 }
 static void
 d_beat_rings(void) {
@@ -749,6 +765,7 @@ turn_by(float rest, float with_loud, float kick) {
 #define TU_R 28
 #define TU_N 16
 static float travel, phase, roll;
+static int rows; /* gone by, for the picture to come along with them */
 static void
 tunnel_step(void) {
     pace = pace * 0.92f + (1.4f + mu.loud * 4.0f) * 0.08f + (mu.beat ? 1.2f : 0);
@@ -757,6 +774,7 @@ tunnel_step(void) {
     phase += mu.dt * pace;
     while (phase >= 0.3f) {
         phase -= 0.3f;
+        rows = (rows + 1) & 31;
         memmove(hist[0], hist[1], sizeof(hist[0]) * (TU_R - 1));
         for (int i = 0; i < TU_N; i++) {
             hist[TU_R - 1][i] = mu.lv[i < TU_N / 2 ? i : TU_N - 1 - i];
@@ -779,16 +797,16 @@ d_tunnel(void) {
     cam_look((v3){0, 0, 0}, (v3){0, 0, 1});
     cam_roll(roll);
     const v3 here = tube(travel);
-    net_begin(TU_N + 1);
+    net_begin(TU_N + 1, 4.0f / TU_N);
     for (int k = 0; k < TU_R; k++) {
         const float z = 0.6f + (float)k * 0.3f - phase, fade = 1.0f - ((float)k + phase / 0.3f) * (0.85f / TU_R);
         const v3 m = tube(travel + z);
         for (int i = 0; i <= TU_N; i++) {
             const float l = hist[k][i % TU_N], r = 0.62f + l * 0.4f;
             p[i] = (v3){m.x - here.x + cs[i] * r, m.y - here.y + sn[i] * r, z};
-            c[i] = hsv(mu.t * 0.025f + l * 0.35f + (float)k * 0.012f, 0.75f - l * 0.35f, (0.25f + l * 0.75f + mu.glow * 0.25f) * fade, 1);
+            c[i] = hsv(mu.t * 0.025f + l * 0.35f + (float)k * 0.012f, 0.8f - l * 0.3f, (0.25f + l * 0.75f + mu.glow * 0.25f) * fade, 1);
         }
-        net_add(p, c);
+        net_add(p, c, (float)(k + rows) * 0.25f);
     }
 }
 
@@ -863,7 +881,7 @@ d_pulse(void) {
     }
     cam_orbit(2.6f, spin, 0.25f + sinf(mu.t * 0.17f) * 0.25f);
     const v3 light = {-0.45f, -0.7f, -0.55f};
-    net_begin(PU_LON + 1);
+    net_begin(PU_LON + 1, 4.0f / PU_LON);
     for (int j = 0; j <= PU_LAT; j++) {
         uint32_t c[PU_LON + 1];
         for (int i = 0; i <= PU_LON; i++) {
@@ -872,7 +890,7 @@ d_pulse(void) {
             const float h = q->x * q->x + q->y * q->y + q->z * q->z;
             c[i] = hsv(mu.t * 0.02f + h * 0.18f, 0.7f, 0.22f + 0.78f * lamp(sub(p[j1][i], p[j0][i]), sub(p[j][i1], *q), light), 0.95f);
         }
-        net_add(p[j], c);
+        net_add(p[j], c, (float)j * (2.0f / PU_LAT) + drift_v);
     }
 }
 
@@ -901,10 +919,11 @@ d_ridges(void) {
             crest[i] = (v3){x, y - 0.02f, lo[i].z};
             dark[i] = dimmed(c, 0.15f), mid[i] = dimmed(c, 0.55f), glow[i] = c;
         }
-        net_begin(25);
-        net_add(lo, dark);
-        net_add(hi, mid);
-        net_add(crest, glow);
+        const float v = (float)r * 0.37f + drift_v;
+        net_begin(25, 0.17f);
+        net_add(lo, dark, v);
+        net_add(hi, mid, v + 0.6f);
+        net_add(crest, glow, v + 0.62f);
     }
 }
 
@@ -965,6 +984,7 @@ land_step(void) {
     static float carry;
     carry += mu.dt * 30.0f;
     for (; carry >= 1.0f; carry -= 1.0f) {
+        rows = (rows + 1) & 31;
         memmove(hist[1], hist[0], sizeof(hist[0]) * (LA_H - 1));
         for (int i = 0; i < LA_W; i++) {
             hist[0][i] = mu.soft[i] * 0.21f + hist[1][i] * 0.3f;
@@ -979,7 +999,7 @@ d_land(void) {
     const v3 light = {0.75f, -0.55f, 0.35f};
     static v3 p[2][LA_W];
     uint32_t c[LA_W];
-    net_begin(LA_W);
+    net_begin(LA_W, 0.07f);
     for (int j = 0; j < LA_H; j++) {
         const int j1 = j + 1 < LA_H ? j + 1 : j;
         for (int i = 0; i < LA_W; i++) {
@@ -991,7 +1011,7 @@ d_land(void) {
             d = clampf(d, 0, 1);
             c[i] = rgba(0.95f - d * 0.8f + h * 2.0f, 0.25f + d * 0.55f + h * 1.4f, 0.15f + d * 0.85f, 0.96f);
         }
-        net_add(p[0], c);
+        net_add(p[0], c, (float)(j - rows) * 0.0625f);
     }
 }
 
@@ -1037,7 +1057,7 @@ d_pipe(void) {
     }
     cam_orbit(2.0f, spin, 0.4f + sinf(mu.t * 0.5f) * 0.22f);
     cam_roll(sinf(mu.t * 0.2f) * 0.3f);
-    net_begin(PI_N + 1);
+    net_begin(PI_N + 1, 2.0f / PI_N);
     for (int j = 0; j < PI_W; j++) {
         v3 p[PI_N + 1];
         uint32_t c[PI_N + 1];
@@ -1065,7 +1085,7 @@ d_pipe(void) {
             const float f = clampf(-(cs[i] * -cam.ahead.z + sn[i] * -cam.ahead.y) * 0.5f + 0.5f, 0, 1);
             c[i] = hsv(0.55f + mu.t * 0.012f + l * 0.45f, 0.85f - pipe_flash * 0.7f, 1.0f - 0.55f * f, 0.92f);
         }
-        net_add(p, c);
+        net_add(p, c, (float)j * 0.06f + drift_v);
     }
 }
 
@@ -1159,7 +1179,7 @@ d_objects(void) {
         cam_look((v3){0, 0, -4.4f + d * 2.2f}, (v3){0, 0, 0});
         const int step = g < 0 ? 1 : 2;
         static v3 row[2][OB_V + 1];
-        net_begin(OB_V + 1);
+        net_begin(OB_V + 1, 2.0f / OB_V);
         for (int i = 0; i <= OB_U; i += step) {
             uint32_t col[OB_V + 1];
             const int i1 = i < OB_U ? i + 1 : 1;
@@ -1178,7 +1198,7 @@ d_objects(void) {
                 const float w = flash;
                 col[j] = rgba(0.25f + l * 0.75f + w * 0.6f, 0.12f + l * 0.55f + w * 0.6f, 0.3f - l * 0.1f + w * 0.6f + mu.glow * 0.2f, alpha);
             }
-            net_add(row[0], col);
+            net_add(row[0], col, (float)i * (6.0f / OB_U) + drift_v);
         }
     }
 }
@@ -1222,6 +1242,7 @@ flight_step(void) {
         ground_at -= 0.7f;
         memmove(ground[0], ground[1], sizeof(ground[0]) * (GR_H - 1));
         ground_row(GR_H - 1);
+        rows = (rows + 1) & 31;
     }
     rock_size[0] += ((mu.glow > 0.5f ? 2.0f : 1.0f) - rock_size[0]) * clampf(12.0f * mu.dt, 0, 1);
     rock_size[1] += (0.8f + mu.lv[12] * 1.2f - rock_size[1]) * clampf(12.0f * mu.dt, 0, 1);
@@ -1257,14 +1278,14 @@ tri3(v3 a, v3 b, v3 c, uint32_t col) {
     if (project(a, &v[0]) & project(b, &v[1]) & project(c, &v[2]) && on_screen(v, 3)) {
         v[0].u = 0.5f, v[0].v = 0, v[1].u = 0, v[1].v = 1, v[2].u = 1, v[2].v = 1;
         v[0].argb = v[1].argb = v[2].argb = col;
-        emit(v, 3, tile);
+        emit(v, 3, wave);
     }
 }
 static void
 d_flight(void) {
     cam_look(eye, (v3){ship.x * 0.3f, ship.y * 0.6f, 3.0f});
     cam_roll(ship_move.x * -0.05f);
-    net_begin(GR_W);
+    net_begin(GR_W, 0.3f);
     for (int r = 0; r < GR_H; r++) {
         v3 p[GR_W];
         uint32_t c[GR_W];
@@ -1273,7 +1294,7 @@ d_flight(void) {
             p[i] = (v3){((float)i - (GR_W - 1) * 0.5f) * 1.1f, 0.55f - ground[r][i], z};
             c[i] = hsv(0.3f + ground[r][i] * 0.45f + mu.t * 0.01f, 0.7f, (0.35f + ground[r][i] * 0.8f + mu.glow * 0.2f) * far_off, 0.98f);
         }
-        net_add(p, c);
+        net_add(p, c, (float)(r + rows) * 0.25f);
     }
     for (int i = 0; i < ROCKS; i++) {
         const float h = rock[i].size * rock_size[i & 1], f = clampf(1.15f - rock[i].p.z * 0.085f, 0, 1), s = sinf(rock[i].spin), c = cosf(rock[i].spin);
@@ -1361,28 +1382,8 @@ rv_draw(const bscene_sink* sink, float depth, float alpha) {
     out_depth = depth;
     out_alpha = (int)(alpha * 256.0f);
     flat_z = 0.003f;
+    boxes = 0;
+    drift_u = mu.t * 0.021f, drift_v = mu.t * 0.013f;
+    drift_u -= 2.0f * (float)(int)(drift_u * 0.5f), drift_v -= 2.0f * (float)(int)(drift_v * 0.5f); /* round after two pictures: it is mirrored */
     all[running].draw();
-}
-
-int
-rv_tile(void) {
-    return (mu.beats / 4) % RV_TILES;
-}
-
-void
-rv_make_tile(uint16_t* px, int look) {
-    for (int y = 0; y < RV_TILE; y++) {
-        for (int x = 0; x < RV_TILE; x++) {
-            const int ex = x < RV_TILE / 2 ? x : RV_TILE - 1 - x, ey = y < RV_TILE / 2 ? y : RV_TILE - 1 - y, e = ex < ey ? ex : ey;
-            float v; /* 1 is the full colour */
-            switch (look) {
-                case 0: v = e < 4 ? 1.0f : e < 9 ? 1.0f - (float)(e - 4) * 0.06f : 0.7f; break;                 /* a bright rim */
-                case 1: v = e < 2 ? 1.0f : e < 6 ? 0.35f : 0.7f; break;                                       /* a dark groove inside it */
-                case 2: v = 1.0f - (float)e * 0.018f; break;                                                 /* sunk */
-                default: v = e < 3 ? 1.0f : (e >= 10 && e < 13) ? 0.95f : 0.55f; break;                        /* two rims */
-            }
-            const int g = (int)(v * 15.0f + 0.5f);
-            px[y * RV_TILE + x] = (uint16_t)(0xF000 | g << 8 | g << 4 | g);
-        }
-    }
 }

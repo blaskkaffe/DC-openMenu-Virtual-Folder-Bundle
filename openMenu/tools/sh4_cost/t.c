@@ -162,7 +162,7 @@ survey_one(const bios_rom* rom, int sc, int frames) {
 /* a visualizer of the web radio: only its own work, the menu is not drawn */
 static void
 survey_vis(int which) {
-    static int16_t song[8192] __attribute__((aligned(32))), tile[RV_TILE * RV_TILE];
+    static int16_t song[8192] __attribute__((aligned(32)));
     unsigned s = 1, tris = 0;
     int low = 0;
     for (int i = 0; i < 8192; i++) { /* a saw, noise, and a thump twice a round */
@@ -170,8 +170,7 @@ survey_vis(int which) {
         low = i % 4096 < 1024 ? ((i / 200) & 1 ? 9000 : -9000) : 0;
         song[i] = (int16_t)(((i * 167) & 16383) - 8192 + (int)((s >> 18) & 4095) - 2048 + low);
     }
-    rv_make_tile((uint16_t*)tile, 0);
-    gfx_decal_override(RV_TEXLIST, gfx_dyn_create((unsigned short*)tile, RV_TILE, RV_TILE));
+    gfx_decal_override(RV_TEXLIST, gfx_wave_picture());
     gfx_set_autosort(1);
     rv_start(which);
     for (int f = 0; f < 210; f++) {

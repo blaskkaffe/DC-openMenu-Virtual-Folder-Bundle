@@ -480,6 +480,8 @@ EXTENDED.SYS, `netprefs.c`). Y on the player fills the screen with a visualizer.
   (lpo) and flight (fime). Written anew after them, not copied: dcplaya's draw through its own library and load models; Objects and Flight use
   shapes made here. Left/Right the next one, X lets them change every 40 s, A play/stop, L/R stations, Up/Down volume, START the list over the
   picture, B or Y back; the choice is kept (`np_visualizer`). The texts go away after 4 s and come back with a button or a new song.
+  Their surface is the BIOS's own picture of the waves (GBIX 7, read from the ROM at run time, `gfx_wave_picture`), in grey so that each
+  visualizer's colours tint it, mirrored at the edges and drifting slowly; on the flat ones it lies still behind all bars as behind windows.
   Behind the menu (`visuals.c`, `draw_background` in `ui_bios.c`): while the radio or BGM.ADP plays, the chosen one takes the place of the waves
   on every screen, on the background's own colours and at 60 %; the waves come back 3 s after the sound ends (0.6 s of changing over). It is
   put farther away than every menu object (1/w 0.000015 to 0.0022, the menu starts at 0.0025), so the gradient and KOS's background plane move

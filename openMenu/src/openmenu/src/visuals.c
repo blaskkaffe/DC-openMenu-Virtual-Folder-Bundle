@@ -1,6 +1,4 @@
 /* visuals: see visuals.h. */
-#include <stdlib.h>
-
 #include <arch/timer.h>
 
 #include "backend/heard.h"
@@ -20,16 +18,10 @@
 static int which, by_itself, loaded;
 static float age, quiet = PATIENCE, shown; /* shown: 0 the waves, 1 the visualizer */
 static uint64_t last_us;
-static int tiles[RV_TILES] = {-1, -1, -1, -1};
 
 static void
 load(void) {
-    unsigned short* px = malloc(RV_TILE * RV_TILE * sizeof(*px));
-    for (int i = 0; px && i < RV_TILES; i++) {
-        rv_make_tile(px, i);
-        tiles[i] = gfx_dyn_create(px, RV_TILE, RV_TILE);
-    }
-    free(px);
+    gfx_decal_override(RV_TEXLIST, gfx_wave_picture());
     by_itself = (np_visualizer() & AUTO) != 0;
     which = np_visualizer() & (AUTO - 1);
     which = which < rv_count() ? which : 0;
@@ -59,7 +51,6 @@ vs_tick(int full) {
         vs_choose(which + 1);
     }
     rv_step(pcm, hz, dt);
-    gfx_decal_override(RV_TEXLIST, tiles[rv_tile()]);
 }
 
 int

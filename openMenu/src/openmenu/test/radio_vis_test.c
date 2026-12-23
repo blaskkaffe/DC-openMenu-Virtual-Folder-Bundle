@@ -71,7 +71,6 @@ main(void) {
             verts = 0;
             rv_draw(&sink, 1, 1);
             most = verts > most ? verts : most;
-            CHECK(rv_tile() >= 0 && rv_tile() < RV_TILES);
         }
         CHECK(most > 10 && most < 8000); /* the PVR's buffer takes 16000 */
         if (wrong) printf("%s: %d bad corners\n", rv_name(w), wrong);

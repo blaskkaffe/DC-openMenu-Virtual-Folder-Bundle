@@ -2562,6 +2562,27 @@ gfx_dyn_create(const unsigned short* argb4444, int w, int h) {
     return -1;
 }
 
+int
+gfx_wave_picture(void) {
+    enum { N = 64 };
+    bios_texture t;
+    uint32_t* rgb = malloc(N * N * sizeof(*rgb));
+    unsigned short* px = malloc(N * N * sizeof(*px));
+    int id = -1;
+    if (rgb && px) {
+        const int ok = g_rom && bios_texture_find(g_rom, 7, &t) == 0 && t.width == N && t.height == N && bios_texture_decode(&t, rgb) == 0;
+        for (int i = 0; i < N * N; i++) {
+            /* from deep blue to white: the red says how white; the darkest parts keep half the light */
+            const unsigned v = ok ? 8 + (((rgb[i] >> 16) & 0xFF) * 7 + 127) / 255 : 15;
+            px[i] = (unsigned short)(0xF000 | v << 8 | v << 4 | v);
+        }
+        id = gfx_dyn_create(px, N, N);
+    }
+    free(rgb);
+    free(px);
+    return id;
+}
+
 void
 gfx_dyn_free(int id) {
     if (id >= 0 && id < DYN_MAX && dyn_tex[id].valid) {
