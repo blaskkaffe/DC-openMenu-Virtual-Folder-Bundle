@@ -93,6 +93,7 @@ Copying, deleting, resetting and extending write to real memory cards: back up a
 
 ### Music and Internet
 
+- **Web radio** (Settings > Music button): internet radio in the BIOS's CD player, with about 3200 MP3 stations in 17 genres, favorites, song titles and stations of your own (`RADIO.M3U`). It plays on while you browse. Not tried on a console yet. The stations were collected by enfilade for [his dcplaya](https://github.com/enfilade99/dcplaya); the decoder is [minimp3](https://github.com/lieff/minimp3).
 - **Music** is the BIOS's CD player (the disc in the drive, its buttons and digits).
 - With **Settings > Online features** on, the icon becomes **Internet**: players online, the games being played (A starts a game that is on the card), upcoming events and the connection settings, through Dreamcast Now! or DCNET. News needs the DreamPi companion and is not there yet. The header logo follows the network, with a turning swirl while connecting.
 - Connection through a modem, a broadband adapter, a LAN adapter or the serial cable to a DreamPi.

@@ -459,6 +459,27 @@ button gets var0 = 1 (its script lights it and plays its motion), BACK var0 = 1 
 it jump (var1 = 1) with the confirm sound, as the BIOS buttons do; nothing is played. B or A on BACK leaves.
 Preview: `bios_preview dc_boot.bin out.ppm 120 <cursor> -13` (`BIOS_PREVIEW_NODISC=1`: empty drive).
 
+## Web radio
+
+Settings > Music button: CD player or Web radio. With Web radio the third icon of the main menu is "Radio" (it needs Online features, which
+the setting turns on; with them off the icon is the CD player again), and X in it opens the Internet screen.
+
+The screen (`ui_radio.c`) is the BIOS's CD player: TRACK the station's number in its genre, TIME how long it has played, the buttons play,
+stop and step; the fifth opens the list (START too): genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in
+EXTENDED.SYS, `netprefs.c`). It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
+
+- Stations: `backend/radio_stations.inc`, about 3200 plain http MP3 streams collected by enfilade for his dcplaya
+  (https://github.com/enfilade99/dcplaya, `tools/gen_radio_stations.py` makes the file). Own ones: `RADIO.M3U` in `OPENMENU` on the serial SD card
+  or on the menu disc (M3U, dcplaya's `/http/` lines too).
+- `backend/radio.c`: one thread receives into a 128 KB ring, one decodes (minimp3, CC0; 2.8 ms for 26 ms of 128 kbit/s stereo in
+  `tools/sh4_cost`'s model) and writes 16 bit sound into the last two channels' ring of 0.7 s (`backend/aica_pair.c`, which bgm.c uses as well: one
+  of the two plays). It starts with 2.5 s received, connects again by itself, and stops cleanly instead of repeating when the network is late.
+- `backend/radio_proto.c`: redirects, M3U and PLS answers, chunked bodies, the song titles (`Icy-MetaData`).
+- Not possible: https stations, AAC, Ogg. The screen says which.
+- Tests: `test/radio_test.c` (CI), `test/radio_play_test.sh` (the real player with real sockets against `test/radio_server.py`, a simulated sound
+  chip, compared with the MP3 sample by sample), `test/gfx_host/ui_shot.c` (pictures of the screen).
+Not run on a console yet; the sound output is the way bgm.c plays, which has not been heard either.
+
 ## Performance test
 
 Settings > Other > Performance test runs a fixed script (`bench.c`) through every screen twice: the same keys at the same

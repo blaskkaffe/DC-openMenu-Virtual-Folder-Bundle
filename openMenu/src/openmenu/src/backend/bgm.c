@@ -4,7 +4,6 @@
 #include <string.h>
 
 #include <arch/timer.h>
-#include <dc/g2bus.h>
 #include <dc/sound/sound.h>
 #include <dc/sound/stream.h>
 #include <dc/spu.h>
@@ -14,7 +13,9 @@
 #include <openmenu_settings.h>
 
 #include "../sound.h"
+#include "aica_pair.h"
 #include "bgm.h"
+#include "radio.h"
 
 #define BGM_FILE "/cd/BGM.ADP"
 #define HEADER_LEN 32
@@ -22,25 +23,15 @@
 #define FILE_RING (256 << 10) /* 6 seconds of stereo at 44.1 kHz: loading art may keep the drive that long */
 #define FILE_CHUNK (16 << 10)
 
-#define CH_LEFT 62
-#define CH_RIGHT 63
 #define CH_BYTES (32 << 10) /* sound RAM of one channel: 65536 samples, the most a channel can address */
 #define CH_SAMPLES (CH_BYTES * 2)
 #define CH_BLOCK (2 << 10) /* written at a time: 4096 samples */
-#define SPU_BASE (0x200000 - 2 * CH_BYTES)
-
-#define AICA(x) (0xA0700000u + (x))
-#define CH_REG(ch, r) AICA((ch) * 0x80 + (r))
-#define REG_MONITOR AICA(0x280C) /* bits 8..13: the channel whose position 0x2814 shows */
-#define REG_POSITION AICA(0x2814)
-#define KEY_EXECUTE 0x8000u
-#define KEY_ON 0x4000u
-#define LOOP 0x0200u
-#define ADPCM_STREAM (3u << 7)
+#define SPU_BASE (AICA_RAM_END - 2 * CH_BYTES)
 
 static file_t fd = FILEHND_INVALID;
 static uint32_t rate;
 static int stereo, found;
+static aica_pair pair;
 
 static kthread_t* thd;
 static volatile int stop;
@@ -75,68 +66,6 @@ bgm_init(void) {
         return;
     }
     found = 1;
-}
-
-/* ---- The two channels ---- */
-
-static void
-key_off(void) {
-    g2_fifo_wait();
-    g2_write_32(CH_REG(CH_LEFT, 0), 0);
-    g2_write_32(CH_REG(CH_RIGHT, 0), KEY_EXECUTE); /* "execute" acts on every channel: both stop */
-}
-
-static void
-channel_setup(int ch, uint32_t addr, uint32_t pan) {
-    uint32_t base = 5644800, freq;
-    int octave = 7;
-    while (rate < base && octave > -8) { /* rate = 44100 * 2^octave * (1 + fraction / 1024) */
-        base >>= 1;
-        octave--;
-    }
-    freq = ((uint32_t)(octave & 15) << 11) | (((rate << 10) / base) & 1023);
-    g2_fifo_wait();
-    g2_write_32(CH_REG(ch, 0x04), addr & 0xFFFF);
-    g2_write_32(CH_REG(ch, 0x08), 0);
-    g2_write_32(CH_REG(ch, 0x0C), CH_SAMPLES - 1);
-    g2_write_32(CH_REG(ch, 0x10), 0x1F); /* no volume envelope */
-    g2_write_32(CH_REG(ch, 0x14), 0x1F); /* and off at once */
-    g2_write_32(CH_REG(ch, 0x18), freq);
-    g2_fifo_wait();
-    g2_write_32(CH_REG(ch, 0x1C), 0);
-    g2_write_32(CH_REG(ch, 0x20), 0);
-    g2_write_32(CH_REG(ch, 0x24), 0x0F00 | pan);
-    g2_write_32(CH_REG(ch, 0x28), 0x0024); /* full volume, no filter */
-    g2_write_32(CH_REG(ch, 0x00), LOOP | ADPCM_STREAM | (addr >> 16));
-}
-
-static void
-key_on(void) {
-    channel_setup(CH_LEFT, SPU_BASE, stereo ? 0x1F : 0);
-    channel_setup(CH_RIGHT, SPU_BASE + CH_BYTES, 0x0F);
-    g2_fifo_wait();
-    if (stereo) {
-        g2_write_32(CH_REG(CH_RIGHT, 0), KEY_ON | LOOP | ADPCM_STREAM | ((SPU_BASE + CH_BYTES) >> 16));
-    }
-    /* "execute" acts on every channel with its key on: both start on the same sample */
-    g2_write_32(CH_REG(CH_LEFT, 0), KEY_EXECUTE | KEY_ON | LOOP | ADPCM_STREAM | (SPU_BASE >> 16));
-}
-
-/* Where the chip plays, in samples. The register is shared with the BIOS's driver, so the answer is only taken when it is near what the
- * clock says; `clock_pos` is corrected by it (the two clocks drift apart slowly). */
-static uint32_t
-play_position(uint32_t clock_pos) {
-    irq_mask_t irq = irq_disable();
-    uint32_t mon = g2_read_32(REG_MONITOR);
-    g2_write_32(REG_MONITOR, (mon & ~0x3F00u) | (CH_LEFT << 8));
-    g2_fifo_wait();
-    timer_spin_delay_ns(25000); /* one sample: the chip shows the new channel */
-    uint32_t pos = g2_read_32(REG_POSITION) & 0xFFFF;
-    g2_write_32(REG_MONITOR, mon);
-    irq_restore(irq);
-    int32_t off = (int32_t)((pos - clock_pos) & (CH_SAMPLES - 1));
-    off = off >= CH_SAMPLES / 2 ? off - CH_SAMPLES : off;
-    return off > -2048 && off < 2048 ? pos : clock_pos;
 }
 
 /* ---- The file ---- */
@@ -190,14 +119,16 @@ bgm_main(void* param) {
     for (uint32_t o = 0; o < CH_BYTES; o += CH_BLOCK, written += CH_BLOCK * 2) {
         feed(o);
     }
-    key_on();
+    pair = (aica_pair){AICA_ADPCM, SPU_BASE, CH_BYTES, CH_SAMPLES, rate, stereo};
+    aica_pair_attenuate(0);
+    aica_pair_start(&pair);
     uint64_t t0 = timer_us_gettime64();
     int64_t drift = 0; /* samples: what the chip is ahead of the clock */
     while (!stop) {
         ring_fill();
         int64_t played = (int64_t)((timer_us_gettime64() - t0) * rate / 1000000u) + drift;
         uint32_t clock_pos = (uint32_t)played & (CH_SAMPLES - 1);
-        int32_t off = (int32_t)((play_position(clock_pos) - clock_pos) & (CH_SAMPLES - 1));
+        int32_t off = (int32_t)((aica_pair_position(&pair, clock_pos) - clock_pos) & (CH_SAMPLES - 1));
         off = off >= CH_SAMPLES / 2 ? off - CH_SAMPLES : off;
         drift += off;
         played += off;
@@ -211,7 +142,7 @@ bgm_main(void* param) {
         }
         thd_sleep(FILE_RING - ring_level >= FILE_CHUNK ? 10 : 40);
     }
-    key_off();
+    aica_pair_stop();
     return NULL;
 }
 
@@ -228,7 +159,7 @@ bgm_stop(void) {
 
 void
 bgm_tick(void) {
-    int want = found && sf_music[0] == MUSIC_ON;
+    int want = found && sf_music[0] == MUSIC_ON && !radio_has_sound(); /* the radio plays on the same two channels */
     if (want && !thd) {
         ring = memalign(32, FILE_RING);
         stop = 0;

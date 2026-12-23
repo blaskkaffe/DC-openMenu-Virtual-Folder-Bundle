@@ -17,6 +17,8 @@
 #include <bios_audio.h>
 #include "bench.h"
 #include "backend/bgm.h"
+#include "backend/dcnow_net.h"
+#include "backend/radio.h"
 #include "backend/serial_port.h"
 #include "dbglog.h"
 #include "serial_log.h"
@@ -54,12 +56,13 @@
 #include "ui_files.h"
 #include <bios_cdplayer.h>
 #include "ui_list.h"
+#include "ui_radio.h"
 #include "bg_palette.h"
 #include "ui_settings.h"
 #include "video.h"
 #include "feature_badges.h"
 
-typedef enum { SCREEN_MAIN, SCREEN_GAMES, SCREEN_SETTINGS, SCREEN_DATETIME, SCREEN_FILE, SCREEN_MUSIC, SCREEN_INTERNET } screen_t;
+typedef enum { SCREEN_MAIN, SCREEN_GAMES, SCREEN_SETTINGS, SCREEN_DATETIME, SCREEN_FILE, SCREEN_MUSIC, SCREEN_INTERNET, SCREEN_RADIO } screen_t;
 
 /* The BIOS runs its logic at a fixed 60 steps per second and catches up when a frame takes
  * longer; the animations were written for that rate. */
@@ -88,10 +91,10 @@ static const char* const icon_names[BMENU_ICONS] = {"Play", "File", "Music", "Se
 static void
 set_icon_labels(void) {
     for (int i = 0; i < BMENU_ICONS; i++) {
-        gfx_set_label((uint16_t)BMENU_ID_ICON(i), i == ICON_MUSIC && sf_dcnow[0] != DCNOW_OFF ? "Internet" : icon_names[i]);
+        gfx_set_label((uint16_t)BMENU_ID_ICON(i), i == ICON_MUSIC && sf_dcnow[0] != DCNOW_OFF ? (uis_radio() ? "Radio" : "Internet") : icon_names[i]);
     }
-    /* and the icon is the globe (it turns while selected), not the music note */
-    if (sf_dcnow[0] != DCNOW_OFF) {
+    /* and the icon is the globe (it turns while selected), not the music note, which the web radio keeps */
+    if (sf_dcnow[0] != DCNOW_OFF && !uis_radio()) {
         bmenu_set_icon_model(&menu, ICON_MUSIC, BMODEL_GLOBE, 1.115f, -11.75f, -13.96f, 40.0f); /* 40 units back: behind the caption's pill */
     } else {
         bmenu_set_icon_model(&menu, ICON_MUSIC, 0, 1.0f, 0.0f, 0.0f, 0.0f);
@@ -1482,7 +1485,8 @@ screen_accent(void) {
         case SCREEN_GAMES: return BMENU_ACCENT_PLAY;
         case SCREEN_FILE: return BMENU_ACCENT_FILE;
         case SCREEN_MUSIC:
-        case SCREEN_INTERNET: return BMENU_ACCENT_MUSIC;
+        case SCREEN_INTERNET:
+        case SCREEN_RADIO: return BMENU_ACCENT_MUSIC;
         case SCREEN_SETTINGS:
         case SCREEN_DATETIME: return BMENU_ACCENT_SETTINGS;
         default: return BMENU_ACCENT_MAIN;
@@ -2198,6 +2202,7 @@ log_label(void) {
         case SCREEN_FILE: return "file";
         case SCREEN_MUSIC: return "cd player";
         case SCREEN_INTERNET: return "internet";
+        case SCREEN_RADIO: return "radio";
     }
     return "?";
 }
@@ -2335,6 +2340,9 @@ draw_frame(void) {
     } else if (screen == SCREEN_INTERNET) {
         bscene_draw_background(&menu.bg, gfx_sink());
         uin_draw();
+    } else if (screen == SCREEN_RADIO) {
+        bscene_draw_background(&menu.bg, gfx_sink());
+        urd_draw();
     } else {
         bscene_draw_background(&menu.bg, gfx_sink());
         if (screen == SCREEN_GAMES) {
@@ -2490,6 +2498,10 @@ handle_main(button_t b) {
                 page.pal = console_is_pal();
                 settings_popup = 0;
                 screen = SCREEN_SETTINGS;
+            } else if (menu.selected == ICON_MUSIC && uis_radio()) {
+                sound_sfx(BAUDIO_SFX_ENTER);
+                urd_open(&menu, console_is_pal());
+                screen = SCREEN_RADIO;
             } else if (menu.selected == ICON_MUSIC && sf_dcnow[0] != DCNOW_OFF) {
                 sound_sfx(BAUDIO_SFX_ENTER); /* online features on: the icon is Internet */
                 uin_open(&menu, console_is_pal());
@@ -3934,6 +3946,7 @@ apply_hover(void) {
         }
         case SCREEN_FILE: files_over = uif_hover(ux, uy); break;
         case SCREEN_INTERNET: uin_hover(ux, uy); break;
+        case SCREEN_RADIO: urd_hover(ux, uy); break;
         case SCREEN_MUSIC: {
             int i = bcd_item_at_px(ux, uy);
             if (i >= 0 && bcd_set_cursor(&cdp, i)) sound_sfx(BAUDIO_SFX_CURSOR);
@@ -4145,6 +4158,15 @@ ui_bios_run(const bios_rom* rom) {
             }
         } else if (screen == SCREEN_MUSIC) {
             handle_music(b);
+        } else if (screen == SCREEN_RADIO) {
+            const int to = urd_handle(b);
+            if (to == URD_INTERNET) {
+                uin_open(&menu, console_is_pal());
+                screen = SCREEN_INTERNET;
+            } else if (to == URD_LEAVE) {
+                bmenu_show_main(&menu, ICON_MUSIC);
+                screen = SCREEN_MAIN;
+            }
         } else if (screen == SCREEN_INTERNET) {
             if (b == BTN_A && pointer.clicked) {
                 b = uin_click(pointer_screen_x(), (float)pointer.y, b); /* a click on a popup's button: that button */
@@ -4161,6 +4183,15 @@ ui_bios_run(const bios_rom* rom) {
         }
         svmu_tick();
         bgm_tick();
+        if (radio_has_sound()) {
+            if (uis_radio()) {
+                dcnow_status_t conn;
+                dcnow_conn_poll(&conn);
+                radio_tick(conn.state == DCNOW_CONN_ONLINE);
+            } else {
+                radio_stop(); /* turned off in the Settings */
+            }
+        }
 
         /* Real-time logic steps: as many as the elapsed time asks for. */
         uint64_t now = timer_ms_gettime64();
@@ -4215,6 +4246,8 @@ ui_bios_run(const bios_rom* rom) {
             bcd_sync(&cdp);
         } else if (screen == SCREEN_INTERNET) {
             uin_sync();
+        } else if (screen == SCREEN_RADIO) {
+            urd_sync();
         } else if (screen == SCREEN_GAMES) {
             games_sync();
         }

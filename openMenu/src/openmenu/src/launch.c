@@ -21,6 +21,7 @@
 #include <openmenu_settings.h>
 
 #include "backend/bgm.h"
+#include "backend/radio.h"
 #include "backend/cb_loader.h"
 #include "backend/controls.p1.h"
 #include "backend/gdemu_sdk.h"
@@ -172,6 +173,7 @@ select_image(const gd_item* disc) {
 /* The network is let go and the game's music file closed; the disc in the drive can change after this. */
 static void
 leave_disc(void) {
+    radio_shutdown();
     bgm_shutdown();
     online_shutdown(); /* as the main branch: the modem or adapter is let go before the image changes */
 }

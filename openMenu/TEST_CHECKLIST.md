@@ -293,3 +293,26 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Pull the card out while a game is being copied, open it again, save again: nothing else is lost
 - [ ] Android, Chrome, USB card reader: does the phone let you pick the card? Rename and add one game. How long does saving take?
 - [ ] iPhone, Safari: pick the files of folder 01, rename one, make the ZIP, unpack it to the card in Files: the console shows the new name
+
+## Branch perf-radio: speed and web radio
+
+### Speed
+- [ ] Main menu at rest for a minute: the turning icon and the background are smooth, no regular small jerks (before: about three a second)
+- [ ] Settings > Other > Performance test on this build and on the KOS222 one: send me both reports
+- [ ] Game list with 13 or more games: hold Down through all of it, page with the triggers, cases with titles on their spines: no hitches, no wrong pictures
+- [ ] Text everywhere looks as before (letters are drawn by new code): long titles that scroll, keyboard, popups
+- [ ] File screen, memory card grid, copy a save: nothing missing or flickering
+
+### Web radio (Settings > Music button > Web radio)
+- [ ] The third icon says Radio; A opens the CD player screen
+- [ ] A on Play while offline: it goes online by itself, then the station plays (which connection: modem / BBA / W5500 / serial?)
+- [ ] The sound: clean, right pitch, left and right the right way round, menu sounds over it
+- [ ] Ten minutes of one station: no gaps, no slow drift into noise; which kbps the screen says =>
+- [ ] Leave the screen: it plays on in the main menu and in the game list; scroll 13 or more games: no stutter in picture or sound
+- [ ] Next / Previous quickly ten times: no hang
+- [ ] List: genres, scroll a long one (Mixed & Variety), Left/Right to the next letter, Y stars one; it is in Favorites after switching off and on
+- [ ] Up/Down volume; Stop; song titles change with the songs
+- [ ] Start a game while it plays: the game starts, no leftover sound
+- [ ] With BGM.ADP and Play BGM on: the music stops for the radio and comes back after Stop
+- [ ] RADIO.M3U with an address of your own on the SD card (folder OPENMENU): "My stations" is there and plays
+- [ ] A slow line (modem): what does it do with a 128 kbps station? =>

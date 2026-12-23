@@ -15,6 +15,8 @@ static int star_player_n;
 static uint32_t star_game[NP_STAR_GAMES];
 static int star_game_n;
 static uint32_t star_event[NP_STAR_EVENTS];
+static uint32_t star_station[NP_STAR_STATIONS];
+static int star_station_n;
 static int star_event_n;
 static char chat_nick[NP_CHAT_LEN], chat_pass[NP_CHAT_LEN];
 static void (*hook)(void);
@@ -31,7 +33,7 @@ np_reset(void) {
     iface = 0;
     net = NP_NET_DCNOW;
     memset(&isp_cfg, 0, sizeof(isp_cfg));
-    game_net_n = star_player_n = star_game_n = star_event_n = 0;
+    game_net_n = star_player_n = star_game_n = star_event_n = star_station_n = 0;
     memset(chat_nick, 0, sizeof(chat_nick));
     memset(chat_pass, 0, sizeof(chat_pass));
 }
@@ -103,6 +105,10 @@ np_pack(uint8_t* out, int room) {
     }
     memcpy(out + n, chat_nick, NP_CHAT_LEN), n += NP_CHAT_LEN; /* added later: a file without it still loads */
     memcpy(out + n, chat_pass, NP_CHAT_LEN), n += NP_CHAT_LEN;
+    out[n++] = (uint8_t)star_station_n; /* later still */
+    for (int i = 0; i < star_station_n; i++) {
+        put32(out + n, star_station[i]), n += 4;
+    }
     return n;
 }
 
@@ -167,6 +173,13 @@ np_unpack(const uint8_t* in, int len) {
         memcpy(chat_nick, in + n, NP_CHAT_LEN);
         memcpy(chat_pass, in + n + NP_CHAT_LEN, NP_CHAT_LEN);
         chat_nick[NP_CHAT_LEN - 1] = chat_pass[NP_CHAT_LEN - 1] = '\0';
+        n += 2 * NP_CHAT_LEN;
+        if (n < len && in[n] <= NP_STAR_STATIONS && n + 1 + in[n] * 4 <= len) {
+            star_station_n = in[n++];
+            for (int i = 0; i < star_station_n; i++, n += 4) {
+                star_station[i] = get32(in + n);
+            }
+        }
     }
     return 0;
 bad:
@@ -390,4 +403,20 @@ np_event_toggle(const char* title) {
 int
 np_event_starred_any(void) {
     return star_event_n > 0;
+}
+
+int
+np_station_starred(uint32_t hash) {
+    return hash_in(star_station, star_station_n, hash);
+}
+
+int
+np_station_toggle(uint32_t hash) {
+    return hash_toggle(star_station, &star_station_n, NP_STAR_STATIONS, hash);
+}
+
+int
+np_star_stations(const uint32_t** hashes) {
+    *hashes = star_station;
+    return star_station_n;
 }

@@ -33,11 +33,16 @@ set(OPENMENU_SOURCES
         src/ui_files.c
         src/ui_internet.c
         src/ui_list.c
+        src/ui_radio.c
         src/ui_settings.c
         src/video.c
         src/vmu_files.c
         src/online.c
+        src/backend/aica_pair.c
         src/backend/bgm.c
+        src/backend/radio.c
+        src/backend/radio_list.c
+        src/backend/radio_proto.c
         src/backend/gdemu_sdk.c
         src/backend/dcnow_net.c
         src/backend/netsel.c
@@ -70,6 +75,7 @@ set(OPENMENU_SOURCES
 
 add_executable(openmenu ${OPENMENU_SOURCES})
 set_source_files_properties(src/gfx.c PROPERTIES COMPILE_OPTIONS "-fbuiltin;-fno-math-errno") # as bios_engine
+set_source_files_properties(src/backend/radio.c PROPERTIES COMPILE_OPTIONS "-I${CMAKE_SOURCE_DIR}/external/minimp3;-fbuiltin;-w") # the MP3 decoder is in it
 
 set(GFX_PRESORT 1 CACHE STRING "Draw translucent polygons in submission order instead of PVR autosort")
 target_compile_definitions(openmenu PRIVATE GFX_PRESORT=${GFX_PRESORT})

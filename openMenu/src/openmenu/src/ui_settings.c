@@ -79,11 +79,13 @@ static const char* const autostart_modes[] = {"On", "Off"};
  * variable to point at (so the card defaults can name them); uis_get / uis_set read and write the flags. */
 static const char* const bg_modes[] = {"BIOS blue", "Green", "Orange", "Purple", "Red", "Grey"}; /* bg_palette.c */
 static const char* const jp_logo_modes[] = {"Original", "English"};
-static uint8_t bg_byte[1], dark_byte[1], jplogo_byte[1], beat_byte[1];
+static const char* const music_button_modes[] = {"CD player", "Web radio"};
+static uint8_t bg_byte[1], dark_byte[1], jplogo_byte[1], beat_byte[1], radio_byte[1];
 static uint8_t* beat_var = beat_byte;
 static uint8_t* bg_var = bg_byte;
 static uint8_t* dark_var = dark_byte;
 static uint8_t* jplogo_var = jplogo_byte;
+static uint8_t* radio_var = radio_byte;
 
 /* To add a setting, add a row here (and the choice names above). The rows run in the order of the Settings list; the last NET_ROWS rows
  * are not in it, the Internet screen shows them (uis_net_first). */
@@ -131,6 +133,7 @@ static const row_def rows[] = {
     /* the main branch's online (DC Now) setting, same values: Off, On, Auto-connect. While it is on, the third main
      * menu icon is "Internet" instead of "Music". It stays here: the Internet screen only exists once it is on. */
     {0, -1, "Internet", "Online features", "On: the Music icon becomes Internet", &sf_dcnow, DCNOW_END + 1, online_modes},
+    {0, UIS_ICON_SOUND, "Internet", "Music button", "Web radio turns Online features on", &radio_var, 2, music_button_modes},
     {0, -1, "Other", "Card defaults", "Use DEFAULTS.INI [BIOSMENU] at start", &sf_honor_defaults, HONOR_DEFAULTS_END + 1,
      on_off},
     {UIS_ACTION_BENCH, -1, "Other", "Performance test", "Scripted run, results on serial port", NULL, 0, NULL},
@@ -385,6 +388,12 @@ uis_clock_migrate(void) {
     }
 }
 
+/* The Music button opens the web radio (with the online features off it is the CD player again). */
+int
+uis_radio(void) {
+    return (favorites_flags() & FORK_FLAG_RADIO) && sf_dcnow[0] != DCNOW_OFF;
+}
+
 int
 uis_get(int row) {
     row = ROW(row);
@@ -407,6 +416,9 @@ uis_get(int row) {
     }
     if (VALID(row) && rows[row].var == &jplogo_var) {
         return (favorites_flags() & FORK_FLAG_JP_LOGOS_EN) != 0;
+    }
+    if (VALID(row) && rows[row].var == &radio_var) {
+        return uis_radio();
     }
     return VALID(row) && rows[row].var ? (*rows[row].var)[0] : 0;
 }
@@ -444,6 +456,13 @@ set_row(int row, int choice) {
     }
     if (VALID(row) && rows[row].var == &jplogo_var && choice >= 0 && choice < rows[row].count) {
         favorites_set_flags(choice ? favorites_flags() | FORK_FLAG_JP_LOGOS_EN : favorites_flags() & ~(unsigned)FORK_FLAG_JP_LOGOS_EN);
+        return;
+    }
+    if (VALID(row) && rows[row].var == &radio_var && choice >= 0 && choice < rows[row].count) {
+        favorites_set_flags(choice ? favorites_flags() | FORK_FLAG_RADIO : favorites_flags() & ~(unsigned)FORK_FLAG_RADIO);
+        if (choice && sf_dcnow[0] == DCNOW_OFF) {
+            sf_dcnow[0] = DCNOW_ON; /* it needs a connection: made by hand or by the radio, not at every start */
+        }
         return;
     }
     if (VALID(row) && rows[row].var && choice >= 0 && choice < rows[row].count) {

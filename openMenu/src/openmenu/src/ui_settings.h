@@ -78,6 +78,7 @@ void uis_snapshot(void);
 
 /* The .beat time after the header clock is on (Settings > Clock and date > .beat time). */
 int uis_beat(void);
+int uis_radio(void); /* the Music button is the web radio */
 void uis_clock_migrate(void);
 
 /* Settings from the [BIOSMENU] section of /cd/DEFAULTS.INI when "Card defaults" is on (see ui_settings.c). Call once at

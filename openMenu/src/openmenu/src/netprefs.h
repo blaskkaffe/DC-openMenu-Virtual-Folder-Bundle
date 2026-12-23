@@ -10,12 +10,13 @@
 
 #include <stdint.h>
 
-#define NP_MAX_BYTES 600
+#define NP_MAX_BYTES 640
 #define NP_GAME_NETS 40
 #define NP_STAR_PLAYERS 8
 #define NP_PLAYER_NAME 16
 #define NP_STAR_GAMES 20
 #define NP_STAR_EVENTS 10
+#define NP_STAR_STATIONS 16 /* web radio */
 #define NP_DIAL_LEN 16
 #define NP_CHAT_LEN 21 /* an IRC nick is at most 20 characters */
 
@@ -67,3 +68,6 @@ uint32_t np_star_game(int index);
 int np_event_starred(const char* title);
 int np_event_toggle(const char* title);
 int np_event_starred_any(void); /* at least one event is starred */
+int np_station_starred(uint32_t hash); /* web radio stations, by rl_hash() (radio_list.h) */
+int np_station_toggle(uint32_t hash);
+int np_star_stations(const uint32_t** hashes);
