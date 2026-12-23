@@ -23,6 +23,7 @@
 #include <kos/thread.h>
 
 #include <backend/dat_format.h>
+#include <bios_case.h>
 #include <bios_list.h>
 #include <bios_menu.h>
 #include <bios_rom.h>
@@ -196,6 +197,21 @@ static bmenu menu;
 static unsigned most;
 static enum { RADIO, MAIN, LIST } where;
 static blist list;
+/* The CD case beside the list, as ui_bios.c draws it (draw_side_card, near_sink), and how far back it reaches against the visualizer. */
+static bcase cd_case;
+static int viewer;
+static float case_back = 9, vis_front;
+static void near_tri(void* user, const bscene_vtx v[3], bscene_texref t) {
+    bscene_vtx n[3];
+    for (int i = 0; i < 3; i++) { n[i] = v[i]; n[i].invw *= 4.0f; case_back = fminf(case_back, n[i].invw); }
+    gfx_sink()->triangle(NULL, n, t);
+}
+static const bscene_sink near_case = {NULL, near_tri, NULL, NULL, NULL};
+static void vis_strip(void* user, const bscene_vtx* v, int n, bscene_texref t) {
+    for (int i = 0; i < n; i++) vis_front = fmaxf(vis_front, v[i].invw);
+    gfx_sink()->strip(NULL, v, n, t);
+}
+static const bscene_sink vis_sink = {NULL, NULL, NULL, vis_strip, NULL};
 static int back_colour, dark;
 static void frames(int n) {
     while (n--) {
@@ -207,10 +223,23 @@ static void frames(int n) {
         gfx_set_autosort(1); menu.hw_autosort = 1;
         vs_tick(full); gfx_set_ground_far(!full && vs_background()); gfx_begin_frame(t, b);
         if (!full && vs_background() < 2) bscene_draw_background(&menu.bg, gfx_sink());
-        if (!full && vs_background()) vs_draw(0, gfx_sink());
+        if (!full && vs_background()) vs_draw(0, &vis_sink);
         if (where == RADIO) urd_draw();
         if (where == MAIN) bmenu_draw_objects(&menu, gfx_sink());
-        if (where == LIST) { list.disc_number = 0; blist_sync(&list); blist_draw(&list, gfx_sink()); }
+        if (where == LIST) {
+            bcase_step(&cd_case);
+            if (viewer) { /* Y: turned all the way round, zoomed in and out */
+                const float rot[3] = {20.0f * sinf(clock_us * 1e-6f), clock_us * 60e-6f, 0};
+                bcase_draw_posed(&cd_case, &menu.scene, 440, 210, 300 * (1.35f + 0.85f * sinf(clock_us * 0.4e-6f)), rot, NULL, NULL, &near_case);
+            } else {
+                float top, h;
+                blist_selected_row_px(&list, &top, &h);
+                bscene_draw_frame(&menu.scene, 236.5f, 24, blist_row_right_px() - 40, 420, top, h, -355.5f, gfx_sink());
+                list.disc_number = 0; blist_sync(&list); blist_draw(&list, gfx_sink());
+                bscene_draw_plate(&menu.scene, 40, 70, 186, 192 + BLIST_SIDE_DY, -357, gfx_sink());
+                bcase_draw(&cd_case, &menu.scene, 133, 136 + BLIST_SIDE_DY / 2.0f, 118 * (1 + BLIST_SIDE_CASE_PCT / 100.0f), NULL, NULL, &near_case);
+            }
+        }
         gfx_end_frame();
         gfx_stats gs; gfx_stats_take(&gs); most = gs.vertices > most ? gs.vertices : most;
     }
@@ -263,9 +292,13 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 4; i++) gfx_set_label((uint16_t)BMENU_ID_ICON(i), icons[i]);
     gfx_set_label(BMENU_ID_HEADER, "23/12/2026 18:27");
     for (int i = 0; i < rv_count(); i++) { char name[40]; vs_choose(i); frames(300); snprintf(name, sizeof(name), "main_%02d", i + 1); shot(argv[2], name); }
-    where = LIST; blist_open(&list, &menu, 7, 300); blist_goto(&list, 10);
+    where = LIST; blist_open(&list, &menu, 7, 300); blist_goto(&list, 10); list.side = 1; bcase_init(&cd_case); bcase_show(&cd_case, BMODEL_CASE_WHITE, "T-1", 1);
     for (int i = 0; i < 7; i++) gfx_set_label((uint16_t)BLIST_TEXT_ID(i), titles[i]);
     for (int i = 0; i < rv_count(); i++) { char name[40]; vs_choose(i); frames(300); snprintf(name, sizeof(name), "list_%02d", i + 1); shot(argv[2], name); }
-    rs.state = RADIO_OFF; frames(260); shot(argv[2], "g_waves_again");
+    printf("list: the case is at %g and nearer, the visualizers at %g and farther\n", case_back, vis_front);
+    viewer = 1; case_back = 9;
+    for (int i = 0; i < rv_count(); i++) { vs_choose(i); frames(400); if (i % 6 == 0) { char name[40]; snprintf(name, sizeof(name), "viewer_%02d", i + 1); shot(argv[2], name); } }
+    printf("case viewer: the case is at %g and nearer, the visualizers at %g and farther\n", case_back, vis_front);
+    viewer = 0; rs.state = RADIO_OFF; frames(260); shot(argv[2], "g_waves_again");
     return 0;
 }
