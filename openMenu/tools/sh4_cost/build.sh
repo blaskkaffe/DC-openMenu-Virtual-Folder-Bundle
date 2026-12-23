@@ -9,5 +9,6 @@ mkdir -p "$O"
 for f in crt env t; do sh-elf-gcc $B $I -c "$H/$f.c" -o "$O/$f.o" || exit 1; done
 for f in "$S"/bios_engine/src/*.c "$S"/bios_engine/src/case_models/*.c "$S"/bios_rom/src/*.c; do sh-elf-gcc $B $I $X -c "$f" -o "$O/$(basename "$f" .c).o" || exit 1; done
 sh-elf-gcc $B $I $X -DBIOS_FONT_ROM=host_font -DGFX_REGION_BYTE=host_region -include "$S/openmenu/test/gfx_host/host_font.h" -c "$S/openmenu/src/gfx.c" -o "$O/gfx.o" || exit 1
+sh-elf-gcc $B $I $X -c "$S/openmenu/src/radio_vis.c" -o "$O/radio_vis.o" || exit 1
 sh-elf-gcc $F -nostartfiles -static -Wl,--gc-sections -Wl,-e,start -Wl,-z,max-page-size=4096,-z,common-page-size=4096 -Wl,-Ttext=0x101000 "$O"/*.o -lm -o "$O/t" || exit 1
 gcc -shared -fPIC -O2 -w -o "$O/cost.so" "$H/cost.c" -I"${QEMU_SRC:?}/include/qemu" $(pkg-config --cflags glib-2.0)

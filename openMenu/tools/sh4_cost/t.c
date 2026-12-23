@@ -10,6 +10,7 @@
 #include <bios_page.h>
 #include <bios_rom.h>
 #include <bios_models.h>
+#include <radio_vis.h>
 void say(const char*, ...); void cost_mark(void); int hx_open(const char*, int); int hx_read(int, void*, int);
 extern unsigned char host_font[0x100000]; extern unsigned long prim_calls, prim_bytes;
 static void
@@ -158,12 +159,40 @@ survey_one(const bios_rom* rom, int sc, int frames) {
     say("%s: %u tris %u vtx %u hdr\n", sc_name[sc], (unsigned)(tris / measured), vertices / measured, headers / measured);
 }
 
+/* a visualizer of the web radio: only its own work, the menu is not drawn */
+static void
+survey_vis(int which) {
+    static int16_t song[8192] __attribute__((aligned(32))), tile[RV_TILE * RV_TILE];
+    unsigned s = 1, tris = 0;
+    int low = 0;
+    for (int i = 0; i < 8192; i++) { /* a saw, noise, and a thump twice a round */
+        s = s * 1103515245u + 12345u;
+        low = i % 4096 < 1024 ? ((i / 200) & 1 ? 9000 : -9000) : 0;
+        song[i] = (int16_t)(((i * 167) & 16383) - 8192 + (int)((s >> 18) & 4095) - 2048 + low);
+    }
+    rv_make_tile((uint16_t*)tile, 0);
+    gfx_decal_override(RV_TEXLIST, gfx_dyn_create((unsigned short*)tile, RV_TILE, RV_TILE));
+    gfx_set_autosort(1);
+    rv_start(which);
+    for (int f = 0; f < 210; f++) {
+        if (f >= 90) cost_mark();
+        rv_step(song + (f * 736) % (8192 - RV_SAMPLES), 44100, 1.0f / 60.0f);
+        gfx_begin_frame(0xFF000000u, 0xFF000000u);
+        rv_draw(gfx_sink());
+        gfx_end_frame();
+        if (f >= 90) cost_mark();
+        tris = gfx_triangles() > tris ? gfx_triangles() : tris;
+    }
+    say("%s: %u tris at most\n", rv_name(which), tris);
+}
+
 int main(int argc, char** argv) {
     static uint8_t data[BIOS_ROM_SIZE] __attribute__((aligned(32)));
     int f = hx_open(argv[1], 0), n = 0, r; while ((r = hx_read(f, data + n, sizeof(data) - n)) > 0) n += r;
     static bios_rom rom; if (bios_rom_init(&rom, data, n) != 0) { say("no rom %d\n", n); return 1; }
     memcpy(host_font, data + 0x100020, sizeof(host_font) - 0x20);
     if (gfx_init(&rom) != 0) return 1;
-    survey_one(&rom, argv[2][0] - '0', 120);
+    if (argv[2][0] == 'v') survey_vis(atoi(argv[2] + 1)); /* v0, v1...: radio_vis.c's list */
+    else survey_one(&rom, argv[2][0] - '0', 120);
     return 0;
 }

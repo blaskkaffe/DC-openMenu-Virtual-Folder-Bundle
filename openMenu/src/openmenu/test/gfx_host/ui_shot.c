@@ -4,7 +4,7 @@
  *
  *   cd openMenu/src
  *   gcc -O2 -w -DBIOS_FONT_ROM=host_font -DGFX_REGION_BYTE=host_region -include openmenu/test/gfx_host/host_font.h -o ui_shot \
- *       openmenu/test/gfx_host/ui_shot.c openmenu/src/gfx.c openmenu/src/ui_radio.c openmenu/src/netprefs.c openmenu/src/backend/radio_list.c \
+ *       openmenu/test/gfx_host/ui_shot.c openmenu/src/gfx.c openmenu/src/ui_radio.c openmenu/src/radio_vis.c openmenu/src/netprefs.c openmenu/src/backend/radio_list.c \
  *       bios_engine/src/[a-z]*.c bios_engine/src/case_models/[a-z]*.c bios_rom/src/[a-z]*.c -Iopenmenu/test/gfx_host/kos -I../external/uthash/include \
  *       -Ibios_engine/include -Ibios_rom/include -Iopenmenu_shared/include -Iopenmenu/src -Iopenmenu/src/backend -lm
  *   ./ui_shot dc_boot.bin <folder>       writes <folder>/radio_*.ppm
@@ -29,12 +29,14 @@
 #include "backend/dcnow_net.h"
 #include "backend/radio.h"
 #include "gfx.h"
+#include "radio_vis.h"
 #include "ui_radio.h"
 
 unsigned char host_font[0x100000], host_region = 1;
 
 /* ---- KOS ---- */
-uint64_t timer_us_gettime64(void) { static uint64_t t; return t += 7; }
+static uint64_t clock_us;
+uint64_t timer_us_gettime64(void) { return clock_us += 7; }
 uint8_t* syscall_font_address(void) { return host_font; }
 file_t fs_open(const char* p, int m) { return FILEHND_INVALID; }
 int fs_close(file_t f) { return 0; }
@@ -61,7 +63,7 @@ typedef struct { float z; float c[4]; } frag;
 static frag (*frags)[DEPTH];
 static uint8_t* frag_n;
 static float back[640 * 480][3];
-static int list_now;
+static int list_now, skip; /* skip: nothing is painted (frames nobody looks at) */
 
 int pvr_init(pvr_init_params_t* p) { return 0; }
 int pvr_shutdown(void) { return 0; }
@@ -129,7 +131,7 @@ int pvr_prim(const void* data, size_t size) {
     const pvr_vertex_t* v = data; static const pvr_poly_cxt_t* c; int run = 0;
     for (size_t i = 0; i < size / 32; i++) {
         if ((v[i].flags >> 28) < 0xE) { c = &cxts[((const uint32_t*)&v[i])[1]]; run = 0; continue; }
-        if (++run >= 3) tri(c, &v[i - 2]);
+        if (++run >= 3 && !skip) tri(c, &v[i - 2]);
         if (v[i].flags == PVR_CMD_VERTEX_EOL) run = 0;
     }
     return 0;
@@ -170,13 +172,38 @@ void radio_stop(void) { rs.state = RADIO_OFF; }
 void radio_status(radio_status_t* o) { *o = rs; }
 void radio_set_volume(int v) { vol = v < 0 ? 0 : v > 100 ? 100 : v; }
 int radio_volume(void) { return vol; }
+/* Something like music: 120 beats a minute with a kick, a bass line, chords, a melody and hats. */
+int radio_heard(int16_t* out, int n) {
+    if (rs.state != RADIO_PLAYING) { memset(out, 0, n * 2); return 0; }
+    static const float bass[4] = {55, 65.4f, 49, 73.4f}, tune[8] = {440, 523, 659, 587, 523, 784, 659, 494};
+    for (int i = 0; i < n; i++) {
+        const double t = clock_us * 1e-6 + i / 44100.0, b = fmod(t, 0.5), e = fmod(t, 0.25);
+        const int bar = (int)(t / 2) & 3, note = (int)(t * 4) & 7;
+        double v = 0.5 * exp(-b * 14) * sin(2 * M_PI * (50 * b + 6 * (1 - exp(-b * 30))));
+        v += 0.22 * sin(2 * M_PI * bass[bar] * t) + 0.1 * sin(4 * M_PI * bass[bar] * t);
+        for (int k = 0; k < 3; k++) v += 0.05 * sin(2 * M_PI * bass[bar] * (double[]){4, 5.04, 5.99}[k] * t);
+        for (int h = 1; h < 6; h++) v += 0.14 / h * exp(-e * 6) * sin(2 * M_PI * h * tune[note] * t);
+        v += 0.1 * exp(-e * 40) * ((rand() & 0xFFFF) / 32768.0 - 1);
+        out[i] = (int16_t)(fmax(-1, fmin(1, v)) * 30000);
+    }
+    return 44100;
+}
 
 static bmenu menu;
+static unsigned most;
 static void frames(int n) {
-    while (n--) { bmenu_update(&menu); urd_sync(); uint32_t t, b; dcbg_gradient(&menu.bg, &t, &b); gfx_set_autosort(1); gfx_begin_frame(t, b); bscene_draw_background(&menu.bg, gfx_sink()); urd_draw(); gfx_end_frame(); }
+    while (n--) {
+        skip = n > 0; clock_us += 16683;
+        bmenu_update(&menu); urd_sync();
+        uint32_t t, b; dcbg_gradient(&menu.bg, &t, &b); if (urd_full_screen()) t = b = 0xFF000000u;
+        gfx_set_autosort(1); gfx_begin_frame(t, b);
+        if (!urd_full_screen()) bscene_draw_background(&menu.bg, gfx_sink());
+        urd_draw(); gfx_end_frame();
+        gfx_stats gs; gfx_stats_take(&gs); most = gs.vertices > most ? gs.vertices : most;
+    }
 }
 static void press(const char* keys) {
-    for (; *keys; keys++) { urd_handle(*keys == 'U' ? BTN_UP : *keys == 'D' ? BTN_DOWN : *keys == 'L' ? BTN_LEFT : *keys == 'R' ? BTN_RIGHT : *keys == 'A' ? BTN_A : *keys == 'B' ? BTN_B : *keys == 'Y' ? BTN_Y : *keys == 'S' ? BTN_START : *keys == 'P' ? BTN_PAGE_DOWN : BTN_PAGE_UP); frames(1); }
+    for (; *keys; keys++) { urd_handle(*keys == 'U' ? BTN_UP : *keys == 'D' ? BTN_DOWN : *keys == 'L' ? BTN_LEFT : *keys == 'R' ? BTN_RIGHT : *keys == 'A' ? BTN_A : *keys == 'B' ? BTN_B : *keys == 'Y' ? BTN_Y : *keys == 'X' ? BTN_X : *keys == 'S' ? BTN_START : *keys == 'P' ? BTN_PAGE_DOWN : BTN_PAGE_UP); frames(1); }
 }
 
 int main(int argc, char** argv) {
@@ -204,5 +231,16 @@ int main(int argc, char** argv) {
     press("S"); frames(2); shot(argv[2], "a_list_playing");
     press("BUUUUUUUUUUUA"); frames(3); shot(argv[2], "b_favorites");
     press("B"); press("B"); rs.state = RADIO_FAILED; strcpy(rs.note, "Needs HTTPS: not possible here"); frames(130); shot(argv[2], "c_failed");
+    /* the visualizers: each one twice */
+    press("BBB"); rs.state = RADIO_PLAYING; frames(2); press("Y"); frames(40); shot(argv[2], "d_visualizer");
+    for (int i = 0; i < rv_count(); i++) {
+        char name[40];
+        most = 0;
+        frames(420); snprintf(name, sizeof(name), "vis_%02d_a", i + 1); shot(argv[2], name);
+        frames(131); snprintf(name, sizeof(name), "vis_%02d_b", i + 1); shot(argv[2], name);
+        printf("%-16s %5u vertices\n", rv_name(i), most);
+        press("R");
+    }
+    press("S"); frames(2); shot(argv[2], "e_visualizer_list");
     return 0;
 }

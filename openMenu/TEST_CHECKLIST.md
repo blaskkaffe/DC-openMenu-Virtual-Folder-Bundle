@@ -315,4 +315,12 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Start a game while it plays: the game starts, no leftover sound
 - [ ] With BGM.ADP and Play BGM on: the music stops for the radio and comes back after Stop
 - [ ] RADIO.M3U with an address of your own on the SD card (folder OPENMENU): "My stations" is there and plays
+
+### Visualizers (Y on the radio's player)
+- [ ] Y fills the screen; Left/Right goes through all 29 (which look wrong, which stutter?)
+- [ ] The beats and bars are in time with what you hear (too early, too late?)
+- [ ] The texts go away after a few seconds and come back with any button and with a new song
+- [ ] X: they change by themselves; B goes back to the player; the last one is there again after a restart
+- [ ] START: the station list over the picture; choosing one keeps the visualizer
+- [ ] The music does not break up in Landscape, Pipe and Objects (the heaviest)
 - [ ] A slow line (modem): what does it do with a 128 kbps station? =>

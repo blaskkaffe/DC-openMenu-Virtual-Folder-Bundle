@@ -33,6 +33,7 @@ set(OPENMENU_SOURCES
         src/ui_files.c
         src/ui_internet.c
         src/ui_list.c
+        src/radio_vis.c
         src/ui_radio.c
         src/ui_settings.c
         src/video.c
@@ -74,6 +75,7 @@ set(OPENMENU_SOURCES
 )
 
 add_executable(openmenu ${OPENMENU_SOURCES})
+set_source_files_properties(src/radio_vis.c PROPERTIES COMPILE_OPTIONS "-O3;-fbuiltin;-fno-math-errno")
 set_source_files_properties(src/gfx.c PROPERTIES COMPILE_OPTIONS "-fbuiltin;-fno-math-errno") # as bios_engine
 set_source_files_properties(src/backend/radio.c PROPERTIES COMPILE_OPTIONS "-I${CMAKE_SOURCE_DIR}/external/minimp3;-fbuiltin;-w") # the MP3 decoder is in it
 

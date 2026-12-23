@@ -50,6 +50,15 @@ static volatile unsigned ring_gen;          /* the request whose stream is in th
 static volatile unsigned play_gen;          /* the request the decoding thread is at */
 static volatile int stream_kbps;
 
+/* The last samples put into sound RAM, in mono, and where in them the chip is: for radio_heard(). */
+#define HEARD 32768 /* samples, as many as the sound RAM ring holds at most */
+static int16_t* heard;
+static struct {
+    uint64_t t0; /* 0: no sound */
+    int64_t drift, written;
+    uint32_t rate;
+} at_now;
+
 /* ---- status ---- */
 
 static void
@@ -366,6 +375,33 @@ decode(player* p) {
     }
 }
 
+/* Where the chip is, for radio_heard(). */
+static void
+note_position(uint64_t t0, int64_t drift, int64_t written, uint32_t rate) {
+    mutex_lock(&lock);
+    at_now.t0 = t0, at_now.drift = drift, at_now.written = written, at_now.rate = rate;
+    mutex_unlock(&lock);
+}
+
+int
+radio_heard(int16_t* out, int n) {
+    mutex_lock(&lock);
+    const uint64_t t0 = at_now.t0;
+    const int64_t drift = at_now.drift, written = at_now.written;
+    const uint32_t rate = at_now.rate;
+    mutex_unlock(&lock);
+    /* from here on, not up to here: the picture is seen a frame or two later, and what was heard may be overwritten already */
+    const int64_t played = t0 ? (int64_t)((timer_us_gettime64() - t0) * rate / 1000000u) + drift : 0;
+    if (!t0 || !heard || played < 0 || played + n > written) {
+        memset(out, 0, (size_t)n * sizeof(*out));
+        return 0;
+    }
+    const uint32_t at = (uint32_t)played & (HEARD - 1), first = HEARD - at < (uint32_t)n ? HEARD - at : (uint32_t)n;
+    memcpy(out, heard + at, first * sizeof(*out));
+    memcpy(out + first, heard, ((uint32_t)n - first) * sizeof(*out));
+    return (int)rate;
+}
+
 /* The frame in p->pcm into the ring in sound RAM, at sample `at`. */
 static void
 store(player* p, const aica_pair* a, uint32_t at) {
@@ -375,8 +411,14 @@ store(player* p, const aica_pair* a, uint32_t at) {
         const int16_t* s = p->pcm;
         int16_t *l = p->side[0], *r = p->side[1];
         for (int i = 0; i < n; i++) {
-            *l++ = *s++;
-            *r++ = *s++;
+            const int a_l = *s++, a_r = *s++;
+            *l++ = (int16_t)a_l;
+            *r++ = (int16_t)a_r;
+            heard[(at + (uint32_t)i) & (HEARD - 1)] = (int16_t)((a_l + a_r) >> 1);
+        }
+    } else {
+        for (int i = 0; i < n; i++) {
+            heard[(at + (uint32_t)i) & (HEARD - 1)] = p->pcm[i];
         }
     }
     at &= a->samples - 1;
@@ -456,6 +498,7 @@ play_stream(player* p, unsigned g) {
             off = off >= (int32_t)a.samples / 2 ? off - (int32_t)a.samples : off;
             drift += off;
             played += off;
+            note_position(t0, drift, written, a.rate);
             if (!held) {
                 held = decode(p);
             }
@@ -483,6 +526,7 @@ play_stream(player* p, unsigned g) {
             mutex_unlock(&lock);
             thd_sleep(20);
         }
+        note_position(0, 0, 0, 0);
         aica_pair_stop();
         total += (double)played / a.rate;
     }
@@ -516,7 +560,8 @@ start_threads(void) {
     }
     player* p = memalign(32, sizeof(player));
     ring = ring ? ring : memalign(32, RING);
-    if (!p || !ring) {
+    heard = heard ? heard : memalign(32, HEARD * sizeof(*heard));
+    if (!p || !ring || !heard) {
         free(p);
         return 0;
     }

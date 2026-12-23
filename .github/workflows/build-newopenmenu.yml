@@ -59,6 +59,9 @@ jobs:
             openMenu/src/openmenu/test/radio_test.c openMenu/src/openmenu/src/backend/radio_list.c \
             openMenu/src/openmenu/src/backend/radio_proto.c openMenu/src/openmenu/src/netprefs.c -o radio_test
           ./radio_test
+          gcc -std=gnu17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -IopenMenu/src/openmenu/src -IopenMenu/src/bios_engine/include \
+            -IopenMenu/src/bios_rom/include openMenu/src/openmenu/test/radio_vis_test.c -lm -o radio_vis_test
+          ./radio_vis_test
           ./netprefs_test
           gcc -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined -IopenMenu/src/openmenu/src \
             openMenu/src/openmenu/test/event_phase_test.c openMenu/src/openmenu/src/event_phase.c -o event_phase_test

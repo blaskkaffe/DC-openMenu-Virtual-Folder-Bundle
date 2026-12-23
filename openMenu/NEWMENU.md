@@ -466,7 +466,7 @@ the setting turns on; with them off the icon is the CD player again), and X in i
 
 The screen (`ui_radio.c`) is the BIOS's CD player: TRACK the station's number in its genre, TIME how long it has played, the buttons play,
 stop and step; the fifth opens the list (START too): genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in
-EXTENDED.SYS, `netprefs.c`). It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
+EXTENDED.SYS, `netprefs.c`). Y on the player fills the screen with a visualizer. It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
 
 - Stations: `backend/radio_stations.inc`, about 3200 plain http MP3 streams collected by enfilade for his dcplaya
   (https://github.com/enfilade99/dcplaya, `tools/gen_radio_stations.py` makes the file). Own ones: `RADIO.M3U` in `OPENMENU` on the serial SD card
@@ -475,8 +475,16 @@ EXTENDED.SYS, `netprefs.c`). It plays on in the other screens until a game start
   `tools/sh4_cost`'s model) and writes 16 bit sound into the last two channels' ring of 0.7 s (`backend/aica_pair.c`, which bgm.c uses as well: one
   of the two plays). It starts with 2.5 s received, connects again by itself, and stops cleanly instead of repeating when the network is late.
 - `backend/radio_proto.c`: redirects, M3U and PLS answers, chunked bodies, the song titles (`Icy-MetaData`).
+- Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 29 of them, the ones dcplaya has: enfilade's 3D set (tunnel, city, halo,
+  pulse, ridges, galaxy, helix) and his 18 flat ones, and Benjamin Gerard's and Vincent Penne's landscape (fftvlr), pipe (hyperpipe), objects
+  (lpo) and flight (fime). Written anew after them, not copied: dcplaya's draw through its own library and load models; Objects and Flight use
+  shapes made here. Left/Right the next one, X lets them change every 40 s, A play/stop, L/R stations, Up/Down volume, START the list over the
+  picture, B or Y back; the choice is kept (`np_visualizer`). The texts go away after 4 s and come back with a button or a new song.
+  `radio_heard()` gives the sound at the chip's place in the ring, not at the decoder's (0.7 s ahead). 1024 samples, one FFT a frame, bands of equal
+  width in octaves; the scale follows the loudest of the last seconds. CPU a frame with everything, in `tools/sh4_cost` (`run.sh ... "v0 v1"`):
+  0.6-1.2 ms for the flat ones, 1.6-3.7 ms for the 3D ones, 5 ms for Landscape.
 - Not possible: https stations, AAC, Ogg. The screen says which.
-- Tests: `test/radio_test.c` (CI), `test/radio_play_test.sh` (the real player with real sockets against `test/radio_server.py`, a simulated sound
+- Tests: `test/radio_test.c` and `test/radio_vis_test.c` (CI), `test/radio_play_test.sh` (the real player with real sockets against `test/radio_server.py`, a simulated sound
   chip, compared with the MP3 sample by sample), `test/gfx_host/ui_shot.c` (pictures of the screen).
 Not run on a console yet; the sound output is the way bgm.c plays, which has not been heard either.
 

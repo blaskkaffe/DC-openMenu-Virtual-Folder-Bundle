@@ -1,7 +1,7 @@
 /*
  * ui_radio: the Web radio screen, in the Music icon's place when Settings > Music button says so. The BIOS's CD player: the disc turns, TRACK
  * is the station's number in its genre and TIME how long it has played; Previous, Stop, Play and Next do what they say, the fifth button
- * opens the station list (genres, then stations). The radio plays on when the screen is left, until a game starts.
+ * opens the station list (genres, then stations). Y fills the screen with a visualizer (radio_vis.c). The radio plays on when the screen is left, until a game starts.
  */
 #pragma once
 
@@ -15,4 +15,5 @@ void urd_open(bmenu* m, int pal);
 int urd_handle(button_t b); /* URD_* */
 void urd_sync(void);        /* once per frame, before drawing */
 void urd_draw(void);
+int urd_full_screen(void); /* a visualizer is on: the ground behind it is black and the menu's background is not drawn */
 void urd_hover(float x, float y); /* the mouse, in screen pixels */

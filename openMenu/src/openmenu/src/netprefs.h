@@ -71,3 +71,6 @@ int np_event_starred_any(void); /* at least one event is starred */
 int np_station_starred(uint32_t hash); /* web radio stations, by rl_hash() (radio_list.h) */
 int np_station_toggle(uint32_t hash);
 int np_star_stations(const uint32_t** hashes);
+/* The web radio's visualizer: its number in radio_vis.c's list, + 128 when they change by themselves. */
+int np_visualizer(void);
+void np_set_visualizer(int v);

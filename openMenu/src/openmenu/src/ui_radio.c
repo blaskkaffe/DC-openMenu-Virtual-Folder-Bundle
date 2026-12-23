@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <arch/timer.h>
 #include <kos/fs.h>
 
 #include <bios_audio.h>
@@ -13,6 +14,7 @@
 #include "backend/radio.h"
 #include "gfx.h"
 #include "netprefs.h"
+#include "radio_vis.h"
 #include "sound.h"
 #include "ui_radio.h"
 
@@ -64,6 +66,16 @@ static char notice[64];
 static int notice_frames;
 static unsigned frame;
 static int list_icon = -1;
+
+/* the visualizer */
+#define VIS_AUTO 128 /* np_visualizer(): they change by themselves */
+#define VIS_EVERY 40.0f /* seconds, then */
+#define VIS_TEXT 240 /* frames the texts stay after a button or a new song */
+static int vis_on, vis_which, vis_auto, vis_text;
+static float vis_age;
+static uint64_t vis_us;
+static char vis_title[128];
+static int vis_tile[RV_TILES] = {-1, -1, -1, -1};
 
 static void
 say(const char* text) {
@@ -223,8 +235,69 @@ urd_open(bmenu* m, int pal) {
     make_icon();
     frame = 0;
     notice_frames = 0;
-    list_open = 0;
+    list_open = vis_on = 0;
     radio_status(&st);
+}
+
+/* ---- the visualizer ---- */
+
+static void
+vis_show(int which) {
+    vis_which = (which + rv_count()) % rv_count();
+    rv_start(vis_which);
+    vis_age = 0;
+}
+
+static void
+vis_begin(void) {
+    unsigned short* px = malloc(RV_TILE * RV_TILE * sizeof(*px));
+    for (int i = 0; px && i < RV_TILES; i++) {
+        if (vis_tile[i] < 0 || !gfx_dyn_valid(vis_tile[i])) {
+            rv_make_tile(px, i);
+            vis_tile[i] = gfx_dyn_create(px, RV_TILE, RV_TILE);
+        }
+    }
+    free(px);
+    vis_auto = np_visualizer() & VIS_AUTO;
+    const int saved = np_visualizer() & (VIS_AUTO - 1);
+    vis_show(saved < rv_count() ? saved : 0);
+    vis_on = 1;
+    vis_text = VIS_TEXT;
+    vis_us = timer_us_gettime64();
+}
+
+static void
+vis_end(void) {
+    vis_on = 0;
+    gfx_decal_override(RV_TEXLIST, -1);
+    np_set_visualizer(vis_which | vis_auto);
+}
+
+int
+urd_full_screen(void) {
+    return vis_on;
+}
+
+static void
+vis_sync(void) {
+    static int16_t pcm[RV_SAMPLES] __attribute__((aligned(32)));
+    const uint64_t now = timer_us_gettime64();
+    const float dt = (float)(unsigned)(now - vis_us > 1000000 ? 1000000 : now - vis_us) * 1e-6f;
+    vis_us = now;
+    const int hz = radio_heard(pcm, RV_SAMPLES);
+    vis_age += dt;
+    if (vis_auto && hz && vis_age > VIS_EVERY) {
+        vis_show(vis_which + 1);
+    }
+    rv_step(pcm, hz, dt);
+    gfx_decal_override(RV_TEXLIST, vis_tile[rv_tile()]);
+    if (strcmp(vis_title, st.title) != 0) {
+        memcpy(vis_title, st.title, sizeof(vis_title));
+        vis_text = VIS_TEXT;
+    }
+    if (vis_text > 0) {
+        vis_text--;
+    }
 }
 
 static int
@@ -325,12 +398,50 @@ open_list(void) {
     clamp();
 }
 
+/* Buttons while a visualizer fills the screen: 1 when it was one of its own. */
+static int
+handle_vis(button_t b, int busy) {
+    if (b != BTN_NONE) {
+        vis_text = VIS_TEXT;
+    }
+    switch (b) {
+        case BTN_LEFT:
+        case BTN_RIGHT:
+            sound_sfx(BAUDIO_SFX_CURSOR);
+            vis_show(vis_which + (b == BTN_LEFT ? -1 : 1));
+            return 1;
+        case BTN_X:
+            sound_sfx(BAUDIO_SFX_CONFIRM);
+            vis_auto ^= VIS_AUTO;
+            vis_age = 0;
+            say(vis_auto ? "Changes every 40 seconds" : "Stays on this one");
+            return 1;
+        case BTN_A:
+            sound_sfx(BAUDIO_SFX_CONFIRM);
+            if (busy) {
+                radio_stop();
+            } else {
+                start(genre, station);
+            }
+            return 1;
+        case BTN_Y:
+        case BTN_B:
+            sound_sfx(BAUDIO_SFX_CANCEL);
+            vis_end();
+            return 1;
+        default: return 0; /* volume, stations and the list as on the player */
+    }
+}
+
 int
 urd_handle(button_t b) {
     if (list_open) {
         return handle_list(b);
     }
     const int busy = st.state != RADIO_OFF && st.state != RADIO_FAILED;
+    if (vis_on && handle_vis(b, busy)) {
+        return URD_STAY;
+    }
     switch (b) {
         case BTN_LEFT:
         case BTN_RIGHT:
@@ -348,9 +459,8 @@ urd_handle(button_t b) {
             break;
         case BTN_START: open_list(); break;
         case BTN_Y:
-            if (playing) {
-                toggle_star(genre, station);
-            }
+            sound_sfx(BAUDIO_SFX_ENTER);
+            vis_begin();
             break;
         case BTN_X: sound_sfx(BAUDIO_SFX_ENTER); return leave(URD_INTERNET);
         case BTN_B: sound_sfx(BAUDIO_SFX_CANCEL); return leave(URD_LEAVE);
@@ -394,6 +504,9 @@ urd_hover(float x, float y) {
         }
         return;
     }
+    if (vis_on) {
+        return;
+    }
     const int i = bcd_item_at_px(x, y);
     if (i >= 0 && bcd_set_cursor(&cdp, i)) {
         sound_sfx(BAUDIO_SFX_CURSOR);
@@ -407,6 +520,9 @@ urd_sync(void) {
     frame++;
     if (notice_frames > 0) {
         notice_frames--;
+    }
+    if (vis_on) {
+        vis_sync();
     }
     bcd_set_display(&cdp, BCD_SHOW_PLAYING, playing ? station + 1 : 0, st.seconds);
     bcd_sync(&cdp);
@@ -448,8 +564,9 @@ state_text(char* out, size_t size) {
     }
 }
 
+/* The station and what it plays. */
 static void
-draw_player(void) {
+draw_station(void) {
     char line[80], name[RL_NAME];
     gfx_pane(TOP_X, TOP_Y, TOP_W, TOP_H, PANE_Z, BSCENE_PANE_ARGB);
     const float x = TOP_X + 16.0f;
@@ -464,11 +581,17 @@ draw_player(void) {
         snprintf(line, sizeof(line), "Play: %s", rl_genre_name(genre, name, sizeof(name)));
         gfx_text(line, x, TOP_Y + 32.0f, TEXT_Z, WHITE, 1);
     }
+}
+
+static void
+draw_player(void) {
+    char line[80];
+    draw_station();
     if (st.state == RADIO_PLAYING && st.kbps) {
         snprintf(line, sizeof(line), "%d kbps", st.kbps);
         gfx_text(line, 578.0f - (float)gfx_text_width(line), 186.0f, TEXT_Z, GREY, 1); /* under TIME */
     }
-    const char* hint = notice_frames ? notice : "Up/Down: volume  START: list  X: Internet";
+    const char* hint = notice_frames ? notice : (frame / 300) & 1 ? "Up/Down: volume  L/R: station" : "START: list  Y: visualizer  X: Internet";
     gfx_text(hint, 320.0f - (float)gfx_text_width(hint) / 2.0f, HINT_Y, TEXT_Z, notice_frames ? YELLOW : GREY, 1);
 }
 
@@ -516,8 +639,34 @@ draw_list(void) {
     gfx_text(hint, 320.0f - (float)gfx_text_width(hint) / 2.0f, HINT_Y, TEXT_Z, notice_frames ? YELLOW : GREY, 1);
 }
 
+static void
+draw_vis(void) {
+    char line[80];
+    rv_draw(gfx_sink());
+    if (list_open) {
+        draw_list();
+        return;
+    }
+    if (vis_text || st.state != RADIO_PLAYING) {
+        draw_station();
+    }
+    if (vis_text || notice_frames) {
+        const float y = 408.0f;
+        gfx_pane(TOP_X, y - 6.0f, TOP_W, 62.0f, PANE_Z, BSCENE_PANE_ARGB);
+        gfx_text(rv_name(vis_which), TOP_X + 16.0f, y, TEXT_Z, YELLOW, 1);
+        snprintf(line, sizeof(line), "%d/%d", vis_which + 1, rv_count());
+        gfx_text(line, TOP_X + TOP_W - 16.0f - (float)gfx_text_width(line), y, TEXT_Z, GREY, 1);
+        gfx_text(notice_frames ? notice : vis_auto ? "Left/Right: next  X: stay  B: back" : "Left/Right: next  X: change  B: back", TOP_X + 16.0f, y + 26.0f, TEXT_Z,
+                 notice_frames ? YELLOW : GREY, 1);
+    }
+}
+
 void
 urd_draw(void) {
+    if (vis_on) {
+        draw_vis();
+        return;
+    }
     const bscene_sink* sink = gfx_sink();
     button_pictures(1);
     bmenu_back_style(menu, cdp.cursor == BCD_BACK && !list_open, cdp.anim, console_pal);

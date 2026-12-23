@@ -104,6 +104,27 @@ dc99_net_open(const char* host, int port, volatile int* stop) {
     return fd;
 }
 
+/* radio_heard() gives what the chip is playing: how far off (samples), or -1 when it is something else */
+static int
+heard_off(void) {
+    int16_t pcm[1024];
+    const int64_t at = chip_at();
+    if (!radio_heard(pcm, 1024) || !on) return 0;
+    for (int d = 0; d < 1200; d++) {
+        for (int s = -1; s < 2; s += 2) {
+            int i = 0;
+            for (; i < 1024; i++) {
+                const uint32_t k = (uint32_t)(at + s * d + i) & (now.samples - 1);
+                int16_t l, r;
+                memcpy(&l, ram + now.base + k * 2, 2), memcpy(&r, ram + now.base + (now.stereo ? now.ch_bytes : 0) + k * 2, 2);
+                if (pcm[i] != (int16_t)((l + r) >> 1)) break;
+            }
+            if (i == 1024) return d;
+        }
+    }
+    return -1;
+}
+
 int
 main(int argc, char** argv) { /* <url> <seconds> <file> */
     static const char* const names[] = {"off", "waiting", "connecting", "buffering", "playing", "failed"};
@@ -115,6 +136,7 @@ main(int argc, char** argv) { /* <url> <seconds> <file> */
     snprintf(s.url, sizeof(s.url), "%s", argv[1]);
     radio_play(&s);
     char last[400] = "";
+    int worst = 0, lost = 0;
     for (int f = 0; f < atoi(argv[2]) * 60; f++) {
         radio_status_t st;
         char line[400];
@@ -122,9 +144,13 @@ main(int argc, char** argv) { /* <url> <seconds> <file> */
         radio_status(&st);
         snprintf(line, sizeof(line), "%s | %s | %s | %d kbps %d Hz", names[st.state], st.title, st.state == RADIO_FAILED ? st.note : "", st.kbps, st.hz);
         if (strcmp(line, last)) printf("%5.1f s (%d s played) %s\n", f / 60.0, st.seconds, strcpy(last, line));
+        const int off = heard_off();
+        worst = off > worst ? off : worst, lost += off < 0;
         usleep(16667);
         if (argc > 4 && f % 40 == 39) radio_play(&s); /* zapping */
     }
+    printf("radio_heard: at most %d samples off, %d times something else\n", worst, lost);
+    assert(argc > 4 || lost <= 2); /* the sound may stop between the two looks */
     const uint64_t t0 = timer_ms_gettime64();
     radio_shutdown();
     assert(!radio_has_sound() && !on);
