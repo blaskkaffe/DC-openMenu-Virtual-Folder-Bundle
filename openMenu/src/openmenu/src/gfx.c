@@ -1945,6 +1945,7 @@ gfx_set_on_top(int level) {
 
 /* 16:9: the picture is squeezed to 3/4 of its width around the centre; a wide TV stretches it back. */
 static float aspect_x = 1.0f;
+static float shift_y; /* gfx_set_shift_y() */
 static int aspect_bypass; /* the background gradient always fills the screen */
 
 void
@@ -1964,7 +1965,7 @@ put_vertex(float x, float y, float z, float u, float v, uint32_t argb, uint32_t 
     CMD_CLAIM(vert);
     vert->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
     vert->x = x;
-    vert->y = y;
+    vert->y = y + shift_y;
     vert->z = z + on_top_lift;
     vert->u = u;
     vert->v = v;
@@ -2265,7 +2266,7 @@ sink_strip(void* user, const bscene_vtx* v, int n, bscene_texref ref) {
             CMD_CLAIM(vert);
             vert->flags = PVR_CMD_VERTEX;
             vert->x = aspect_bypass ? v->x : 320.0f + (v->x - 320.0f) * aspect_x;
-            vert->y = v->y;
+            vert->y = v->y + shift_y;
             vert->z = v->invw + on_top_lift;
             vert->u = v->u;
             vert->v = v->v;
@@ -2723,6 +2724,12 @@ gfx_pane(float x, float y, float w, float h, float z, uint32_t argb) {
 static float ground_z = BG_Z;
 
 void
+gfx_set_shift_y(float dy) {
+    strip_close(); /* the strip under way belongs to where things were */
+    shift_y = dy;
+}
+
+void
 gfx_set_ground_far(int on) {
     ground_z = on ? BG_Z_FAR : BG_Z;
     pvr_set_zclip(on ? BG_Z_FAR / 2 : 0.0001f); /* KOS's plane behind everything: it hides what is farther (0.0001 is KOS's own value) */
@@ -2730,6 +2737,7 @@ gfx_set_ground_far(int on) {
 
 void
 gfx_begin_frame(uint32_t top, uint32_t bottom) {
+    shift_y = 0.0f;
     frame_no++;
     tri_count = 0;
     logo_seen = 0;

@@ -328,3 +328,12 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Fps on the main menu and while scrolling the game list with Landscape behind it
 - [ ] The waves come back about 3 seconds after the music stops
 - [ ] A slow line (modem): what does it do with a 128 kbps station? =>
+
+## Internet sheet (START on the main menu)
+- [ ] START slides the grey bar down with the Internet screen behind it; START or B slides it up again; smooth both ways? Too fast, too slow?
+- [ ] The Internet icon does the same; the radio's X too
+- [ ] The five tabs with Left/Right; X switches events / news and IRC / KosNet
+- [ ] The first time: a pause before it moves?
+- [ ] The main menu under it is as it was after closing (icons, captions, clock)
+- [ ] Popups, the keyboard and the chat are inside the window; dark mode is readable
+- [ ] 16:9: the sheet reaches both sides

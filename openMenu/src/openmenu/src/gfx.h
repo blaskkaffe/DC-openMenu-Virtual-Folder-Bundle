@@ -25,6 +25,8 @@ void gfx_set_ground_far(int on);
  * gfx_begin_frame(). */
 enum { GFX_TOP_NONE = 0, GFX_TOP_MARK, GFX_TOP_POPUP, GFX_TOP_CURSOR };
 void gfx_set_on_top(int level);
+/* Everything from now on is drawn `dy` pixels lower (the Internet sheet sliding down). Off at each gfx_begin_frame(). */
+void gfx_set_shift_y(float dy);
 void gfx_end_frame(void);
 
 /* How the PVR orders translucent polygons from the next gfx_begin_frame() on: 1 = autosort (sorted per pixel by

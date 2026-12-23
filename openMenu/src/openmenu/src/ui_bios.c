@@ -779,6 +779,7 @@ game_info_lines(const gd_item* cur, char out[2][24]) {
  * own polygons. */
 #define PANE_Z 0.0028f
 #define NEAR_SCALE 4.0f
+#define SHEET_Z 0.0027f /* the Internet sheet: behind its window (0.0028) */
 
 typedef struct {
     const bscene_sink* out;
@@ -2288,6 +2289,89 @@ draw_background(const bscene_sink* sink) {
     }
 }
 
+/* ---- The Internet sheet: START on the main menu (or its Internet icon) lets the grey bar slide down to the bottom of the screen, and the
+ * Internet screen comes down behind it (ui_internet.c). Its objects live in a menu of their own, so the main menu is still there under it. */
+#define SHEET_FRAMES 26
+static bmenu net_menu;
+static int sheet_ready;     /* net_menu is set up */
+static int sheet_t;         /* frames down, 0 up ... SHEET_FRAMES down */
+static int sheet_way;       /* 1 sliding down, -1 up, 0 at rest */
+
+static void
+sheet_open(void) {
+    if (!sheet_ready) {
+        bmenu_init(&net_menu, menu.rom, NULL);
+        sheet_ready = 1;
+    }
+    uin_open(&net_menu);
+    sheet_t = 0;
+    sheet_way = 1;
+    screen = SCREEN_INTERNET;
+}
+
+static void
+sheet_close(void) {
+    sheet_way = -1;
+}
+
+/* One 60 Hz frame. */
+static void
+sheet_step(void) {
+    sheet_t += sheet_way;
+    if (sheet_t >= SHEET_FRAMES) {
+        sheet_t = SHEET_FRAMES;
+        sheet_way = 0;
+    } else if (sheet_t <= 0) {
+        sheet_t = 0;
+        sheet_way = 0;
+        screen = SCREEN_MAIN;
+    }
+    if (screen == SCREEN_INTERNET) {
+        bmenu_update(&net_menu);
+    }
+}
+
+/* How far down the bar is, in pixels: it starts fast and settles softly, both ways. */
+static float
+sheet_px(void) {
+    const float t = (float)(sheet_way < 0 ? SHEET_FRAMES - sheet_t : sheet_t) / SHEET_FRAMES, r = 1.0f - t, e = 1.0f - r * r * r;
+    return (sheet_way < 0 ? 1.0f - e : e) * UIN_SHEET_H;
+}
+
+static void
+draw_sheet(void) {
+    const float dy = sheet_px();
+    const uint32_t grey = uis_dark() ? 0xFF000000u | bg_palette_bar_dark() : 0xFFB4B1B4u; /* the bar's own colour */
+    bvm_obj* bar = bvm_find(&menu.vm, BMENU_ID_HEADER);
+    if (sheet_way) { /* the main menu is still to be seen under it */
+        draw_background(gfx_sink());
+        if (bar) {
+            bar->flags |= BVM_F_HIDE;
+        }
+        bmenu_draw_objects(&menu, gfx_sink());
+        if (bar) {
+            bar->flags &= ~(uint32_t)BVM_F_HIDE;
+        }
+        gfx_set_on_top(GFX_TOP_POPUP);
+    }
+    gfx_set_shift_y(dy - UIN_SHEET_H);
+    /* wider than the screen for 16:9, and on under the bar */
+    gfx_rect(-120.0f, 0.0f, 880.0f, UIN_SHEET_H + 60.0f, SHEET_Z, grey);
+    gfx_rect(-120.0f, UIN_SHEET_H - 1.0f, 880.0f, 1.0f, SHEET_Z + 0.0001f, 0x30000000u); /* the bar's upper edge */
+    net_menu.scene.header_bar_argb = menu.scene.header_bar_argb;
+    net_menu.hw_autosort = menu.hw_autosort;
+    uin_draw();
+    gfx_set_shift_y(dy);
+    if (bar) {
+        menu.scene.parts = BSCENE_PART_ALL;
+        bscene_draw_object(&menu.scene, bar, gfx_sink());
+    }
+    update_logo_mode();
+    gfx_logo_badge();
+    gfx_set_shift_y(0.0f);
+    gfx_set_on_top(GFX_TOP_NONE);
+}
+
 static void
 draw_frame(void) {
     uint32_t top, bottom;
@@ -2357,8 +2441,7 @@ draw_frame(void) {
         draw_background(gfx_sink());
         bcd_draw(&cdp, gfx_sink());
     } else if (screen == SCREEN_INTERNET) {
-        draw_background(gfx_sink());
-        uin_draw();
+        draw_sheet();
     } else if (screen == SCREEN_RADIO) {
         if (!urd_full_screen()) {
             draw_background(gfx_sink());
@@ -2487,8 +2570,16 @@ handle_main(button_t b) {
         case BTN_RIGHT:
             if (bmenu_move(&menu, BMENU_RIGHT)) sound_sfx(BAUDIO_SFX_CURSOR);
             break;
+        case BTN_START: /* the Internet sheet, whatever icon is selected */
+            if (sf_dcnow[0] != DCNOW_OFF) {
+                sound_sfx(BAUDIO_SFX_ENTER);
+                sheet_open();
+            } else {
+                sound_sfx(BAUDIO_SFX_ERROR);
+                show_notice("Online features are off (Settings)");
+            }
+            break;
         case BTN_A:
-        case BTN_START:
             if (menu.selected == ICON_PLAY) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 if (!games_opened) {
@@ -2525,8 +2616,7 @@ handle_main(button_t b) {
                 screen = SCREEN_RADIO;
             } else if (menu.selected == ICON_MUSIC && sf_dcnow[0] != DCNOW_OFF) {
                 sound_sfx(BAUDIO_SFX_ENTER); /* online features on: the icon is Internet */
-                uin_open(&menu, console_is_pal());
-                screen = SCREEN_INTERNET;
+                sheet_open();
             } else if (menu.selected == ICON_MUSIC) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 bcd_open(&cdp, &menu, 1, 0, 0); /* the disc of the drive is shown; nothing to play */
@@ -4153,6 +4243,9 @@ ui_bios_run(const bios_rom* rom) {
             b = BTN_NONE;
         }
         if (screen == SCREEN_MAIN) {
+            if (b == BTN_A && pointer.clicked && pointer.y < 62) {
+                b = BTN_START; /* a click on the bar pulls it down */
+            }
             handle_main(b);
         } else if (screen == SCREEN_GAMES) {
             handle_games(b);
@@ -4182,8 +4275,8 @@ ui_bios_run(const bios_rom* rom) {
         } else if (screen == SCREEN_RADIO) {
             const int to = urd_handle(b);
             if (to == URD_INTERNET) {
-                uin_open(&menu, console_is_pal());
-                screen = SCREEN_INTERNET;
+                bmenu_show_main(&menu, ICON_MUSIC);
+                sheet_open();
             } else if (to == URD_LEAVE) {
                 bmenu_show_main(&menu, ICON_MUSIC);
                 screen = SCREEN_MAIN;
@@ -4192,9 +4285,8 @@ ui_bios_run(const bios_rom* rom) {
             if (b == BTN_A && pointer.clicked) {
                 b = uin_click(pointer_screen_x(), (float)pointer.y, b); /* a click on a popup's button: that button */
             }
-            if (uin_handle(b)) {
-                bmenu_show_main(&menu, ICON_MUSIC);
-                screen = SCREEN_MAIN;
+            if (!sheet_way && uin_handle(b)) {
+                sheet_close();
             }
         } else {
             handle_settings(b);
@@ -4244,7 +4336,12 @@ ui_bios_run(const bios_rom* rom) {
             }
         }
         for (int i = 0; i < steps; i++) {
-            bmenu_update(&menu);
+            if (screen != SCREEN_INTERNET || sheet_way) { /* under the open sheet nothing of it shows */
+                bmenu_update(&menu);
+            }
+            if (screen == SCREEN_INTERNET) {
+                sheet_step();
+            }
             if (fade_step < FADE_STEPS) {
                 fade_step++;
             }
@@ -4266,7 +4363,9 @@ ui_bios_run(const bios_rom* rom) {
         } else if (screen == SCREEN_MUSIC) {
             bcd_sync(&cdp);
         } else if (screen == SCREEN_INTERNET) {
-            uin_sync();
+            if (sheet_way >= 0) {
+                uin_sync();
+            }
         } else if (screen == SCREEN_RADIO) {
             urd_sync();
         } else if (screen == SCREEN_GAMES) {

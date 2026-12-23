@@ -282,24 +282,30 @@ browsing of single saves inside the menu: to move a single save one uses the BIO
 
 ## Internet screen layout (ui_internet.c)
 
-One large panel (as the game list's box) with a heading line, eight list rows and a footer line; the connection status
-("Online via network adapter  X: hang up", the failure reason, ...) is drawn above the panel, right-aligned, not inside it. The
-CD player's five buttons pick the page:
+The screen is a sheet behind the main menu's grey bar. START on the main menu (or A on the Internet icon, X in the radio, a click on the
+bar) lets the bar slide down to the bottom of the screen in 26 frames, and the sheet comes down with it over the menu; START or B (or a
+click on the bar) pushes it up again (`sheet_open`, `sheet_step`, `draw_sheet` in `ui_bios.c`; `gfx_set_shift_y`). Its objects are in a menu of
+their own (`net_menu`), the main menu stays as it is under it. With Online features off START only says so.
+
+On the sheet, from the top: five tabs (Online, Play, Events, Chat, Settings: Left/Right), a dark window of ten rows with a hint line at its
+foot, a line with the connection lamp (green online, amber connecting, red failed, grey off) and the state or the reason, then the bar with
+the logo and the clock. X switches between the two lists of a tab (events / news, IRC / KosNet). The Online tab is four rows as in the BIOS
+settings, each opens a popup. Pictures without a console: `test/gfx_host/net_shot.sh`. The pages:
 
 - **Players**: only the players online (name, the game they are in, network). A refreshes the list.
 - **Games**: the games on the card that have online play (META.DAT `network`) or are being played online now, one row per game
   (not per disc), then the browser discs. Games being played come first, tinted, with the player count in front of the title.
   A starts the game or browser through the same start as the game list.
-- **Events**: four events to a page, two lines each (title; time and source). A opens one: the whole title wrapped, time, source;
+- **Events**: five events to a page, two lines each (title; time and source). A opens one: the whole title wrapped, time, source;
   B closes it.
-- **News**: four items to a page (heading and the start of its text). A opens one (Up/Down scroll the text). Read by `news_fetch.c`
+- **News**: five items to a page (heading and the start of its text). A opens one (Up/Down scroll the text). Read by `news_fetch.c`
   from dc.dreamcastlive.net/news.html and dc.segaonline.net (plain HTTP), cut into items by `news_parse.c`: every h1-h4 heading
   starts an item, the text after it is its body. The DreamcastLive page (pasted by the owner) is h1 title, then h3 + p per item ending "- Posted by NAME on DATE", which becomes the date line; the Sega Online page has not been seen (the cloud
   session has no network), so it may need tuning.
 - **Settings**: Connection, Interface, ISP settings, Preferred network, DreamPi add-on state, Network test (the ones not built
   yet are dim and say coming soon), and the Internet settings of `ui_settings.c`.
 
-X connects or hangs up from any page, B or BACK leaves. The empty player list shows what the fetch is doing or why it failed.
+Settings > Connection connects or hangs up. The empty player list shows what the fetch is doing or why it failed.
 
 ## Todo: Online menu item (blue, takes the place of Music)
 
