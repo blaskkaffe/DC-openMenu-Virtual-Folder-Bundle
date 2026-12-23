@@ -69,7 +69,7 @@ main(void) {
             }
             rv_step(pcm, kind == 0 && fr & 1 ? 0 : kind == 1 ? 8000 : 44100, fr % 97 == 0 ? 0 : fr % 89 == 0 ? 9 : 1.0f / 60);
             verts = 0;
-            rv_draw(&sink);
+            rv_draw(&sink, 1, 1);
             most = verts > most ? verts : most;
             CHECK(rv_tile() >= 0 && rv_tile() < RV_TILES);
         }

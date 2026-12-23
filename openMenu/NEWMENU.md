@@ -480,7 +480,11 @@ EXTENDED.SYS, `netprefs.c`). Y on the player fills the screen with a visualizer.
   (lpo) and flight (fime). Written anew after them, not copied: dcplaya's draw through its own library and load models; Objects and Flight use
   shapes made here. Left/Right the next one, X lets them change every 40 s, A play/stop, L/R stations, Up/Down volume, START the list over the
   picture, B or Y back; the choice is kept (`np_visualizer`). The texts go away after 4 s and come back with a button or a new song.
-  `radio_heard()` gives the sound at the chip's place in the ring, not at the decoder's (0.7 s ahead). 1024 samples, one FFT a frame, bands of equal
+  Behind the menu (`visuals.c`, `draw_background` in `ui_bios.c`): while the radio or BGM.ADP plays, the chosen one takes the place of the waves
+  on every screen, on the background's own colours and at 60 %; the waves come back 3 s after the sound ends (0.6 s of changing over). It is
+  put farther away than every menu object (1/w 0.000015 to 0.0022, the menu starts at 0.0025), so the gradient and KOS's background plane move
+  back for it (`gfx_set_ground_far`). Not with an audio CD: its sound goes from the drive to the sound chip, the CPU never sees it.
+  `backend/heard.c` (filled by `radio.c`, and by `bgm.c` through `adpcm.h`) gives the sound at the chip's place in the ring, not at the decoder's (0.7 s ahead). 1024 samples, one FFT a frame, bands of equal
   width in octaves; the scale follows the loudest of the last seconds. CPU a frame with everything, in `tools/sh4_cost` (`run.sh ... "v0 v1"`):
   0.6-1.2 ms for the flat ones, 1.6-3.7 ms for the 3D ones, 5 ms for Landscape.
 - Not possible: https stations, AAC, Ogg. The screen says which.

@@ -13,8 +13,10 @@
 #include <openmenu_settings.h>
 
 #include "../sound.h"
+#include "adpcm.h"
 #include "aica_pair.h"
 #include "bgm.h"
+#include "heard.h"
 #include "radio.h"
 
 #define BGM_FILE "/cd/BGM.ADP"
@@ -38,6 +40,7 @@ static volatile int stop;
 
 static uint8_t* ring;
 static uint32_t ring_in, ring_out, ring_level;
+static adpcm ear[2];
 
 int
 bgm_available(void) {
@@ -85,9 +88,28 @@ ring_fill(void) {
     }
 }
 
-/* The next block of the ring into both channels at `offset` of their sound RAM; silence when the disc has not kept up. */
+/* The block just written, for the visualizers: every two samples as one, so that the ring here (65536 samples) fits theirs. */
 static void
-feed(uint32_t offset) {
+listen_in(uint32_t at, const uint8_t* l, const uint8_t* r) {
+    static int16_t out[256];
+    for (uint32_t i = 0; i < CH_BLOCK; i++) {
+        int v = adpcm_next(&ear[0], l[i] & 15);
+        v += adpcm_next(&ear[0], l[i] >> 4);
+        if (r) {
+            v += adpcm_next(&ear[1], r[i] & 15);
+            v = (v + adpcm_next(&ear[1], r[i] >> 4)) >> 1;
+        }
+        out[i & 255] = (int16_t)(v >> 1);
+        if ((i & 255) == 255) {
+            heard_put(at + i - 255, out, 256, 0);
+        }
+    }
+}
+
+/* The next block of the ring into both channels at sample `written` (since the start) of their sound RAM; silence when the disc has not kept up. */
+static void
+feed(uint32_t written) {
+    const uint32_t offset = (written & (CH_SAMPLES - 1)) / 2;
     static uint32_t in[CH_BLOCK / 2] __attribute__((aligned(32)));
     static uint32_t part[2][CH_BLOCK / 4] __attribute__((aligned(32)));
     uint32_t want = stereo ? 2 * CH_BLOCK : CH_BLOCK;
@@ -102,8 +124,10 @@ feed(uint32_t offset) {
         snd_adpcm_split(in, part[0], part[1], want);
         spu_memload(SPU_BASE + offset, part[0], CH_BLOCK);
         spu_memload(SPU_BASE + CH_BYTES + offset, part[1], CH_BLOCK);
+        listen_in(written / 2, (const uint8_t*)part[0], (const uint8_t*)part[1]);
     } else {
         spu_memload(SPU_BASE + offset, in, CH_BLOCK);
+        listen_in(written / 2, (const uint8_t*)in, NULL);
     }
 }
 
@@ -115,9 +139,11 @@ bgm_main(void* param) {
     for (int i = 0; i < 6 && !stop; i++) {
         ring_fill();
     }
+    ear[0] = ear[1] = (adpcm){0, 127};
+    heard_open();
     uint32_t written = 0; /* samples given to the chip since the start */
     for (uint32_t o = 0; o < CH_BYTES; o += CH_BLOCK, written += CH_BLOCK * 2) {
-        feed(o);
+        feed(written);
     }
     pair = (aica_pair){AICA_ADPCM, SPU_BASE, CH_BYTES, CH_SAMPLES, rate, stereo};
     aica_pair_attenuate(0);
@@ -126,7 +152,8 @@ bgm_main(void* param) {
     int64_t drift = 0; /* samples: what the chip is ahead of the clock */
     while (!stop) {
         ring_fill();
-        int64_t played = (int64_t)((timer_us_gettime64() - t0) * rate / 1000000u) + drift;
+        const uint64_t now = timer_us_gettime64();
+        int64_t played = (int64_t)((now - t0) * rate / 1000000u) + drift;
         uint32_t clock_pos = (uint32_t)played & (CH_SAMPLES - 1);
         int32_t off = (int32_t)((aica_pair_position(&pair, clock_pos) - clock_pos) & (CH_SAMPLES - 1));
         off = off >= CH_SAMPLES / 2 ? off - CH_SAMPLES : off;
@@ -137,11 +164,13 @@ bgm_main(void* param) {
             written = (uint32_t)((played + CH_BLOCK * 4) & ~(int64_t)(CH_BLOCK * 2 - 1));
         }
         while (!stop && (int64_t)written + CH_BLOCK * 2 + 64 <= played + CH_SAMPLES) {
-            feed((written & (CH_SAMPLES - 1)) / 2);
+            feed(written);
             written += CH_BLOCK * 2;
         }
+        heard_note(now, played / 2, written / 2, rate / 2);
         thd_sleep(FILE_RING - ring_level >= FILE_CHUNK ? 10 : 40);
     }
+    heard_note(0, 0, 0, 0);
     aica_pair_stop();
     return NULL;
 }

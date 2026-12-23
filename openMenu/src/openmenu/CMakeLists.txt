@@ -34,6 +34,7 @@ set(OPENMENU_SOURCES
         src/ui_internet.c
         src/ui_list.c
         src/radio_vis.c
+        src/visuals.c
         src/ui_radio.c
         src/ui_settings.c
         src/video.c
@@ -41,6 +42,7 @@ set(OPENMENU_SOURCES
         src/online.c
         src/backend/aica_pair.c
         src/backend/bgm.c
+        src/backend/heard.c
         src/backend/radio.c
         src/backend/radio_list.c
         src/backend/radio_proto.c

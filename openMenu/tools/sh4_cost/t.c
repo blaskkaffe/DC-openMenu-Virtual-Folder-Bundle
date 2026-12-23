@@ -178,7 +178,7 @@ survey_vis(int which) {
         if (f >= 90) cost_mark();
         rv_step(song + (f * 736) % (8192 - RV_SAMPLES), 44100, 1.0f / 60.0f);
         gfx_begin_frame(0xFF000000u, 0xFF000000u);
-        rv_draw(gfx_sink());
+        rv_draw(gfx_sink(), 1, 1);
         gfx_end_frame();
         if (f >= 90) cost_mark();
         tris = gfx_triangles() > tris ? gfx_triangles() : tris;

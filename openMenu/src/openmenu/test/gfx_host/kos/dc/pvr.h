@@ -101,6 +101,7 @@ void* pvr_vertbuf_tail(pvr_list_t list);
 void pvr_vertbuf_written(pvr_list_t list, size_t amt);
 int pvr_wait_ready(void);
 int pvr_get_stats(pvr_stats_t* stat);
+static inline void pvr_set_zclip(float z) { (void)z; }
 void pvr_set_bg_color(float r, float g, float b);
 void pvr_scene_begin(void);
 int pvr_list_begin(pvr_list_t list);

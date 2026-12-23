@@ -4,7 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <arch/timer.h>
 #include <kos/fs.h>
 
 #include <bios_audio.h>
@@ -17,6 +16,7 @@
 #include "radio_vis.h"
 #include "sound.h"
 #include "ui_radio.h"
+#include "visuals.h"
 
 #define WHITE 0xFFFFFFFFu
 #define YELLOW 0xFFF0E060u
@@ -67,15 +67,10 @@ static int notice_frames;
 static unsigned frame;
 static int list_icon = -1;
 
-/* the visualizer */
-#define VIS_AUTO 128 /* np_visualizer(): they change by themselves */
-#define VIS_EVERY 40.0f /* seconds, then */
+/* the visualizer over the whole screen */
 #define VIS_TEXT 240 /* frames the texts stay after a button or a new song */
-static int vis_on, vis_which, vis_auto, vis_text;
-static float vis_age;
-static uint64_t vis_us;
+static int vis_on, vis_text;
 static char vis_title[128];
-static int vis_tile[RV_TILES] = {-1, -1, -1, -1};
 
 static void
 say(const char* text) {
@@ -242,35 +237,15 @@ urd_open(bmenu* m, int pal) {
 /* ---- the visualizer ---- */
 
 static void
-vis_show(int which) {
-    vis_which = (which + rv_count()) % rv_count();
-    rv_start(vis_which);
-    vis_age = 0;
-}
-
-static void
 vis_begin(void) {
-    unsigned short* px = malloc(RV_TILE * RV_TILE * sizeof(*px));
-    for (int i = 0; px && i < RV_TILES; i++) {
-        if (vis_tile[i] < 0 || !gfx_dyn_valid(vis_tile[i])) {
-            rv_make_tile(px, i);
-            vis_tile[i] = gfx_dyn_create(px, RV_TILE, RV_TILE);
-        }
-    }
-    free(px);
-    vis_auto = np_visualizer() & VIS_AUTO;
-    const int saved = np_visualizer() & (VIS_AUTO - 1);
-    vis_show(saved < rv_count() ? saved : 0);
     vis_on = 1;
     vis_text = VIS_TEXT;
-    vis_us = timer_us_gettime64();
 }
 
 static void
 vis_end(void) {
     vis_on = 0;
-    gfx_decal_override(RV_TEXLIST, -1);
-    np_set_visualizer(vis_which | vis_auto);
+    vs_save();
 }
 
 int
@@ -280,17 +255,6 @@ urd_full_screen(void) {
 
 static void
 vis_sync(void) {
-    static int16_t pcm[RV_SAMPLES] __attribute__((aligned(32)));
-    const uint64_t now = timer_us_gettime64();
-    const float dt = (float)(unsigned)(now - vis_us > 1000000 ? 1000000 : now - vis_us) * 1e-6f;
-    vis_us = now;
-    const int hz = radio_heard(pcm, RV_SAMPLES);
-    vis_age += dt;
-    if (vis_auto && hz && vis_age > VIS_EVERY) {
-        vis_show(vis_which + 1);
-    }
-    rv_step(pcm, hz, dt);
-    gfx_decal_override(RV_TEXLIST, vis_tile[rv_tile()]);
     if (strcmp(vis_title, st.title) != 0) {
         memcpy(vis_title, st.title, sizeof(vis_title));
         vis_text = VIS_TEXT;
@@ -408,13 +372,12 @@ handle_vis(button_t b, int busy) {
         case BTN_LEFT:
         case BTN_RIGHT:
             sound_sfx(BAUDIO_SFX_CURSOR);
-            vis_show(vis_which + (b == BTN_LEFT ? -1 : 1));
+            vs_choose(vs_which() + (b == BTN_LEFT ? -1 : 1));
             return 1;
         case BTN_X:
             sound_sfx(BAUDIO_SFX_CONFIRM);
-            vis_auto ^= VIS_AUTO;
-            vis_age = 0;
-            say(vis_auto ? "Changes every 40 seconds" : "Stays on this one");
+            vs_set_auto(!vs_auto());
+            say(vs_auto() ? "Changes every 40 seconds" : "Stays on this one");
             return 1;
         case BTN_A:
             sound_sfx(BAUDIO_SFX_CONFIRM);
@@ -642,7 +605,7 @@ draw_list(void) {
 static void
 draw_vis(void) {
     char line[80];
-    rv_draw(gfx_sink());
+    vs_draw(1, gfx_sink());
     if (list_open) {
         draw_list();
         return;
@@ -653,10 +616,10 @@ draw_vis(void) {
     if (vis_text || notice_frames) {
         const float y = 408.0f;
         gfx_pane(TOP_X, y - 6.0f, TOP_W, 62.0f, PANE_Z, BSCENE_PANE_ARGB);
-        gfx_text(rv_name(vis_which), TOP_X + 16.0f, y, TEXT_Z, YELLOW, 1);
-        snprintf(line, sizeof(line), "%d/%d", vis_which + 1, rv_count());
+        gfx_text(rv_name(vs_which()), TOP_X + 16.0f, y, TEXT_Z, YELLOW, 1);
+        snprintf(line, sizeof(line), "%d/%d", vs_which() + 1, rv_count());
         gfx_text(line, TOP_X + TOP_W - 16.0f - (float)gfx_text_width(line), y, TEXT_Z, GREY, 1);
-        gfx_text(notice_frames ? notice : vis_auto ? "Left/Right: next  X: stay  B: back" : "Left/Right: next  X: change  B: back", TOP_X + 16.0f, y + 26.0f, TEXT_Z,
+        gfx_text(notice_frames ? notice : vs_auto() ? "Left/Right: next  X: stay  B: back" : "Left/Right: next  X: change  B: back", TOP_X + 16.0f, y + 26.0f, TEXT_Z,
                  notice_frames ? YELLOW : GREY, 1);
     }
 }

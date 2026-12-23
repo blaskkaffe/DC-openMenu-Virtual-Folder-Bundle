@@ -2,7 +2,7 @@
 # Plays the test station's streams with the real player and checks what would be heard. Needs gcc, python3 with numpy, ffmpeg.
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d); trap 'kill $S 2>/dev/null' EXIT
-gcc -std=gnu17 -O1 -g -Wall -fsanitize=${SAN:-address,undefined} -Itest/radio_stub -Isrc -Isrc/backend -I../bios_rom/include -I../../external/minimp3 test/radio_play_test.c src/backend/radio.c \
+gcc -std=gnu17 -O1 -g -Wall -fsanitize=${SAN:-address,undefined} -Itest/radio_stub -Isrc -Isrc/backend -I../bios_rom/include -I../../external/minimp3 test/radio_play_test.c src/backend/radio.c src/backend/heard.c \
     src/backend/radio_list.c src/backend/radio_proto.c -lpthread -lm -o "$T/play" || exit 1
 ffmpeg -loglevel error -y -f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+20*t)*t)|0.4*sin(2*PI*(900-9*t)*t)':d=40:s=44100" -b:a 128k "$T/a.mp3"
 ffmpeg -loglevel error -y -i "$T/a.mp3" -f s16le "$T/a.raw"

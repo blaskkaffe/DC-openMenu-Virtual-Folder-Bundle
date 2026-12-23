@@ -4,7 +4,7 @@
  *
  *   cd openMenu/src
  *   gcc -O2 -w -DBIOS_FONT_ROM=host_font -DGFX_REGION_BYTE=host_region -include openmenu/test/gfx_host/host_font.h -o ui_shot \
- *       openmenu/test/gfx_host/ui_shot.c openmenu/src/gfx.c openmenu/src/ui_radio.c openmenu/src/radio_vis.c openmenu/src/netprefs.c openmenu/src/backend/radio_list.c \
+ *       openmenu/test/gfx_host/ui_shot.c openmenu/src/gfx.c openmenu/src/bg_palette.c openmenu/src/ui_radio.c openmenu/src/radio_vis.c openmenu/src/visuals.c openmenu/src/netprefs.c openmenu/src/backend/radio_list.c \
  *       bios_engine/src/[a-z]*.c bios_engine/src/case_models/[a-z]*.c bios_rom/src/[a-z]*.c -Iopenmenu/test/gfx_host/kos -I../external/uthash/include \
  *       -Ibios_engine/include -Ibios_rom/include -Iopenmenu_shared/include -Iopenmenu/src -Iopenmenu/src/backend -lm
  *   ./ui_shot dc_boot.bin <folder>       writes <folder>/radio_*.ppm
@@ -23,13 +23,16 @@
 #include <kos/thread.h>
 
 #include <backend/dat_format.h>
+#include <bios_list.h>
 #include <bios_menu.h>
 #include <bios_rom.h>
 
 #include "backend/dcnow_net.h"
 #include "backend/radio.h"
+#include "bg_palette.h"
 #include "gfx.h"
 #include "radio_vis.h"
+#include "visuals.h"
 #include "ui_radio.h"
 
 unsigned char host_font[0x100000], host_region = 1;
@@ -173,7 +176,7 @@ void radio_status(radio_status_t* o) { *o = rs; }
 void radio_set_volume(int v) { vol = v < 0 ? 0 : v > 100 ? 100 : v; }
 int radio_volume(void) { return vol; }
 /* Something like music: 120 beats a minute with a kick, a bass line, chords, a melody and hats. */
-int radio_heard(int16_t* out, int n) {
+int heard_now(int16_t* out, int n) {
     if (rs.state != RADIO_PLAYING) { memset(out, 0, n * 2); return 0; }
     static const float bass[4] = {55, 65.4f, 49, 73.4f}, tune[8] = {440, 523, 659, 587, 523, 784, 659, 494};
     for (int i = 0; i < n; i++) {
@@ -191,14 +194,24 @@ int radio_heard(int16_t* out, int n) {
 
 static bmenu menu;
 static unsigned most;
+static enum { RADIO, MAIN, LIST } where;
+static blist list;
+static int back_colour, dark;
 static void frames(int n) {
     while (n--) {
         skip = n > 0; clock_us += 16683;
-        bmenu_update(&menu); urd_sync();
-        uint32_t t, b; dcbg_gradient(&menu.bg, &t, &b); if (urd_full_screen()) t = b = 0xFF000000u;
-        gfx_set_autosort(1); gfx_begin_frame(t, b);
-        if (!urd_full_screen()) bscene_draw_background(&menu.bg, gfx_sink());
-        urd_draw(); gfx_end_frame();
+        const int full = where == RADIO && urd_full_screen();
+        bmenu_update(&menu);
+        if (where == RADIO) urd_sync();
+        uint32_t t, b; dcbg_gradient(&menu.bg, &t, &b); bg_palette_apply(back_colour, dark, &t, &b); if (full) t = b = 0xFF000000u;
+        gfx_set_autosort(1); menu.hw_autosort = 1;
+        vs_tick(full); gfx_set_ground_far(!full && vs_background()); gfx_begin_frame(t, b);
+        if (!full && vs_background() < 2) bscene_draw_background(&menu.bg, gfx_sink());
+        if (!full && vs_background()) vs_draw(0, gfx_sink());
+        if (where == RADIO) urd_draw();
+        if (where == MAIN) bmenu_draw_objects(&menu, gfx_sink());
+        if (where == LIST) { list.disc_number = 0; blist_sync(&list); blist_draw(&list, gfx_sink()); }
+        gfx_end_frame();
         gfx_stats gs; gfx_stats_take(&gs); most = gs.vertices > most ? gs.vertices : most;
     }
 }
@@ -242,5 +255,17 @@ int main(int argc, char** argv) {
         press("R");
     }
     press("S"); frames(2); shot(argv[2], "e_visualizer_list");
+    /* behind the menu */
+    static const char* const titles[] = {"Shenmue II", "Crazy Taxi 2", "Sonic Adventure 2", "Jet Set Radio", "Skies of Arcadia", "Power Stone 2", "Soul Calibur", "Rez", "Ikaruga"};
+    static const char* const icons[] = {"Play", "File", "Radio", "Settings"};
+    press("BBB"); frames(60); shot(argv[2], "f_behind_player");
+    where = MAIN; bmenu_show_main(&menu, 0);
+    for (int i = 0; i < 4; i++) gfx_set_label((uint16_t)BMENU_ID_ICON(i), icons[i]);
+    gfx_set_label(BMENU_ID_HEADER, "23/12/2026 18:27");
+    for (int i = 0; i < rv_count(); i++) { char name[40]; vs_choose(i); frames(300); snprintf(name, sizeof(name), "main_%02d", i + 1); shot(argv[2], name); }
+    where = LIST; blist_open(&list, &menu, 7, 300); blist_goto(&list, 10);
+    for (int i = 0; i < 7; i++) gfx_set_label((uint16_t)BLIST_TEXT_ID(i), titles[i]);
+    for (int i = 0; i < rv_count(); i++) { char name[40]; vs_choose(i); frames(300); snprintf(name, sizeof(name), "list_%02d", i + 1); shot(argv[2], name); }
+    rs.state = RADIO_OFF; frames(260); shot(argv[2], "g_waves_again");
     return 0;
 }

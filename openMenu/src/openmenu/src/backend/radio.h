@@ -7,8 +7,6 @@
  */
 #pragma once
 
-#include <stdint.h>
-
 #include "radio_list.h"
 
 enum { RADIO_OFF, RADIO_WAITING /* for the console to be online */, RADIO_CONNECTING, RADIO_BUFFERING, RADIO_PLAYING, RADIO_FAILED };
@@ -31,9 +29,5 @@ void radio_status(radio_status_t* out);
 void radio_set_volume(int percent); /* 0..100 */
 int radio_volume(void);
 void radio_shutdown(void); /* before another program starts and before the connection is taken down: threads and sockets are gone after it */
-
-/* What comes out of the speakers now, `n` samples of it mixed to mono (for the visualizers). Returns the sample rate, or 0 and silence when
- * nothing plays. n at most 2048. */
-int radio_heard(int16_t* out, int n);
 
 int radio_has_sound(void); /* a station is chosen: the background music stays silent */

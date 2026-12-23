@@ -19,7 +19,8 @@ const char* rv_name(int which);
 void rv_start(int which);
 /* Once per frame: what is heard now (`hz` 0: nothing), `dt` seconds since the last one. */
 void rv_step(const int16_t pcm[RV_SAMPLES], int hz, float dt);
-void rv_draw(const bscene_sink* sink);
+/* `depth` 1: 1/w between 0.0001 and 0.14, in front of the BIOS's background; less puts all of it farther away. `alpha` 1: as it is. */
+void rv_draw(const bscene_sink* sink, float depth, float alpha);
 /* A tile with bright edges, for the walls (ARGB4444, RV_TILE square); four looks, rv_tile() is the one to show now (it changes on beats). */
 void rv_make_tile(uint16_t* px, int look);
 int rv_tile(void);

@@ -47,6 +47,7 @@
 
 /* Settings page text lines (bios_page): left aligned, label then a value column */
 #define BG_Z 0.001f /* 1/w of the gradient quad: behind everything (the clouds are at ~0.0026) */
+#define BG_Z_FAR 0.00001f /* gfx_set_ground_far(): the visualizers are at 0.000015 to 0.0022 */
 #define TEXT_Z_BIAS 0.00002f
 
 typedef struct {
@@ -2698,6 +2699,14 @@ gfx_pane(float x, float y, float w, float h, float z, uint32_t argb) {
 
 /* ---- Frames ------------------------------------------------------------------------------ */
 
+static float ground_z = BG_Z;
+
+void
+gfx_set_ground_far(int on) {
+    ground_z = on ? BG_Z_FAR : BG_Z;
+    pvr_set_zclip(on ? BG_Z_FAR / 2 : 0.0001f); /* KOS's plane behind everything: it hides what is farther (0.0001 is KOS's own value) */
+}
+
 void
 gfx_begin_frame(uint32_t top, uint32_t bottom) {
     frame_no++;
@@ -2733,10 +2742,10 @@ gfx_begin_frame(uint32_t top, uint32_t bottom) {
     cxt.gen.culling = PVR_CULLING_NONE;
     submit_header(&cxt);
     aspect_bypass = 1;
-    send_vertex(0.0f, 0.0f, BG_Z, 0, 0, top, 0);
-    send_vertex(640.0f, 0.0f, BG_Z, 0, 0, top, 0);
-    send_vertex(0.0f, 480.0f, BG_Z, 0, 0, bottom, 0);
-    send_vertex(640.0f, 480.0f, BG_Z, 0, 0, bottom, 1);
+    send_vertex(0.0f, 0.0f, ground_z, 0, 0, top, 0);
+    send_vertex(640.0f, 0.0f, ground_z, 0, 0, top, 0);
+    send_vertex(0.0f, 480.0f, ground_z, 0, 0, bottom, 0);
+    send_vertex(640.0f, 480.0f, ground_z, 0, 0, bottom, 1);
     aspect_bypass = 0;
     cmd_flush();
     pvr_list_finish();

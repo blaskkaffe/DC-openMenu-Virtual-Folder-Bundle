@@ -247,6 +247,22 @@ listen(const int16_t* pcm, int hz, float dt) {
 /* ---- drawing ------------------------------------------------------------------------------------------------------------ */
 
 static const bscene_sink* out;
+static float out_depth;
+static int out_alpha; /* of 256 */
+
+/* Everything goes through here; changes the corners it is given. */
+static void
+emit(bscene_vtx* v, int n, bscene_texref tex) {
+    for (int i = 0; i < n; i++) {
+        v[i].invw *= out_depth;
+    }
+    if (out_alpha < 256) {
+        for (int i = 0; i < n; i++) {
+            v[i].argb = (v[i].argb & 0x00FFFFFFu) | ((v[i].argb >> 24) * (uint32_t)out_alpha >> 8) << 24;
+        }
+    }
+    out->strip(out->user, v, n, tex);
+}
 static float flat_z; /* each flat piece a little in front of the one before: the PVR sorts by depth */
 
 static void
@@ -255,9 +271,9 @@ box2(float x, float y, float w, float h, uint32_t top, uint32_t bottom) {
         return;
     }
     flat_z += 2e-6f;
-    const bscene_vtx v[4] = {{x, y, flat_z, 0, 0, top, 0}, {x + w, y, flat_z, 0, 0, top, 0}, {x, y + h, flat_z, 0, 0, bottom, 0}, {x + w, y + h, flat_z, 0, 0, bottom, 0}};
+    bscene_vtx v[4] = {{x, y, flat_z, 0, 0, top, 0}, {x + w, y, flat_z, 0, 0, top, 0}, {x, y + h, flat_z, 0, 0, bottom, 0}, {x + w, y + h, flat_z, 0, 0, bottom, 0}};
     const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
-    out->strip(out->user, v, 4, none);
+    emit(v, 4, none);
 }
 
 static void
@@ -363,7 +379,7 @@ box3(v3 c, v3 ax, v3 ay, float hx, float hy, float hz, uint32_t col) {
             continue;
         }
         v[0].argb = v[1].argb = v[2].argb = v[3].argb = dimmed(col, light[s]);
-        out->strip(out->user, v, 4, tile);
+        emit(v, 4, tile);
     }
 }
 
@@ -399,7 +415,7 @@ net_add(const v3* p, const uint32_t* col) {
             s[n] = b[i], s[n].u = (float)i, s[n++].v = 1;
         } else {
             if (n >= 4 && on_screen(s, n)) {
-                out->strip(out->user, s, n, tile);
+                emit(s, n, tile);
             }
             n = 0;
         }
@@ -445,7 +461,7 @@ line2(const float* x, const float* y, int n, float half, const uint32_t* c) {
             v[2 * i] = (bscene_vtx){x[i], y[i], flat_z, 0, 0, c[i], 0};
             v[2 * i + 1] = (bscene_vtx){x[i], y[i] + (side ? half : -half), flat_z, 0, 0, with_alpha(c[i], 0), 0};
         }
-        out->strip(out->user, v, 2 * n, none);
+        emit(v, 2 * n, none);
     }
 }
 
@@ -483,7 +499,7 @@ d_line(void) {
         v[2 * k] = (bscene_vtx){x[k], y[k], flat_z, 0, 0, with_alpha(c[k], 0.35f), 0};
         v[2 * k + 1] = (bscene_vtx){x[k], 430.0f, flat_z, 0, 0, with_alpha(c[k], 0), 0};
     }
-    out->strip(out->user, v, 2 * N, none);
+    emit(v, 2 * N, none);
     line2(x, y, N, 12, c);
     line2(x, y, N, 3, c);
 }
@@ -520,7 +536,7 @@ circle2(float cx, float cy, float r, float half, uint32_t c) {
         v[2 * i] = (bscene_vtx){cx + cs[i] * (r - half), cy + sn[i] * (r - half), flat_z, 0, 0, c, 0};
         v[2 * i + 1] = (bscene_vtx){cx + cs[i] * (r + half), cy + sn[i] * (r + half), flat_z, 0, 0, c, 0};
     }
-    out->strip(out->user, v, 82, none);
+    emit(v, 82, none);
 }
 static void
 d_beat_rings(void) {
@@ -1241,7 +1257,7 @@ tri3(v3 a, v3 b, v3 c, uint32_t col) {
     if (project(a, &v[0]) & project(b, &v[1]) & project(c, &v[2]) && on_screen(v, 3)) {
         v[0].u = 0.5f, v[0].v = 0, v[1].u = 0, v[1].v = 1, v[2].u = 1, v[2].v = 1;
         v[0].argb = v[1].argb = v[2].argb = col;
-        out->strip(out->user, v, 3, tile);
+        emit(v, 3, tile);
     }
 }
 static void
@@ -1340,8 +1356,10 @@ rv_step(const int16_t pcm[RV_SAMPLES], int hz, float dt) {
 }
 
 void
-rv_draw(const bscene_sink* sink) {
+rv_draw(const bscene_sink* sink, float depth, float alpha) {
     out = sink;
+    out_depth = depth;
+    out_alpha = (int)(alpha * 256.0f);
     flat_z = 0.003f;
     all[running].draw();
 }

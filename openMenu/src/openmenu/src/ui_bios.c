@@ -57,6 +57,7 @@
 #include <bios_cdplayer.h>
 #include "ui_list.h"
 #include "ui_radio.h"
+#include "visuals.h"
 #include "bg_palette.h"
 #include "ui_settings.h"
 #include "video.h"
@@ -2275,6 +2276,18 @@ draw_report(void) {
     }
 }
 
+/* Behind every screen: the BIOS's waves, or while music plays the visualizer. */
+static void
+draw_background(const bscene_sink* sink) {
+    const int v = vs_background();
+    if (v < 2) {
+        bscene_draw_background(&menu.bg, sink);
+    }
+    if (v) {
+        vs_draw(0, sink);
+    }
+}
+
 static void
 draw_frame(void) {
     uint32_t top, bottom;
@@ -2308,6 +2321,9 @@ draw_frame(void) {
         int hw = gfx_set_autosort(screen == SCREEN_MAIN ? (debug_iso == 4 ? 0 : GFX_MAIN_AUTOSORT) : 1);
         menu.hw_autosort = hw; /* not sorted by the PVR: the CPU sorter takes over */
     }
+    const int full = screen == SCREEN_RADIO && urd_full_screen();
+    vs_tick(full);
+    gfx_set_ground_far(!full && vs_background());
     gfx_begin_frame(top, bottom);
     gfx_text_front_only((svmu_active() ? svmu_line_count() : win_lines()) >= WINDOW_LARGE);
     uint64_t t1 = timer_us_gettime64();
@@ -2316,20 +2332,20 @@ draw_frame(void) {
     if (screen == SCREEN_MAIN) {
         const bscene_sink* ms = debug_iso == 5 ? &null_sink : gfx_sink();
         if (debug_iso != 1 && debug_iso != 3) {
-            bscene_draw_background(&menu.bg, ms);
+            draw_background(ms);
         }
         phase_us[1] += timer_us_gettime64() - t1;
         if (debug_iso != 2 && debug_iso != 3) {
             bmenu_draw_objects(&menu, ms);
         }
     } else if (screen == SCREEN_SETTINGS) {
-        bscene_draw_background(&menu.bg, gfx_sink());
+        draw_background(gfx_sink());
         draw_settings();
     } else if (screen == SCREEN_DATETIME) {
-        bscene_draw_background(&menu.bg, gfx_sink());
+        draw_background(gfx_sink());
         draw_datetime();
     } else if (screen == SCREEN_FILE) {
-        bscene_draw_background(&menu.bg, gfx_sink());
+        draw_background(gfx_sink());
         uif_draw();
         if (vmu_menu_open) {
             draw_vmu_menu();
@@ -2338,18 +2354,18 @@ draw_frame(void) {
             draw_browse();
         }
     } else if (screen == SCREEN_MUSIC) {
-        bscene_draw_background(&menu.bg, gfx_sink());
+        draw_background(gfx_sink());
         bcd_draw(&cdp, gfx_sink());
     } else if (screen == SCREEN_INTERNET) {
-        bscene_draw_background(&menu.bg, gfx_sink());
+        draw_background(gfx_sink());
         uin_draw();
     } else if (screen == SCREEN_RADIO) {
         if (!urd_full_screen()) {
-            bscene_draw_background(&menu.bg, gfx_sink());
+            draw_background(gfx_sink());
         }
         urd_draw();
     } else {
-        bscene_draw_background(&menu.bg, gfx_sink());
+        draw_background(gfx_sink());
         if (screen == SCREEN_GAMES) {
             draw_games();
             if (recent_open) {

@@ -18,6 +18,7 @@
 #include <sys/socket.h>
 
 #include "aica_pair.h"
+#include "heard.h"
 #include "radio.h"
 
 /* ---- the chip ---- */
@@ -104,12 +105,12 @@ dc99_net_open(const char* host, int port, volatile int* stop) {
     return fd;
 }
 
-/* radio_heard() gives what the chip is playing: how far off (samples), or -1 when it is something else */
+/* heard_now() gives what the chip is playing: how far off (samples), or -1 when it is something else */
 static int
 heard_off(void) {
     int16_t pcm[1024];
     const int64_t at = chip_at();
-    if (!radio_heard(pcm, 1024) || !on) return 0;
+    if (!heard_now(pcm, 1024) || !on) return 0;
     for (int d = 0; d < 1200; d++) {
         for (int s = -1; s < 2; s += 2) {
             int i = 0;
@@ -149,7 +150,7 @@ main(int argc, char** argv) { /* <url> <seconds> <file> */
         usleep(16667);
         if (argc > 4 && f % 40 == 39) radio_play(&s); /* zapping */
     }
-    printf("radio_heard: at most %d samples off, %d times something else\n", worst, lost);
+    printf("heard_now: at most %d samples off, %d times something else\n", worst, lost);
     assert(argc > 4 || lost <= 2); /* the sound may stop between the two looks */
     const uint64_t t0 = timer_ms_gettime64();
     radio_shutdown();

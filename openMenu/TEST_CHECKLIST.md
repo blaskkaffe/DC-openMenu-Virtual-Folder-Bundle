@@ -323,4 +323,8 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] X: they change by themselves; B goes back to the player; the last one is there again after a restart
 - [ ] START: the station list over the picture; choosing one keeps the visualizer
 - [ ] The music does not break up in Landscape, Pipe and Objects (the heaviest)
+- [ ] Behind the menu: with the radio (or Play BGM) on, the visualizer takes the place of the waves on every screen; texts still easy to read?
+- [ ] No picture errors there (missing background, a visualizer in front of menu parts, black areas)
+- [ ] Fps on the main menu and while scrolling the game list with Landscape behind it
+- [ ] The waves come back about 3 seconds after the music stops
 - [ ] A slow line (modem): what does it do with a 128 kbps station? =>
