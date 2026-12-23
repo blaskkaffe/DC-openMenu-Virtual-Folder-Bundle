@@ -179,7 +179,6 @@ gfx_txr_load(const void* src, pvr_ptr_t dst, size_t n) {
 
 static void *op_dma_buf, *tr_dma_buf;
 static int cur_list_op = 1; /* the list pvr_prim() sends to now: 1 = OP, 0 = TR */
-static unsigned frame_bytes[2]; /* sent so far this frame, per list: never past a buffer half (KOS only asserts) */
 
 /* ---- Setup -------------------------------------------------------------------- */
 
@@ -792,15 +791,18 @@ static rom_tex* get_rom_texture_uncached(bscene_texref ref);
 static void
 upload_argb4444(const unsigned short* px, int w, int h, rom_tex* g) {
     size_t size = ((size_t)w * (size_t)h * 2u + 31u) & ~(size_t)31u;
-    void* staging = memalign(32, size);
-    pvr_ptr_t ptr = staging ? pvr_mem_malloc(size) : NULL;
+    const int direct = !((uintptr_t)px & 31u) && size == (size_t)w * (size_t)h * 2u; /* as the upload wants it: no copy */
+    void* staging = direct ? NULL : memalign(32, size);
+    pvr_ptr_t ptr = direct || staging ? pvr_mem_malloc(size) : NULL;
     if (!ptr) {
         free(staging);
         return;
     }
-    memset(staging, 0, size);
-    memcpy(staging, px, (size_t)w * (size_t)h * 2u);
-    gfx_txr_load(staging, ptr, size);
+    if (staging) {
+        memset(staging, 0, size);
+        memcpy(staging, px, (size_t)w * (size_t)h * 2u);
+    }
+    gfx_txr_load(direct ? (const void*)px : staging, ptr, size);
     free(staging);
     g->ptr = ptr;
     g->w = w;
@@ -996,6 +998,20 @@ pack4444_dither(float r, float g, float b, int x, int y) {
         c[i] = c[i] > 15u ? 15u : c[i];
     }
     return (unsigned short)(0xF000u | c[0] << 8 | c[1] << 4 | c[2]);
+}
+
+/* pack4444_dither for whole 0..255 colours, without its divisions: v / 17 = v * 241 >> 12, and the part over that level against the
+ * threshold (n + 0.5) / 16 in integers (never equal: one side is even, the other odd). */
+static unsigned short
+pack4444_dither_rgb(const uint8_t* rgb, int x, int y) {
+    static const unsigned char bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    const unsigned t = 17u * (2u * bayer[y & 3][x & 3] + 1u);
+    unsigned out = 0xFu;
+    for (int i = 0; i < 3; i++) {
+        const unsigned lo = (rgb[i] * 241u) >> 12;
+        out = out << 4 | (lo + ((rgb[i] - lo * 17u) * 32u > t ? 1u : 0u)); /* 255 is level 15 exactly: never more */
+    }
+    return (unsigned short)out;
 }
 
 /* pack4444_dither with an alpha (0..1). */
@@ -1375,11 +1391,12 @@ spine_ra(int kind) {
 /* rgb into px, the box x0..x1, y0..y1 (exclusive ends) */
 static void
 spine_pack(const uint8_t* rgb, int kind, unsigned short* px, int x0, int y0, int x1, int y1) {
+    const int pal = kind % SPINE_KINDS == SPINE_PAL;
     for (int y = y0; y < y1; y++) {
         for (int x = x0; x < x1; x++) {
             const int i = y * SPINE_W + x;
-            const float r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
-            px[i] = kind % SPINE_KINDS == SPINE_PAL ? pack4444_dither(r, g, b, x, y) : pack4444(r, g, b);
+            const uint8_t* p = &rgb[i * 3];
+            px[i] = pal ? pack4444_dither_rgb(p, x, y) : pack4444((float)p[0], (float)p[1], (float)p[2]);
         }
     }
 }
@@ -1582,26 +1599,39 @@ spine_texture(int kind) {
     if (!victim) {
         return spine_plain_texture(kind); /* all in use on the screen: not now */
     }
-    uint8_t* rgb = malloc((size_t)W * H * 3);
-    unsigned short* px = rgb ? malloc(sizeof(unsigned short) * W * H) : NULL;
+    /* the working copy stays: only what the last title covered is put back (all of it for another kind of case) */
+    static uint8_t* rgb;
+    static unsigned short* px;
+    static int work_kind = -1;
+    static int box[4];
     if (!px) {
-        free(rgb);
-        return spine_plain_texture(kind);
+        rgb = rgb ? rgb : malloc((size_t)W * H * 3);
+        px = rgb ? memalign(32, sizeof(unsigned short) * W * H) : NULL;
+        if (!px) {
+            return spine_plain_texture(kind);
+        }
     }
     spine_made_frame = frame_no;
-    memcpy(rgb, base, (size_t)W * H * 3);
-    memcpy(px, spine_base_px[kind], sizeof(unsigned short) * W * H);
-    int box[4] = {W, H, 0, 0};
+    if (work_kind != kind) {
+        memcpy(rgb, base, (size_t)W * H * 3);
+        memcpy(px, spine_base_px[kind], sizeof(unsigned short) * W * H);
+        work_kind = kind;
+    } else {
+        for (int y = box[1]; y < box[3]; y++) {
+            const int at = y * W + box[0], n = box[2] - box[0];
+            memcpy(&rgb[at * 3], &base[at * 3], (size_t)n * 3);
+            memcpy(&px[at], &spine_base_px[kind][at], (size_t)n * sizeof(unsigned short));
+        }
+    }
+    box[0] = W, box[1] = H, box[2] = box[3] = 0;
     spine_text(rgb, kind, spine_title, 296.0f, 212.0f, 0.95f, spine_col[kind % SPINE_KINDS][2], box);
     spine_text(rgb, kind, spine_code, 84.0f, 52.0f, 0.62f, spine_col[kind % SPINE_KINDS][6], box);
     spine_pack(rgb, kind, px, box[0], box[1], box[2], box[3]);
-    free(rgb);
-    if (victim->tex.valid) {
-        pvr_mem_free(victim->tex.ptr);
+    if (victim->tex.valid) { /* the same size: into the picture it replaces */
+        gfx_txr_load(px, victim->tex.ptr, sizeof(unsigned short) * W * H);
+    } else {
+        upload_argb4444(px, W, H, &victim->tex);
     }
-    memset(victim, 0, sizeof(*victim));
-    upload_argb4444(px, W, H, &victim->tex);
-    free(px);
     if (!victim->tex.valid) {
         return spine_plain_texture(kind);
     }
@@ -1767,38 +1797,68 @@ gfx_load_logo(const char* path) {
 
 /* ---- Submission --------------------------------------------------------------------- */
 
-/* Headers and vertices are collected here and sent with a few large pvr_prim() calls: each call
- * locks the store queues, which cost more than the triangles themselves when done per polygon. */
+/* Headers and vertices of a list. With vertex DMA they are written where they are sent from, in KOS's buffer for the list (collected here
+ * and handed to pvr_prim() they were copied once more, two cache lines a vertex). Without it they are collected and sent with a few large
+ * pvr_prim() calls: each call locks the store queues, which cost more than the triangles themselves when done per polygon. */
 #define CMD_SLOTS 2048
-static pvr_vertex_t cmdbuf[CMD_SLOTS] __attribute__((aligned(32)));
-static int cmd_n;
+static pvr_vertex_t cmd_own[CMD_SLOTS] __attribute__((aligned(32)));
+static pvr_vertex_t* cmdbuf = cmd_own;
+static int cmd_n, cmd_slots = CMD_SLOTS;
+static int cmd_direct; /* cmdbuf is KOS's buffer */
+
+/* A slot of cmdbuf is about to be written whole: its cache line need not be read from memory first. */
+#if defined(_arch_dreamcast) && !defined(GFX_HOST_TEST)
+#define CMD_CLAIM(p) __asm__ volatile("movca.l r0,@%0" : : "r"(p) : "memory")
+#else
+#define CMD_CLAIM(p) ((void)(p))
+#endif
+
+/* After pvr_list_begin(): where the commands of this list go. */
+static void
+cmd_begin(void) {
+    cmd_n = 0;
+    cmdbuf = cmd_own;
+    cmd_slots = CMD_SLOTS;
+    cmd_direct = 0;
+#if GFX_VERTEX_DMA
+    if (tr_dma_buf) {
+        /* KOS ends the list with a block of its own */
+        cmd_slots = (int)((cur_list_op ? OP_DMA_BYTES : TR_DMA_BYTES) / 2 / sizeof(pvr_vertex_t)) - 4;
+        cmdbuf = (pvr_vertex_t*)pvr_vertbuf_tail(cur_list_op ? PVR_LIST_OP_POLY : PVR_LIST_TR_POLY);
+        cmd_direct = 1;
+    }
+#endif
+}
 
 static void
 cmd_flush(void) {
     if (cmd_n) {
         uint64_t t0 = timer_us_gettime64();
+        stats.vertices += (unsigned)cmd_n;
 #if GFX_VERTEX_DMA
+        if (cmd_direct) {
+            pvr_vertbuf_written(cur_list_op ? PVR_LIST_OP_POLY : PVR_LIST_TR_POLY, (size_t)cmd_n * sizeof(pvr_vertex_t));
+            /* the end of the list, or its buffer is full: what still comes is dropped rather than run over the buffer */
+            cmdbuf = cmd_own;
+            cmd_slots = CMD_SLOTS;
+            cmd_direct = 0;
+            cmd_n = 0;
+            return;
+        }
         if (tr_dma_buf) {
-            unsigned bytes = (unsigned)cmd_n * (unsigned)sizeof(pvr_vertex_t);
-            int op = cur_list_op;
-            unsigned room = op ? OP_DMA_BYTES / 2 : TR_DMA_BYTES / 2;
-            if (frame_bytes[op] + bytes + 128u > room) {
-                cmd_n = 0; /* this frame's list is full: drop the rest rather than run over the buffer */
-                return;
-            }
-            frame_bytes[op] += bytes;
+            cmd_n = 0;
+            return;
         }
 #endif
         pvr_prim(cmdbuf, cmd_n * (int)sizeof(pvr_vertex_t));
         stats.ta_us += (unsigned)(timer_us_gettime64() - t0);
-        stats.vertices += (unsigned)cmd_n;
         cmd_n = 0;
     }
 }
 
 static void
 cmd_reserve(int slots) {
-    if (cmd_n + slots > CMD_SLOTS) {
+    if (cmd_n + slots > cmd_slots) {
         cmd_flush();
     }
 }
@@ -1900,6 +1960,7 @@ put_vertex(float x, float y, float z, float u, float v, uint32_t argb, uint32_t 
     }
     cmd_reserve(1);
     pvr_vertex_t* vert = &cmdbuf[cmd_n++];
+    CMD_CLAIM(vert);
     vert->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
     vert->x = x;
     vert->y = y;
@@ -2194,12 +2255,13 @@ sink_strip(void* user, const bscene_vtx* v, int n, bscene_texref ref) {
     const uint32_t offset_mask = tex ? 0xFFFFFFFFu : 0u;
     while (n > 0) {
         cmd_reserve(1);
-        int k = CMD_SLOTS - cmd_n;
+        int k = cmd_slots - cmd_n;
         if (k > n) {
             k = n;
         }
         pvr_vertex_t* vert = &cmdbuf[cmd_n];
         for (int i = 0; i < k; i++, v++, vert++) {
+            CMD_CLAIM(vert);
             vert->flags = PVR_CMD_VERTEX;
             vert->x = aspect_bypass ? v->x : 320.0f + (v->x - 320.0f) * aspect_x;
             vert->y = v->y;
@@ -2375,10 +2437,23 @@ get_text_texture(const char* str) {
     victim->used = btext_width(victim->str);
     victim->last_frame = frame_no;
 
-    memset(text_canvas, 0, (size_t)w * GFX_LINE_H * 2);
-    /* the BIOS way: glyphs drawn with double thickness and a built-in shade (no drop shadow needed) */
+    /* the BIOS way: glyphs drawn with double thickness and a built-in shade (no drop shadow needed). Only the columns that are ever drawn
+     * (`used` and the 3 a glyph sticks out) are cleared and uploaded: a title of 30 letters sits in a picture 512 wide. */
+    int cols = (victim->used + 4 + 15) & ~15; /* 32 byte pieces */
+    if (cols > w) {
+        cols = w;
+    }
+    for (int row = 0; row < GFX_LINE_H; row++) {
+        memset(&text_canvas[row * w], 0, (size_t)cols * 2);
+    }
     btext_draw(text_canvas, w, GFX_LINE_H, 0, 0, BIOS_FONT_ROM, victim->str, 0xFFFF);
-    gfx_txr_load(text_canvas, victim->ptr, (size_t)w * GFX_LINE_H * 2);
+    if (cols * 4 > w * 3) {
+        gfx_txr_load(text_canvas, victim->ptr, (size_t)w * GFX_LINE_H * 2);
+    } else {
+        for (int row = 0; row < GFX_LINE_H; row++) {
+            gfx_txr_load(&text_canvas[row * w], (uint8_t*)victim->ptr + (size_t)(row * w) * 2, (size_t)cols * 2);
+        }
+    }
     stats.text_uploads++;
     return victim;
 }
@@ -2651,9 +2726,9 @@ gfx_begin_frame(uint32_t top, uint32_t bottom) {
     pvr_scene_begin();
 
     pvr_poly_cxt_t cxt;
-    frame_bytes[0] = frame_bytes[1] = 0;
     cur_list_op = 1;
     pvr_list_begin(PVR_LIST_OP_POLY);
+    cmd_begin();
     pvr_poly_cxt_col(&cxt, PVR_LIST_OP_POLY);
     cxt.gen.culling = PVR_CULLING_NONE;
     submit_header(&cxt);
@@ -2668,6 +2743,7 @@ gfx_begin_frame(uint32_t top, uint32_t bottom) {
 
     cur_list_op = 0;
     pvr_list_begin(PVR_LIST_TR_POLY);
+    cmd_begin();
     hdr_valid = 0;
     on_top = 0;
     on_top_lift = 0.0f;

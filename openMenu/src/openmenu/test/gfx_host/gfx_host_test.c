@@ -292,6 +292,21 @@ pvr_prim(const void* data, size_t size) {
     return 0;
 }
 
+/* The DMA buffers of KOS: written in place, listed when they are handed over */
+static uint32_t vertbuf[1 << 18] __attribute__((aligned(32)));
+
+void*
+pvr_vertbuf_tail(pvr_list_t list) {
+    (void)list;
+    return vertbuf;
+}
+
+void
+pvr_vertbuf_written(pvr_list_t list, size_t amt) {
+    (void)list;
+    pvr_prim(vertbuf, amt);
+}
+
 int
 pvr_wait_ready(void) {
     return 0;

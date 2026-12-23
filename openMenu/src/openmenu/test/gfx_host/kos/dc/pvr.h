@@ -97,6 +97,8 @@ void pvr_poly_cxt_col(pvr_poly_cxt_t* dst, pvr_list_t list);
 void pvr_poly_cxt_txr(pvr_poly_cxt_t* dst, pvr_list_t list, int textureformat, int tw, int th, pvr_ptr_t textureaddr, int filtering);
 void pvr_poly_compile(pvr_poly_hdr_t* dst, const pvr_poly_cxt_t* src);
 int pvr_prim(const void* data, size_t size);
+void* pvr_vertbuf_tail(pvr_list_t list);
+void pvr_vertbuf_written(pvr_list_t list, size_t amt);
 int pvr_wait_ready(void);
 int pvr_get_stats(pvr_stats_t* stat);
 void pvr_set_bg_color(float r, float g, float b);

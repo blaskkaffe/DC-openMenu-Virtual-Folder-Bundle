@@ -69,6 +69,7 @@ set(OPENMENU_SOURCES
 )
 
 add_executable(openmenu ${OPENMENU_SOURCES})
+set_source_files_properties(src/gfx.c PROPERTIES COMPILE_OPTIONS "-fbuiltin;-fno-math-errno") # as bios_engine
 
 set(GFX_PRESORT 1 CACHE STRING "Draw translucent polygons in submission order instead of PVR autosort")
 target_compile_definitions(openmenu PRIVATE GFX_PRESORT=${GFX_PRESORT})

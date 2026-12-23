@@ -25,25 +25,48 @@ put(uint16_t* canvas, int stride, int height, int x, int y, uint16_t v) {
     }
 }
 
-void
-btext_blit(uint16_t* canvas, int stride, int height, int x, int y, const uint8_t* glyph, uint16_t colour) {
-    uint16_t shade = btext_shade(colour);
-    for (int row = 0; row < BTEXT_GLYPH_H; row += 2) {
-        const uint8_t* g = glyph + (row / 2) * 3;
-        uint32_t bits = ((uint32_t)g[0] << 16) | ((uint32_t)g[1] << 8) | g[2];
-        for (int half = 0; half < 2; half++) {
-            for (int col = 0; col < BTEXT_GLYPH_W; col++) {
-                if (bits & (0x800000u >> (half * BTEXT_GLYPH_W + col))) {
-                    int px = x + col, py = y + row + half;
-                    put(canvas, stride, height, px, py, colour);
-                    put(canvas, stride, height, px + 1, py, colour);
-                    put(canvas, stride, height, px, py + 1, colour);
-                    put(canvas, stride, height, px + 1, py + 1, shade);
-                    put(canvas, stride, height, px + 2, py + 1, shade);
+/* A glyph the BIOS way: every pixel twice as wide, a copy of it one line lower and a shade to the lower right. Pixel by pixel that is
+ * five writes each (put() of the colour at (x, y), (x + 1, y), (x, y + 1), then the shade at (x + 1, y + 1), (x + 2, y + 1)), and the
+ * colour always wins over the shade. So each line of the result is two masks of this line and the one above. bits[row] holds the glyph's
+ * line, its leftmost pixel in bit 31. */
+static void
+blit_rows(uint16_t* canvas, int stride, int height, int x, int y, const uint32_t* bits, int rows, int cols, uint16_t colour) {
+    const uint16_t shade = btext_shade(colour);
+    const int whole = x >= 0 && y >= 0 && x + cols + 2 <= stride && y + rows + 1 <= height;
+    uint32_t above = 0;
+    for (int row = 0; row <= rows; row++) {
+        const uint32_t line = row < rows ? bits[row] : 0;
+        uint32_t c = line | (line >> 1) | above, s = ((above >> 1) | (above >> 2)) & ~c;
+        above = line;
+        if (whole) {
+            uint16_t* o = &canvas[(y + row) * stride + x];
+            for (; c | s; c <<= 1, s <<= 1, o++) {
+                if (c & 0x80000000u) {
+                    *o = colour;
+                } else if (s & 0x80000000u) {
+                    *o = shade;
+                }
+            }
+        } else {
+            for (int px = x; c | s; c <<= 1, s <<= 1, px++) {
+                if ((c | s) & 0x80000000u) {
+                    put(canvas, stride, height, px, y + row, (c & 0x80000000u) ? colour : shade);
                 }
             }
         }
     }
+}
+
+void
+btext_blit(uint16_t* canvas, int stride, int height, int x, int y, const uint8_t* glyph, uint16_t colour) {
+    uint32_t bits[BTEXT_GLYPH_H];
+    for (int row = 0; row < BTEXT_GLYPH_H; row += 2) { /* two lines of 12 pixels in three bytes */
+        const uint8_t* g = glyph + (row / 2) * 3;
+        const uint32_t two = ((uint32_t)g[0] << 24) | ((uint32_t)g[1] << 16) | ((uint32_t)g[2] << 8);
+        bits[row] = two & 0xFFF00000u;
+        bits[row + 1] = (two << BTEXT_GLYPH_W) & 0xFFF00000u;
+    }
+    blit_rows(canvas, stride, height, x, y, bits, BTEXT_GLYPH_H, BTEXT_GLYPH_W, colour);
 }
 
 int
@@ -112,20 +135,11 @@ btext_blit24(uint16_t* canvas, int stride, int height, int x, int y, const uint8
     if (!g) {
         return;
     }
-    uint16_t shade = btext_shade(colour);
+    uint32_t bits[BTEXT_SYMBOL_W];
     for (int row = 0; row < BTEXT_SYMBOL_W; row++) {
-        uint32_t bits = ((uint32_t)g[row * 3] << 16) | ((uint32_t)g[row * 3 + 1] << 8) | g[row * 3 + 2];
-        for (int col = 0; col < BTEXT_SYMBOL_W; col++) {
-            if (bits & (0x800000u >> col)) {
-                int px = x + col, py = y + row;
-                put(canvas, stride, height, px, py, colour);
-                put(canvas, stride, height, px + 1, py, colour);
-                put(canvas, stride, height, px, py + 1, colour);
-                put(canvas, stride, height, px + 1, py + 1, shade);
-                put(canvas, stride, height, px + 2, py + 1, shade);
-            }
-        }
+        bits[row] = ((uint32_t)g[row * 3] << 24) | ((uint32_t)g[row * 3 + 1] << 16) | ((uint32_t)g[row * 3 + 2] << 8);
     }
+    blit_rows(canvas, stride, height, x, y, bits, BTEXT_SYMBOL_W, BTEXT_SYMBOL_W, colour);
 }
 
 void

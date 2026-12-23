@@ -1,0 +1,42 @@
+--- a/target/sh4/translate.c	2024-03-04 18:48:16.000000000 +0100
++++ a/target/sh4/translate.c	2026-12-23 09:49:30.669546394 +0100
+@@ -379,9 +379,7 @@
+     }
+ 
+ #define CHECK_FPSCR_PR_1 \
+-    if (!(ctx->tbflags & FPSCR_PR)) {       \
+-        goto do_illegal;                    \
+-    }
++
+ 
+ #define CHECK_SH4A \
+     if (!(ctx->features & SH_FEATURE_SH4A)) { \
+@@ -1748,6 +1746,10 @@
+         CHECK_FPU_ENABLED
+         CHECK_FPSCR_PR_1
+         {
++            if (!(ctx->opcode & 0x0100)) { /* fsca FPUL,DRn */
++                gen_helper_fsca(tcg_env, tcg_constant_i32(((ctx->opcode >> 8) & 14) + ((ctx->tbflags & FPSCR_FR) ? 16 : 0)));
++                return;
++            }
+             if ((ctx->opcode & 0x0300) != 0x0100) {
+                 goto do_illegal;
+             }
+--- a/target/sh4/helper.h	2024-03-04 18:48:16.000000000 +0100
++++ a/target/sh4/helper.h	2026-12-23 09:49:21.978562920 +0100
+@@ -41,3 +41,5 @@
+ DEF_HELPER_FLAGS_2(ftrc_DT, TCG_CALL_NO_WG, i32, env, f64)
+ DEF_HELPER_3(fipr, void, env, i32, i32)
+ DEF_HELPER_2(ftrv, void, env, i32)
++DEF_HELPER_2(fsca, void, env, i32)
++DEF_HELPER_2(fsrra, void, env, i32)
+--- a/target/sh4/op_helper.c	2024-03-04 18:48:16.000000000 +0100
++++ a/target/sh4/op_helper.c	2026-12-23 09:49:21.978926721 +0100
+@@ -490,3 +490,7 @@
+         env->fregs[bank_vector + i] = r[i];
+     }
+ }
++
++#include <math.h>
++void helper_fsca(CPUSH4State *env, uint32_t n) { double a = (env->fpul & 0xffff) * (6.283185307179586 / 65536.0); union { float f; float32 i; } u; u.f = sin(a); env->fregs[n] = u.i; u.f = cos(a); env->fregs[n + 1] = u.i; }
++void helper_fsrra(CPUSH4State *env, uint32_t n) { union { float f; float32 i; } u; u.i = env->fregs[n]; u.f = 1.0f / sqrtf(u.f); env->fregs[n] = u.i; }

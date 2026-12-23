@@ -4,6 +4,7 @@
 #include "bios_scene.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,14 +23,21 @@
 #define STRIP_INNER 0x80 /* (bios_models) inside a case: not in its semi-transparent second copy */
 #define STRIP_ENV 0x40 /* environment mapping: u, v come from the vertex normal, not from the file */
 
-/* Per-object scratch for projected vertices (the engine is single threaded). */
-static float scratch_x[MAX_MESH_VERTS], scratch_y[MAX_MESH_VERTS], scratch_w[MAX_MESH_VERTS];
-static float scratch_d[MAX_MESH_VERTS]; /* d = max(0, -(L.N)) per vertex (1 when the vertex has no normal) */
-static float scratch_eu[MAX_MESH_VERTS], scratch_ev[MAX_MESH_VERTS]; /* environment map u, v per vertex */
-static uint8_t scratch_ok[MAX_MESH_VERTS];
-/* Lit colours of the strip being drawn, per vertex: a vertex is shared by up to three triangles of a strip
- * (and by neighbouring strips of the same material), so its colour is worked out once. */
-static uint32_t lit_stamp[MAX_MESH_VERTS], lit_argb[MAX_MESH_VERTS], lit_oargb[MAX_MESH_VERTS];
+/* Per-object scratch for the vertices of the mesh being drawn (the engine is single threaded). One record a vertex, the size of a cache
+ * line: as an array per value (4096 floats = 16 KB, the whole data cache of the SH-4, which is direct mapped) every value of a vertex fell
+ * on the same line and threw the one before out: most of the scene's time was cache misses. */
+typedef struct {
+    float x, y, w; /* on the screen; w is 1/w */
+    float d;       /* max(0, -(L.N)) (1 when the vertex has no normal) */
+    /* the lit colours for the strip being drawn: a vertex is shared by up to three triangles of a strip (and by neighbouring strips of the
+     * same material), so they are worked out once; valid while stamp is lit_now */
+    uint32_t argb, oargb, stamp;
+    uint32_t ok;   /* in front of the camera */
+} scratch_vertex;
+static scratch_vertex scratch[MAX_MESH_VERTS] __attribute__((aligned(32)));
+static struct {
+    float u, v;
+} scratch_env[MAX_MESH_VERTS]; /* environment map u, v per vertex */
 static uint32_t lit_now;
 
 void
@@ -152,12 +160,13 @@ typedef struct {
     uint32_t panel_accent;
     uint32_t header_bar_argb;
     int ovr_n;
-    struct {
+    struct { /* last: only the ones in use are written and compared (KEY_BYTES) */
         int node, poly;
         uint32_t argb;
         int lit;
     } ovr[BSCENE_OVR_MAX];
 } draw_key;
+#define KEY_BYTES(k) (offsetof(draw_key, ovr) + (size_t)(k)->ovr_n * sizeof((k)->ovr[0]))
 
 typedef struct {
     int first, n; /* vertices in cache_vpool */
@@ -166,7 +175,6 @@ typedef struct {
 
 typedef struct {
     draw_key key;
-    uint32_t hash;
     int first, count;
     int valid;
 } cache_entry;
@@ -176,23 +184,32 @@ static int cache_vpool_n;
 static cached_run cache_runs[CACHE_RUNS];
 static int cache_runs_n;
 static cache_entry cache_entries[CACHE_ENTRIES];
+static uint32_t cache_hash[CACHE_ENTRIES]; /* the entries' hashes side by side: the search touches a few cache lines, not every entry */
 static int cache_entry_n;
 static int cache_disabled;
 
-/* Drawing states seen before: only a state that is drawn a second time is kept (an object that moves every frame
- * would only fill the pool). Keyed by the state's hash, so objects built on the fly (panels, rows) count too. */
+/* Drawing states seen before: only a state that was drawn in the frame before too is kept. An object that moves every frame would only
+ * fill the pool, and so would one that loops (the selected icon comes by the same states again a second or two later): the pool was full
+ * every few hundred milliseconds then, and the frame that emptied it drew everything anew, long enough to miss a refresh. Keyed by the
+ * state's hash, so objects built on the fly (panels, rows) count too. */
 #define SEEN_SLOTS 512
-static uint32_t seen[SEEN_SLOTS]; /* hash | 1, 0 = free */
+static struct {
+    uint32_t key; /* hash | 1, 0 = free */
+    uint32_t frame;
+} seen[SEEN_SLOTS];
 static int seen_n;
+static uint32_t draw_frame_no; /* counts the backgrounds: one a frame on every screen */
 
 static int
 seen_before(uint32_t hash) {
     uint32_t key = hash | 1u, i = (hash >> 1) & (SEEN_SLOTS - 1);
     for (;;) {
-        if (seen[i] == key) {
-            return 1;
+        if (seen[i].key == key) {
+            const uint32_t ago = draw_frame_no - seen[i].frame;
+            seen[i].frame = draw_frame_no;
+            return ago <= 1;
         }
-        if (!seen[i]) {
+        if (!seen[i].key) {
             break;
         }
         i = (i + 1) & (SEEN_SLOTS - 1);
@@ -202,7 +219,8 @@ seen_before(uint32_t hash) {
         seen_n = 0;
         i = (hash >> 1) & (SEEN_SLOTS - 1);
     }
-    seen[i] = key;
+    seen[i].key = key;
+    seen[i].frame = draw_frame_no;
     seen_n++;
     return 0;
 }
@@ -240,7 +258,7 @@ static uint32_t
 key_hash(const draw_key* k) {
     const uint32_t* w = (const uint32_t*)k;
     uint32_t h = 2166136261u;
-    for (size_t i = 0; i < sizeof(*k) / 4; i++) {
+    for (size_t i = 0; i < KEY_BYTES(k) / 4; i++) {
         h = (h ^ w[i]) * 16777619u;
     }
     return h;
@@ -248,7 +266,7 @@ key_hash(const draw_key* k) {
 
 static void
 make_key(const bscene* s, const bvm_obj* o, const float scl[3], const float* offs, draw_key* k) {
-    memset(k, 0, sizeof(*k));
+    memset(k, 0, offsetof(draw_key, ovr));
     k->flags = o->flags;
     k->model = o->model;
     k->motion = (o->flags & BVM_F_MOTION) ? o->motion : 0;
@@ -693,7 +711,8 @@ transform_mesh(const bscene* s, const nj_mesh* mesh, const nj_mat4* m) {
     /* Transform and project every vertex once; triangles only index into this. */
     for (int i = 0; i < mesh->nverts; i++) {
         const nj_vertex* vx = &mesh->verts[i];
-        scratch_ok[i] = 0;
+        scratch_vertex* sv = &scratch[i];
+        sv->ok = 0;
         if (vx->valid) {
             nj_vec3 src = vx->pos;
             if (s->panel_on) { /* 37 vertices per corner: 0 top left, 1 top right, 2 bottom right, 3 bottom left */
@@ -752,8 +771,8 @@ transform_mesh(const bscene* s, const nj_mesh* mesh, const nj_mat4* m) {
                 src.y = src.y > c ? src.y + d : (src.y < -c ? src.y - d : src.y * (c + d) / c);
             }
             nj_vec3 w = nj_mat_apply(m, src);
-            scratch_ok[i] = (uint8_t)bscene_project(w, &scratch_x[i], &scratch_y[i], &scratch_w[i]);
-            scratch_w[i] *= s->invw_mul;
+            sv->ok = (uint32_t)bscene_project(w, &sv->x, &sv->y, &sv->w);
+            sv->w *= s->invw_mul;
             {
                 /* 0x8C0989D8 with the light (0, 0, -1) in view space: d = max(0, nz) of the transformed normal,
                  * not renormalised (the object's scale counts) */
@@ -765,10 +784,10 @@ transform_mesh(const bscene* s, const nj_mesh* mesh, const nj_mat4* m) {
                 if (s->fit_kind == 2 && i >= 40) {
                     d = 0.85f * m->m[2][2]; /* the flattened tabs: lit like the face next to them, or the stretched fan shows a shaded wedge */
                 }
-                scratch_d[i] = s->fullbright ? 1.0f : d;
+                sv->d = s->fullbright ? 1.0f : d;
             }
             if (!any_env) {
-                /* nothing reads scratch_eu / scratch_ev */
+                /* nothing reads scratch_env */
             } else if (vx->has_nrm) {
                 /* the normal in view space picks the point of the picture (a sphere map) */
                 float nx = m->m[0][0] * vx->nrm.x + m->m[0][1] * vx->nrm.y + m->m[0][2] * vx->nrm.z;
@@ -779,10 +798,10 @@ transform_mesh(const bscene* s, const nj_mesh* mesh, const nj_mat4* m) {
                     nx /= len;
                     ny /= len;
                 }
-                scratch_eu[i] = 0.5f + 0.5f * nx;
-                scratch_ev[i] = 0.5f - 0.5f * ny;
+                scratch_env[i].u = 0.5f + 0.5f * nx;
+                scratch_env[i].v = 0.5f - 0.5f * ny;
             } else {
-                scratch_eu[i] = scratch_ev[i] = 0.5f;
+                scratch_env[i].u = scratch_env[i].v = 0.5f;
             }
         }
     }
@@ -847,7 +866,9 @@ draw_polys(const bscene* s, const bvm_obj* o, int n, const nj_mesh* mesh, const 
         int cull = !(poly->strip_flags & STRIP_DOUBLE_SIDED);
         const int use_lit = lit && poly->has_diffuse && !forced && !s->fullbright;
         if (++lit_now == 0) { /* stamps wrapped: forget them all */
-            memset(lit_stamp, 0, sizeof(lit_stamp));
+            for (int i = 0; i < MAX_MESH_VERTS; i++) {
+                scratch[i].stamp = 0;
+            }
             lit_now = 1;
         }
         run_n = 0;
@@ -856,13 +877,14 @@ draw_polys(const bscene* s, const bvm_obj* o, int n, const nj_mesh* mesh, const 
             int ok = 1;
             for (int k = 0; k < 3 && ok; k++) {
                 const nj_corner* c = &poly->corners[t * 3 + k];
-                ok = scratch_ok[c->idx];
-                v[k].x = scratch_x[c->idx];
-                v[k].y = scratch_y[c->idx];
-                v[k].invw = scratch_w[c->idx];
+                scratch_vertex* sv = &scratch[c->idx];
+                ok = (int)sv->ok;
+                v[k].x = sv->x;
+                v[k].y = sv->y;
+                v[k].invw = sv->w;
                 if (poly->strip_flags & STRIP_ENV) {
-                    v[k].u = scratch_eu[c->idx];
-                    v[k].v = scratch_ev[c->idx];
+                    v[k].u = scratch_env[c->idx].u;
+                    v[k].v = scratch_env[c->idx].v;
                 } else {
                     v[k].u = c->u;
                     v[k].v = c->v;
@@ -874,13 +896,13 @@ draw_polys(const bscene* s, const bvm_obj* o, int n, const nj_mesh* mesh, const 
                 }
                 v[k].oargb = 0;
                 if (use_lit && mesh->verts[c->idx].has_nrm) {
-                    if (lit_stamp[c->idx] != lit_now) {
-                        lit_stamp[c->idx] = lit_now;
-                        lit_argb[c->idx] = bios_lit(mat, amb_on, scratch_d[c->idx]);
-                        lit_oargb[c->idx] = spec_on ? bios_offset(poly->specular, scratch_d[c->idx]) : 0;
+                    if (sv->stamp != lit_now) {
+                        sv->stamp = lit_now;
+                        sv->argb = bios_lit(mat, amb_on, sv->d);
+                        sv->oargb = spec_on ? bios_offset(poly->specular, sv->d) : 0;
                     }
-                    v[k].argb = lit_argb[c->idx];
-                    v[k].oargb = lit_oargb[c->idx];
+                    v[k].argb = sv->argb;
+                    v[k].oargb = sv->oargb;
                 } else {
                     v[k].argb = base;
                 }
@@ -956,7 +978,7 @@ static int
 cache_replay(const draw_key* key, uint32_t hash, const bscene_sink* sink) {
     for (int i = 0; i < cache_entry_n; i++) {
         const cache_entry* e = &cache_entries[i];
-        if (e->valid && e->hash == hash && !memcmp(&e->key, key, sizeof(*key))) {
+        if (cache_hash[i] == hash && e->valid && !memcmp(&e->key, key, KEY_BYTES(key))) {
             for (int t = 0; t < e->count; t++) {
                 const cached_run* cr = &cache_runs[e->first + t];
                 emit_strip(sink, &cache_vpool[cr->first], cr->n, cr->tex);
@@ -975,8 +997,8 @@ draw_model_captured(bscene* s, const bvm_obj* o, const nj_mat4* obj_m, const flo
         cache_flush();
     }
     cache_entry* ce = &cache_entries[cache_entry_n++];
-    ce->key = *key;
-    ce->hash = hash;
+    memcpy(&ce->key, key, KEY_BYTES(key));
+    cache_hash[ce - cache_entries] = hash;
     ce->valid = 0;
     ce->first = cache_runs_n;
     cap_out = sink;
@@ -1156,6 +1178,7 @@ draw_mesh(const dcbg_mesh* m, const dcbg_obj* o, const bscene_sink* sink) {
 
 void
 bscene_draw_background(const dcbg_state* bg, const bscene_sink* sink) {
+    draw_frame_no++;
     draw_mesh(&bg->swirl, &bg->swirl_obj, sink); /* object 0x120, drawn first (higher priority value) */
     draw_mesh(&bg->water, &bg->water_obj, sink); /* object 0x121 */
 }

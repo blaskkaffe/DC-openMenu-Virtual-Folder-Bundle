@@ -412,6 +412,33 @@ earlier frame send their kept triangles again instead of being transformed, lit 
 (`bscene_cache_*`, checked against uncached drawing frame by frame in `bios_engine_test`). Doubling the icons and
 the per-vertex lighting had tripled the main menu's cost; that is what dropped it to 20 fps.
 
+### Cache misses (2026-12)
+
+Counting instructions missed the larger half of the cost. `tools/sh4_cost/` counts both: it runs the engine and `gfx.c` as compiled by the
+console's compiler in an emulator that models the SH-4's two caches (8 KB code, 16 KB data, direct mapped). Milliseconds of a 200 MHz
+SH-4 by a simple cost model; for comparing builds, not a promise of a frame time. Worst = the slowest of 120 frames.
+
+| Screen | before | worst | now | worst |
+|---|---|---|---|---|
+| Main menu, at rest | 11.7 | 28.4 | 5.8 | 5.9 |
+| Main menu, changing icon | 8.8 | 13.1 | 4.9 | 7.8 |
+| Game list | 7.0 | 7.2 | 4.2 | 4.4 |
+| Game list, new page of titles | 7.5 | 15.8 | 4.6 | 8.8 |
+| Case with a new title | 3.6 | 13.7 | 2.4 | 8.7 |
+| Settings | 4.6 | 10.5 | 2.8 | 2.8 |
+| File card grid | 6.5 | 6.6 | 4.0 | 4.1 |
+| CD player | 9.6 | 20.7 | 5.0 | 5.3 |
+
+- The scene's scratch values per vertex were arrays of 4096 floats: 16 KB each, the size of the data cache, so all values of one vertex
+  fell on the same cache line and pushed each other out. They are one record of 32 bytes now.
+- The kept triangles (`bscene_cache_*`): only what looked the same in the frame before is kept. The selected icon's looping motion filled
+  the pool, and about three times a second the frame that emptied it drew everything anew (the "worst" column): a dropped frame.
+- Vertices go straight into KOS's DMA buffer (`pvr_vertbuf_tail`), not into a buffer of ours that pvr_prim() copies.
+- The second layer of an icon that moves is sent as strips, each vertex projected once.
+- Letters are drawn a line at a time with bit masks, and only the columns a text uses are uploaded; a case's spine label only redraws what
+  the last title covered.
+All of it draws the same picture, bit for bit (`scene_dump`, `gfx_host_test`, `bios_preview`).
+
 Game list: the box art of the games next to the cursor is read ahead, and a new case waits up to 10 frames for
 its picture before flying in, so the front no longer pops in.
 

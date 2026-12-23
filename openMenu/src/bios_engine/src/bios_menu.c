@@ -176,26 +176,45 @@ bmenu_update(bmenu* m) {
 /* Each icon is drawn twice (0x200 + i and 0x300 + i): the same model, motion frame, rotation and colour, the second
  * one 0.117 units higher and 0.039 farther. The lighting depends on the normals only, so the second copy is the
  * first one's triangles projected again from the shifted position: no second transform and lighting. */
-#define TWIN_MAX 2048
-typedef struct {
-    bscene_vtx v[3];
+#define TWIN_VERTS 6144
+#define TWIN_RUNS 1024
+static bscene_vtx twin_v[TWIN_VERTS];
+static struct {
+    int n;
     bscene_texref tex;
-} twin_tri;
-static twin_tri twin_buf[TWIN_MAX];
-static int twin_n, twin_overflow;
+} twin_run[TWIN_RUNS];
+static int twin_n, twin_vn, twin_overflow;
 static const bscene_sink* twin_out;
 
 static void
-twin_triangle(void* user, const bscene_vtx v[3], bscene_texref tex) {
+twin_send(const bscene_vtx* v, int n, bscene_texref tex) {
+    if (twin_out->strip) {
+        twin_out->strip(twin_out->user, v, n, tex);
+    } else {
+        for (int k = 0; k + 2 < n; k++) {
+            twin_out->triangle(twin_out->user, &v[k], tex);
+        }
+    }
+}
+
+static void
+twin_strip(void* user, const bscene_vtx* v, int n, bscene_texref tex) {
     (void)user;
-    if (twin_n < TWIN_MAX) {
-        memcpy(twin_buf[twin_n].v, v, sizeof(twin_buf[twin_n].v));
-        twin_buf[twin_n].tex = tex;
+    if (twin_n < TWIN_RUNS && twin_vn + n <= TWIN_VERTS) {
+        memcpy(&twin_v[twin_vn], v, sizeof(bscene_vtx) * (size_t)n);
+        twin_vn += n;
+        twin_run[twin_n].n = n;
+        twin_run[twin_n].tex = tex;
         twin_n++;
     } else {
         twin_overflow = 1;
     }
-    twin_out->triangle(twin_out->user, v, tex);
+    twin_send(v, n, tex);
+}
+
+static void
+twin_triangle(void* user, const bscene_vtx v[3], bscene_texref tex) {
+    twin_strip(user, v, 3, tex);
 }
 
 static int
@@ -218,33 +237,36 @@ twins(const bvm_obj* a, const bvm_obj* b) {
     return 1;
 }
 
-/* the captured triangles of `a`, seen from where `b` is */
+/* the captured strips of `a`, seen from where `b` is (sent from the buffer: it is not needed again) */
 static void
-twin_replay(const bvm_obj* a, const bvm_obj* b, const bscene_sink* sink) {
+twin_replay(const bvm_obj* a, const bvm_obj* b) {
     const float dx = b->pos[0] - a->pos[0], dy = b->pos[1] - a->pos[1], dz = b->pos[2] - a->pos[2];
     const float half_w = BSCENE_SCREEN_W / 2, half_h = BSCENE_SCREEN_H / 2;
+    bscene_vtx* v = twin_v;
     for (int t = 0; t < twin_n; t++) {
-        bscene_vtx v[3];
-        int ok = 1;
-        for (int k = 0; k < 3; k++) {
-            const bscene_vtx* s = &twin_buf[t].v[k];
-            v[k] = *s;
+        const int n = twin_run[t].n;
+        int first = 0; /* of the piece whose vertices are all in front of the camera */
+        for (int k = 0; k < n; k++) {
             /* back to view space (z = -1 / invw), shift, project again */
-            float w = 1.0f / s->invw;
-            float x = (s->x - half_w) * w + BSCENE_FOCAL * dx, y = (half_h - s->y) * w + BSCENE_FOCAL * dy;
-            float nw = w - dz;
+            const float w = 1.0f / v[k].invw;
+            const float x = (v[k].x - half_w) * w + BSCENE_FOCAL * dx, y = (half_h - v[k].y) * w + BSCENE_FOCAL * dy;
+            const float nw = w - dz;
             if (nw < 1.0f) {
-                ok = 0;
-                break;
+                if (k - first >= 3) {
+                    twin_send(&v[first], k - first, twin_run[t].tex);
+                }
+                first = k + 1;
+                continue;
             }
-            float iw = 1.0f / nw;
+            const float iw = 1.0f / nw;
             v[k].x = half_w + x * iw;
             v[k].y = half_h - y * iw;
             v[k].invw = iw;
         }
-        if (ok) {
-            sink->triangle(sink->user, v, twin_buf[t].tex);
+        if (n - first >= 3) {
+            twin_send(&v[first], n - first, twin_run[t].tex);
         }
+        v += n;
     }
 }
 
@@ -264,7 +286,7 @@ bmenu_draw_objects(bmenu* m, const bscene_sink* sink) {
             if (done[oi]) {
                 continue;
             }
-            /* an icon of the first layer: draw it, then its twin of the second layer from the same triangles */
+            /* an icon of the first layer: draw it, then its twin of the second layer from the same strips */
             const bvm_obj* twin = NULL;
             int twin_index = -1;
             /* only for an icon that moves: one at rest comes out of the scene's triangle cache already */
@@ -282,15 +304,15 @@ bmenu_draw_objects(bmenu* m, const bscene_sink* sink) {
                 bscene_draw_object(&m->scene, o, to);
                 continue;
             }
-            bscene_sink cap = {NULL, twin_triangle, to->text, NULL, NULL};
+            bscene_sink cap = {NULL, twin_triangle, to->text, twin_strip, NULL};
             twin_out = to;
-            twin_n = 0;
+            twin_n = twin_vn = 0;
             twin_overflow = 0;
             bscene_draw_object(&m->scene, o, &cap);
             if (twin_overflow) {
                 bscene_draw_object(&m->scene, twin, to);
             } else {
-                twin_replay(o, twin, to);
+                twin_replay(o, twin);
             }
             done[twin_index] = 1;
         }
