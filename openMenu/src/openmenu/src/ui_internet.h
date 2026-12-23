@@ -1,4 +1,4 @@
-/* ui_internet: the Internet screen. It is a sheet behind the main menu's grey bar: START (or the Internet icon) lets the bar slide down to the
+/* ui_internet: the Internet screen. It is a sheet behind the main menu's grey bar: START lets the bar slide down to the
  * bottom of the screen and the sheet comes with it (ui_bios.c moves it), START or B pushes it up again. Tabs at the top pick the page
  * (Online, Play, Events, Chat, Settings; Left/Right), X switches between the two lists of a page, A acts, Y stars. */
 #pragma once

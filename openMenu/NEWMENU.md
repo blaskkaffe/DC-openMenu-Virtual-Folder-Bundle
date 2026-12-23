@@ -282,8 +282,7 @@ browsing of single saves inside the menu: to move a single save one uses the BIO
 
 ## Internet screen layout (ui_internet.c)
 
-The screen is a sheet behind the main menu's grey bar. START on the main menu (or A on the Internet icon, X in the radio, a click on the
-bar) lets the bar slide down to the bottom of the screen in 26 frames, and the sheet comes down with it over the menu; START or B (or a
+The screen is a sheet behind the main menu's grey bar. START on the main menu (or X in the radio, a click on the bar) lets the bar slide down to the bottom of the screen in 26 frames, and the sheet comes down with it over the menu; START or B (or a
 click on the bar) pushes it up again (`sheet_open`, `sheet_step`, `draw_sheet` in `ui_bios.c`; `gfx_set_shift_y`). Its objects are in a menu of
 their own (`net_menu`), the main menu stays as it is under it. With Online features off START only says so.
 
@@ -382,7 +381,7 @@ BACK marker: selectable on the game list, Settings (BIOS cursor table 0x8C037D70
   console the controller, VMU and clock were seen behind their pills. The pills' 1/w is multiplied by `BMENU_PILL_DEPTH` (0.95,
   `bios_menu.c`, through the object's `depth_mul`): lower in depth only, same place and size on the screen. To go back to the
   BIOS's own depth set `BMENU_PILL_DEPTH` to 1.0f. The PC preview (per-pixel sorting) cannot show the difference well; judge it on
-  the console. The globe (Music while Online) is still 40 units back on purpose (`ui_bios.c`, `bmenu_set_icon_model`).
+  the console. The globe (once the Internet icon) is no longer on the main menu.
 - Game list, the orange pill of the selected row: it was squeezed along y (non-uniform scale), so its chamfered corners (0.4 units)
   were flatter than on the Settings page. It now keeps the Settings page's pill at full scale and only its middle band is made lower
   (`stretch_yc/yd/yx` for the pill in `blist_draw`, constants `PILL_HALF_H`, `PILL_STRAIGHT_Y`, `PILL_LEFT_X` in `bios_list.c`), the same
@@ -467,8 +466,8 @@ Preview: `bios_preview dc_boot.bin out.ppm 120 <cursor> -13` (`BIOS_PREVIEW_NODI
 
 ## Web radio
 
-Settings > Music button: CD player or Web radio. With Web radio the third icon of the main menu is "Radio" (it needs Online features, which
-the setting turns on; with them off the icon is the CD player again), and X in it opens the Internet screen.
+The main menu's Music icon opens it (the Internet has no icon of its own any more: START). It needs Online features; with them off, or with
+Settings > Music button on CD player, the icon opens the BIOS's CD player. X in the radio opens the Internet screen.
 
 The screen (`ui_radio.c`) is the BIOS's CD player: TRACK the station's number in its genre, TIME how long it has played, the buttons play,
 stop and step; the fifth opens the list (START too): genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in
@@ -522,6 +521,6 @@ mode, level L) with the same numbers as text, then B closes. A on the table clea
 ## Popup frame colours (rule)
 
 Every popup, keyboard and window panel takes the colour of the main-screen icon label of the screen it belongs to,
-as the BIOS does: Play orange, File green, Internet (and Music) blue, Settings magenta/red. Never reuse another
+as the BIOS does: Play orange, File green, Music and Internet blue, Settings magenta/red. Never reuse another
 screen's colour. In code: `screen_accent()` in ui_bios.c, `BMENU_ACCENT_*` in bios_menu.h, and
 `scene.object_panel_accent` for popups built from the BIOS popup panel (script 5), as ui_internet.c does.

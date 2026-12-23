@@ -303,8 +303,8 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Text everywhere looks as before (letters are drawn by new code): long titles that scroll, keyboard, popups
 - [ ] File screen, memory card grid, copy a save: nothing missing or flickering
 
-### Web radio (Settings > Music button > Web radio)
-- [ ] The third icon says Radio; A opens the CD player screen
+### Web radio (the Music icon, Online features on)
+- [ ] The third icon is the music note and says Music; A opens the radio; with Settings > Music button on CD player, the CD player
 - [ ] A on Play while offline: it goes online by itself, then the station plays (which connection: modem / BBA / W5500 / serial?)
 - [ ] The sound: clean, right pitch, left and right the right way round, menu sounds over it
 - [ ] Ten minutes of one station: no gaps, no slow drift into noise; which kbps the screen says =>
@@ -331,7 +331,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 
 ## Internet sheet (START on the main menu)
 - [ ] START slides the grey bar down with the Internet screen behind it; START or B slides it up again; smooth both ways? Too fast, too slow?
-- [ ] The Internet icon does the same; the radio's X too
+- [ ] X in the radio opens it too; there is no Internet icon any more
 - [ ] The five tabs with Left/Right; X switches events / news and IRC / KosNet
 - [ ] The first time: a pause before it moves?
 - [ ] The main menu under it is as it was after closing (icons, captions, clock)

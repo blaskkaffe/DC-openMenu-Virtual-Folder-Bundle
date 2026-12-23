@@ -131,8 +131,8 @@ static const row_def rows[] = {
     {0, UIS_ICON_PAD, "System", "Mouse scroll speed", "Speed of the mouse wheel", &sf_mouse_scroll_speed, MOUSE_SPEED_END + 1, mouse_speeds},
     {UIS_ACTION_SAVELOAD, UIS_ICON_VMU, "System", "Save/Load", "Settings to or from a memory card or the SD card", NULL, 0, NULL},
     /* the main branch's online (DC Now) setting, same values: Off, On, Auto-connect. While it is on, the third main
-     * menu icon is "Internet" instead of "Music". It stays here: the Internet screen only exists once it is on. */
-    {0, -1, "Internet", "Online features", "On: the Music icon becomes Internet", &sf_dcnow, DCNOW_END + 1, online_modes},
+     * Internet sheet can be opened (START on the main menu). It stays here: the Internet screen only exists once it is on. */
+    {0, -1, "Internet", "Online features", "On: START in the main menu: Internet", &sf_dcnow, DCNOW_END + 1, online_modes},
     {0, UIS_ICON_SOUND, "Internet", "Music button", "Web radio turns Online features on", &radio_var, 2, music_button_modes},
     {0, -1, "Other", "Card defaults", "Use DEFAULTS.INI [BIOSMENU] at start", &sf_honor_defaults, HONOR_DEFAULTS_END + 1,
      on_off},
@@ -388,10 +388,10 @@ uis_clock_migrate(void) {
     }
 }
 
-/* The Music button opens the web radio (with the online features off it is the CD player again). */
+/* The Music icon opens the web radio, unless the CD player was chosen or the online features are off. */
 int
 uis_radio(void) {
-    return (favorites_flags() & FORK_FLAG_RADIO) && sf_dcnow[0] != DCNOW_OFF;
+    return !(favorites_flags() & FORK_FLAG_CD_PLAYER) && sf_dcnow[0] != DCNOW_OFF;
 }
 
 int
@@ -459,7 +459,7 @@ set_row(int row, int choice) {
         return;
     }
     if (VALID(row) && rows[row].var == &radio_var && choice >= 0 && choice < rows[row].count) {
-        favorites_set_flags(choice ? favorites_flags() | FORK_FLAG_RADIO : favorites_flags() & ~(unsigned)FORK_FLAG_RADIO);
+        favorites_set_flags(choice ? favorites_flags() & ~(unsigned)FORK_FLAG_CD_PLAYER : favorites_flags() | FORK_FLAG_CD_PLAYER);
         if (choice && sf_dcnow[0] == DCNOW_OFF) {
             sf_dcnow[0] = DCNOW_ON; /* it needs a connection: made by hand or by the radio, not at every start */
         }

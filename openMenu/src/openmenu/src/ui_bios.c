@@ -87,18 +87,11 @@ static bmenu menu; /* (defined here for set_icon_labels; the same object further
 
 static const char* const icon_names[BMENU_ICONS] = {"Play", "File", "Music", "Settings"};
 
-/* The main menu's icon labels: the Music icon is "Internet" while the online features are on, manual or automatic
- * connect (Settings, Online). The Internet screen is still to come: the icon opens the music player for now. */
+/* The main menu's icon labels. Music opens the web radio or the CD player (uis_radio()); the Internet has no icon: START pulls it down. */
 static void
 set_icon_labels(void) {
     for (int i = 0; i < BMENU_ICONS; i++) {
-        gfx_set_label((uint16_t)BMENU_ID_ICON(i), i == ICON_MUSIC && sf_dcnow[0] != DCNOW_OFF ? (uis_radio() ? "Radio" : "Internet") : icon_names[i]);
-    }
-    /* and the icon is the globe (it turns while selected), not the music note, which the web radio keeps */
-    if (sf_dcnow[0] != DCNOW_OFF && !uis_radio()) {
-        bmenu_set_icon_model(&menu, ICON_MUSIC, BMODEL_GLOBE, 1.115f, -11.75f, -13.96f, 40.0f); /* 40 units back: behind the caption's pill */
-    } else {
-        bmenu_set_icon_model(&menu, ICON_MUSIC, 0, 1.0f, 0.0f, 0.0f, 0.0f);
+        gfx_set_label((uint16_t)BMENU_ID_ICON(i), icon_names[i]);
     }
 }
 
@@ -2289,7 +2282,7 @@ draw_background(const bscene_sink* sink) {
     }
 }
 
-/* ---- The Internet sheet: START on the main menu (or its Internet icon) lets the grey bar slide down to the bottom of the screen, and the
+/* ---- The Internet sheet: START on the main menu lets the grey bar slide down to the bottom of the screen, and the
  * Internet screen comes down behind it (ui_internet.c). Its objects live in a menu of their own, so the main menu is still there under it. */
 #define SHEET_FRAMES 26
 static bmenu net_menu;
@@ -2614,9 +2607,6 @@ handle_main(button_t b) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 urd_open(&menu, console_is_pal());
                 screen = SCREEN_RADIO;
-            } else if (menu.selected == ICON_MUSIC && sf_dcnow[0] != DCNOW_OFF) {
-                sound_sfx(BAUDIO_SFX_ENTER); /* online features on: the icon is Internet */
-                sheet_open();
             } else if (menu.selected == ICON_MUSIC) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 bcd_open(&cdp, &menu, 1, 0, 0); /* the disc of the drive is shown; nothing to play */

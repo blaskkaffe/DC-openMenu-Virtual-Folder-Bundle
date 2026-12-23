@@ -1678,7 +1678,7 @@ draw_tabs(void) {
         const float x = PANE_X + (float)i * TAB_W, w = (float)gfx_text_width(page_names[i]);
         const int on = i == page;
         if (on) {
-            gfx_rrect(x + 2.0f, TABS_Y, TAB_W - 4.0f, TABS_H, 9.0f, TAB_Z, 0xFF2068C8u); /* the blue of the main menu's Internet icon */
+            gfx_rrect(x + 2.0f, TABS_Y, TAB_W - 4.0f, TABS_H, 9.0f, TAB_Z, 0xFF2068C8u); /* the blue of the main menu's Music icon */
         }
         gfx_text(page_names[i], x + (TAB_W - w) / 2.0f, TABS_Y + 1.0f, TEXT_Z, on ? WHITE : ink(1), on);
     }

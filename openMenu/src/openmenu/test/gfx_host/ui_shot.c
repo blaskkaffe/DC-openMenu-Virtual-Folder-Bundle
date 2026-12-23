@@ -286,7 +286,7 @@ int main(int argc, char** argv) {
     press("S"); frames(2); shot(argv[2], "e_visualizer_list");
     /* behind the menu */
     static const char* const titles[] = {"Shenmue II", "Crazy Taxi 2", "Sonic Adventure 2", "Jet Set Radio", "Skies of Arcadia", "Power Stone 2", "Soul Calibur", "Rez", "Ikaruga"};
-    static const char* const icons[] = {"Play", "File", "Radio", "Settings"};
+    static const char* const icons[] = {"Play", "File", "Music", "Settings"};
     press("BBB"); frames(60); shot(argv[2], "f_behind_player");
     where = MAIN; bmenu_show_main(&menu, 0);
     for (int i = 0; i < 4; i++) gfx_set_label((uint16_t)BMENU_ID_ICON(i), icons[i]);

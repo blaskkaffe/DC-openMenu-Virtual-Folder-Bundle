@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
     bmenu_init(&menu, &rom, NULL);
     bmenu_init(&net, &rom, NULL);
     uin_set_meta(1);
-    static const char* const icons[] = {"Play", "File", "Internet", "Settings"};
+    static const char* const icons[] = {"Play", "File", "Music", "Settings"};
     bmenu_show_main(&menu, 0);
     for (int i = 0; i < 4; i++) gfx_set_label((uint16_t)BMENU_ID_ICON(i), icons[i]);
     gfx_set_label(BMENU_ID_HEADER, "23/12/2026 21:38");

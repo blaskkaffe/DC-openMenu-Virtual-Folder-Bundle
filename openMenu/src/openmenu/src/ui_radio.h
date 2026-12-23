@@ -1,5 +1,5 @@
 /*
- * ui_radio: the Web radio screen, in the Music icon's place when Settings > Music button says so. The BIOS's CD player: the disc turns, TRACK
+ * ui_radio: the Web radio screen, behind the main menu's Music icon (the CD player when Settings > Music button says so). The BIOS's CD player: the disc turns, TRACK
  * is the station's number in its genre and TIME how long it has played; Previous, Stop, Play and Next do what they say, the fifth button
  * opens the station list (genres, then stations). Y fills the screen with a visualizer (radio_vis.c). The radio plays on when the screen is left, until a game starts.
  */
