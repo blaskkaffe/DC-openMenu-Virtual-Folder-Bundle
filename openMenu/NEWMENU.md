@@ -504,9 +504,12 @@ CD player). Y stars the station, X opens More (full screen visualizer, which one
   `backend/heard.c` (filled by `radio.c`, and by `bgm.c` through `adpcm.h`) gives the sound at the chip's place in the ring, not at the decoder's (0.7 s ahead). 1024 samples, one FFT a frame, bands of equal
   width in octaves; the scale follows the loudest of the last seconds. CPU a frame with everything, in `tools/sh4_cost` (`run.sh ... "v0 v1"`):
   0.6-1.2 ms for the flat ones, 1.6-3.7 ms for the 3D ones, 5 ms for Landscape.
-- Ripples (30) are rings on the BIOS's own waves, which stay behind it (`rv_waves`, `vs_draw_waves`). Ripples and tunnel (31, the default, in the
-  water's colours; 32 in colours) are the same rings: after 20 s, on a beat, the water stands up around the eye and is the tunnel, and lies down
-  again. 3.1 ms. Falling things (6) are the BIOS's controller, memory card and CD: turning a model costs 1.5 ms, so there are six poses, three
+- Ripples (30) are rings on the BIOS's own waves. Ripples and tunnel (31, the default, in the water's colours; 32 in colours) are the same rings:
+  after 20 s, on a beat, the camera goes up and over the water until it looks straight down (`rv_over_water`; `vs_draw_waves` puts the corners of
+  the BIOS's water back into space by their 1/w and turns them the same way, the clouds go), then the middle sinks and the water is the wall of
+  the tunnel; and back again, 8 s each way. The wall of 31 is the BIOS's picture over the ground's colour in the BIOS's own mixture, the ground
+  as the PVR's offset colour. The far end of all tunnels is closed and has the deep's colour (`deep`, `tube_end`): the ground's in 31, a dark one
+  in 32 and in Tunnel. About 4 ms. Falling things (6) are the BIOS's controller, memory card and CD: turning a model costs 1.5 ms, so there are six poses, three
   turned per frame, that the 15 things share (`vs_set_scene`, about 9 ms).
 - Not possible: https stations, AAC, Ogg. The screen says which.
 - Tests: `test/radio_test.c` and `test/radio_vis_test.c` (CI), `test/radio_play_test.sh` (the real player with real sockets against `test/radio_server.py`, a simulated sound

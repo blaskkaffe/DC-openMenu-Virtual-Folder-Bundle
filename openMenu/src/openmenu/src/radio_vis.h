@@ -16,7 +16,14 @@
 int rv_count(void);
 const char* rv_name(int which);
 void rv_start(int which);
-float rv_waves(void); /* how much of the BIOS's waves the running one wants behind it now: 0 none, 1 all */
+/* What the running one wants of the BIOS's background behind it: how far the camera has gone over the water (0 as in the menu, 1 looking
+ * straight down on it), and how much of the clouds and of the water there is. */
+typedef struct {
+    float over, sky, sea;
+} rv_water;
+void rv_over_water(rv_water* w);
+/* The colour of the ground behind the BIOS's water and the tint of its waves: what flows in the water's own colours has them. */
+void rv_water_colours(uint32_t ground, uint32_t tint);
 /* Once per frame: what is heard now (`hz` 0: nothing), `dt` seconds since the last one. */
 void rv_step(const int16_t pcm[RV_SAMPLES], int hz, float dt);
 /* `depth` 1: 1/w between 0.0001 and 0.14, in front of the BIOS's background; less puts all of it farther away. `alpha` 1: as it is. */

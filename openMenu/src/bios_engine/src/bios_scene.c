@@ -1115,6 +1115,11 @@ bscene_set_background_tint(uint32_t rgb) {
     background_tint = rgb ? (rgb & 0xFFFFFFu) : 0xFFFFFFu;
 }
 
+uint32_t
+bscene_background_tint(void) {
+    return background_tint;
+}
+
 /* c * t / 255 for two bytes, without the division (a library call on the SH-4): exact for every pair. */
 static inline uint32_t
 mul255(uint32_t c, uint32_t t) {

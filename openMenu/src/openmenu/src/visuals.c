@@ -159,68 +159,119 @@ vs_background(void) {
     return loaded && shown > 0;
 }
 
-/* The waves as they are, or thinner: every corner's alpha times `waves`. */
-static float waves;
-static const bscene_sink* waves_out;
-static uint32_t
-thin(uint32_t c) {
-    return (c & 0x00FFFFFFu) | (uint32_t)((float)(c >> 24) * waves) << 24;
-}
-static void
-waves_triangle(void* user, const bscene_vtx v[3], bscene_texref tex) {
-    bscene_vtx t[3] = {v[0], v[1], v[2]};
-    (void)user;
-    for (int i = 0; i < 3; i++) {
-        t[i].argb = thin(t[i].argb);
+/* The BIOS's background as it is, or thinner, or seen by a camera that goes up and over its water. The corners come with their 1/w, so they
+ * are put back into the space they are from (4000 pixels of lens; the water's middle at 0, -12.5, -390.6, its plane 78.75 degrees from facing the
+ * eye), turned around the water's middle and seen again. */
+#define LENS 4000.0f
+#define SEA_Y -12.5f
+#define SEA_Z -390.625f
+#define SEA_TILT 1.37445f
+static struct {
+    float sky, sea; /* how much of each */
+    float over, c, s;
+    const bscene_sink* out;
+} look;
+
+/* 0 when it is out of sight */
+static int
+look_at(const bscene_vtx* v, bscene_vtx* t, int n) {
+    const float part = v[0].y < 240.0f ? look.sky : look.sea; /* the clouds are in the upper half, the water in the lower one */
+    const uint32_t k = (uint32_t)(part * 256.0f);
+    if (!k) {
+        return 0;
     }
-    waves_out->triangle(waves_out->user, t, tex);
+    for (int i = 0; i < n; i++) {
+        t[i] = v[i];
+        t[i].argb = (v[i].argb & 0x00FFFFFFu) | ((v[i].argb >> 24) * k >> 8) << 24;
+        if (look.over > 0) {
+            const float w = 1.0f / v[i].invw, x = (v[i].x - 320.0f) * w, y = (240.0f - v[i].y) * w * (1.0f / LENS) - SEA_Y, z = -w - SEA_Z;
+            const float y1 = y * look.c - z * look.s + SEA_Y * (1.0f - look.over), z1 = y * look.s + z * look.c + SEA_Z;
+            t[i].invw = -1.0f / z1;
+            t[i].x = 320.0f + x * t[i].invw;
+            t[i].y = 240.0f - y1 * LENS * t[i].invw;
+        }
+    }
+    return 1;
 }
 static void
-waves_strip(void* user, const bscene_vtx* v, int n, bscene_texref tex) {
-    static bscene_vtx t[256];
+look_triangle(void* user, const bscene_vtx v[3], bscene_texref tex) {
+    bscene_vtx t[3];
     (void)user;
-    while (n >= 3) { /* a long one in parts that share two corners: an even number each, so that the triangles stay the same */
-        const int m = n < 256 ? n : 256;
-        for (int i = 0; i < m; i++) {
-            t[i] = v[i];
-            t[i].argb = thin(t[i].argb);
+    if (look_at(v, t, 3)) {
+        look.out->triangle(look.out->user, t, tex);
+    }
+}
+static void
+look_strip(void* user, const bscene_vtx* v, int n, bscene_texref tex) {
+    bscene_vtx t[64];
+    (void)user;
+    while (n >= 3) { /* a long one in parts that share two corners */
+        const int m = n < 64 ? n : 64;
+        if (look_at(v, t, m)) {
+            look.out->strip(look.out->user, t, m, tex);
         }
-        waves_out->strip(waves_out->user, t, m, tex);
         v += m - 2;
         n -= m - 2;
     }
 }
 
-float
-vs_draw_waves(const dcbg_state* bg, int full, const bscene_sink* sink) {
-    const float mine = loaded ? rv_waves() : 1.0f;
-    waves = full ? mine : loaded ? 1.0f - shown * (1.0f - mine) : 1.0f;
-    if (waves > 0.996f) {
-        bscene_draw_background(bg, sink);
-    } else if (waves > 0.004f) {
-        bscene_sink s = *sink;
-        waves_out = sink;
-        s.triangle = waves_triangle;
-        s.strip = sink->strip ? waves_strip : NULL;
-        bscene_draw_background(bg, &s);
+/* What the visualizer wants, as far as it is there (`shown`) */
+static void
+wanted(int full, rv_water* w) {
+    *w = (rv_water){0, 1, 1};
+    if (loaded && (full || shown > 0)) {
+        const float k = full ? 1.0f : shown;
+        rv_over_water(w);
+        w->over *= k;
+        w->sky = 1.0f - k * (1.0f - w->sky);
+        w->sea = 1.0f - k * (1.0f - w->sea);
     }
-    return waves;
 }
 
-uint32_t
-vs_ground(uint32_t argb) {
-    const float w = loaded ? rv_waves() : 1.0f;
+void
+vs_draw_waves(const dcbg_state* bg, int full, const bscene_sink* sink) {
+    rv_water w;
+    wanted(full, &w);
+    if (w.over <= 0 && w.sky > 0.996f && w.sea > 0.996f) {
+        bscene_draw_background(bg, sink);
+    } else if (w.sky > 0.004f || w.sea > 0.004f) {
+        bscene_sink s = *sink;
+        look.out = sink;
+        look.sky = w.sky, look.sea = w.sea, look.over = w.over;
+        look.c = cosf(w.over * SEA_TILT), look.s = sinf(w.over * SEA_TILT);
+        s.triangle = look_triangle;
+        s.strip = sink->strip ? look_strip : NULL;
+        bscene_draw_background(bg, &s);
+    }
+}
+
+static uint32_t
+between(uint32_t a, uint32_t b, float k) {
     uint32_t o = 0xFF000000u;
     for (int sh = 0; sh <= 16; sh += 8) {
-        o |= (uint32_t)((float)((argb >> sh) & 255) * w) << sh;
+        const float x = (float)((a >> sh) & 255), y = (float)((b >> sh) & 255);
+        o |= (uint32_t)(x + (y - x) * k) << sh;
     }
     return o;
 }
 
 void
+vs_ground(int full, uint32_t* top, uint32_t* bottom) {
+    rv_water w;
+    wanted(full, &w);
+    rv_water_colours(*bottom, bscene_background_tint());
+    *top = between(*top, *bottom, w.over); /* from above there is no sky */
+    if (full && w.over <= 0 && w.sea <= 0) { /* not one of those with the water */
+        *top = *bottom = 0xFF000000u;
+    }
+}
+
+void
 vs_draw(int full, const bscene_sink* sink) {
     if (loaded) {
-        rv_draw(sink, full ? 1.0f : BACK_DEPTH, full ? 1.0f : (BACK_ALPHA + (1.0f - BACK_ALPHA) * rv_waves()) * shown);
+        rv_water w;
+        rv_over_water(&w);
+        rv_draw(sink, full ? 1.0f : BACK_DEPTH, full ? 1.0f : (BACK_ALPHA + (1.0f - BACK_ALPHA) * w.sea) * shown);
     }
 }
 

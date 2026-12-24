@@ -2370,9 +2370,8 @@ draw_frame(void) {
     gfx_set_aspect(sf_aspect[0] == ASPECT_WIDE);
     dcbg_gradient(&menu.bg, &top, &bottom);
     uis_background(&top, &bottom);
-    if (screen == SCREEN_RADIO && urd_full_screen()) {
-        top = vs_ground(top);
-        bottom = vs_ground(bottom);
+    {
+        vs_ground(screen == SCREEN_RADIO && urd_full_screen(), &top, &bottom);
     }
     bscene_set_background_tint(uis_wave_tint());
     gfx_set_dark(uis_dark());

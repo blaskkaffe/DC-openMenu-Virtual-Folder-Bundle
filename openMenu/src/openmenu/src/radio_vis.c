@@ -761,6 +761,60 @@ turn_by(float rest, float with_loud, float kick) {
     spin = turn(spin + mu.dt * pace);
 }
 
+static uint32_t
+mix(uint32_t a, uint32_t b, float k) {
+    const int f = (int)(clampf(k, 0, 1) * 256.0f);
+    uint32_t o = 0;
+    for (int sh = 0; sh <= 24; sh += 8) {
+        const int x = (int)(a >> sh & 255), y = (int)(b >> sh & 255);
+        o |= (uint32_t)(x + ((y - x) * f >> 8)) << sh;
+    }
+    return o;
+}
+
+/* How much of the deep's colour a ring of the tube has: none near the eye, all of it at the far end. */
+static float
+deep(float z) {
+    const float f = clampf((z - 0.7f) * (1.0f / 3.9f), 0, 1);
+    return f * f * (3.0f - 2.0f * f);
+}
+/* Behind the menu everything is thinner, but not the deep: nothing is to be seen through it. The alpha of a corner for emit_own(). */
+static float
+own_alpha(float fog) {
+    const float a = (float)out_alpha * (1.0f / 256.0f);
+    return a + (1.0f - a) * fog;
+}
+static void
+emit_own(bscene_vtx* v, int n, bscene_texref tex) {
+    const int was = out_alpha;
+    out_alpha = 256;
+    emit(v, n, tex);
+    out_alpha = was;
+}
+/* The far end of a tube, closed with the deep's colour (the wall's picture is about this bright on average) */
+#define DEEP_PICTURE 0.66f
+static void
+tube_end(const bscene_vtx* ring_v, int n, uint32_t c) {
+    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
+    bscene_vtx v[32]; /* n is at most that */
+    int k = 0;
+    for (int i = 0, j = n - 1; i <= j; i++, j--) {
+        v[k++] = ring_v[i];
+        if (i != j) {
+            v[k++] = ring_v[j];
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        if (v[i].invw <= 0) {
+            return;
+        }
+        v[i].invw *= 0.98f; /* just behind the wall */
+        v[i].argb = c;
+        v[i].oargb = 0;
+    }
+    emit_own(v, n, none);
+}
+
 /* Tunnel: each ring of the tube is the music of when it was made. */
 #define TU_R 28
 #define TU_N 16
@@ -797,17 +851,24 @@ d_tunnel(void) {
     cam_look((v3){0, 0, 0}, (v3){0, 0, 1});
     cam_roll(roll);
     const v3 here = tube(travel);
+    const uint32_t end = hsv(mu.t * 0.025f + 0.30f, 0.85f, 0.09f, 1);
+    const int thin = out_alpha;
     net_begin(TU_N + 1, 4.0f / TU_N);
     for (int k = 0; k < TU_R; k++) {
-        const float z = 0.6f + (float)k * 0.3f - phase, fade = 1.0f - ((float)k + phase / 0.3f) * (0.85f / TU_R);
+        const float z = 0.6f + (float)k * 0.3f - phase;
         const v3 m = tube(travel + z);
+        out_alpha = thin;
         for (int i = 0; i <= TU_N; i++) {
             const float l = hist[k][i % TU_N], r = 0.62f + l * 0.4f;
             p[i] = (v3){m.x - here.x + cs[i] * r, m.y - here.y + sn[i] * r, z};
-            c[i] = hsv(mu.t * 0.025f + l * 0.35f + (float)k * 0.012f, 0.8f - l * 0.3f, (0.25f + l * 0.75f + mu.glow * 0.25f) * fade, 1);
+            c[i] = mix(hsv(mu.t * 0.025f + l * 0.35f + (float)k * 0.012f, 0.8f - l * 0.3f, 0.30f + l * 0.70f + mu.glow * 0.25f, 1), end, deep(z));
+            c[i] = with_alpha(c[i], own_alpha(deep(z)));
         }
+        out_alpha = 256; /* the corners have it already */
         net_add(p, c, (float)(k + rows) * 0.25f);
     }
+    out_alpha = thin;
+    tube_end(net_row[net_which], TU_N, dimmed(end, DEEP_PICTURE));
 }
 
 /* City: the front row is now, each row behind it a moment earlier. */
@@ -1366,14 +1427,22 @@ d_flight(void) {
     }
 }
 
-/* Flow: one set of rings that is water or a tube. On the water they run out from under the disc, thin lines over the BIOS's own waves; then
- * the water stands up around the eye and is the tunnel, and lies down again. Every ring keeps the shape the sound had when it was made. */
+/* Flow: one set of rings that is water or a tube. On the water they run out from under the disc, thin lines on the BIOS's own waves. Then
+ * the camera goes up and over until it looks straight down on the water (visuals.c moves the BIOS's waves the same way: rv_over_water), the
+ * middle sinks and the water is the wall of the tunnel; and back again. Every ring keeps the shape the sound had when it was made. */
 #define FL_R 28
 #define FL_N 32
 #define FL_STAY 20.0f /* seconds as one of them, then the next beat */
-#define FL_TURN 5.0f  /* seconds from one to the other */
+#define FL_TURN 8.0f  /* seconds from one to the other */
 static float flow_m, flow_clock; /* 0 water ... 1 tunnel */
+static float flow_over, flow_deep; /* how far the camera is over the water, then how far it has sunk */
 static int flow_to, flow_count, flow_fixed;
+
+static float
+ease(float x) { /* gently at both ends */
+    x = clampf(x, 0, 1);
+    return x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
+}
 static void
 flow_step(void) {
     if (flow_fixed) {
@@ -1385,8 +1454,10 @@ flow_step(void) {
         }
         flow_m = clampf(flow_m + (flow_to ? mu.dt : -mu.dt) * (1.0f / FL_TURN), 0, 1);
     }
+    flow_over = ease(flow_m * (1.0f / 0.60f));
+    flow_deep = ease((flow_m - 0.45f) * (1.0f / 0.55f));
     const float water = 0.55f + 0.7f * mu.glow, tube_pace = 1.4f + mu.loud * 4.0f + mu.glow * 1.5f;
-    pace = pace * 0.92f + (water + (tube_pace - water) * flow_m) * 0.08f;
+    pace = pace * 0.92f + (water + (tube_pace - water) * flow_deep) * 0.08f;
     travel += mu.dt * pace;
     travel = travel > 1140.0f ? travel - 1140.0f : travel;
     phase += mu.dt * pace;
@@ -1402,6 +1473,19 @@ flow_step(void) {
 static void flow_water_step(void) { flow_fixed = 1; flow_step(); }
 static void flow_both_step(void) { flow_fixed = 0; flow_step(); }
 
+/* The BIOS's lens and where its water lies: 390.6 units away, seen 11.25 degrees from the side. */
+#define SEA_LENS 4000.0f
+#define SEA_FAR 390.625f
+#define SEA_PITCH 0.19635f
+
+static uint32_t sea_ground = 0xFF4060C0u, sea_tint = 0xFFFFFFu;
+void
+rv_water_colours(uint32_t ground, uint32_t tint) {
+    sea_ground = ground | 0xFF000000u;
+    sea_tint = tint & 0xFFFFFFu;
+}
+static const bscene_texref sea = {BSCENE_TEX_GBIX, 7, 0, NJ_TEX_FLIP_U | NJ_TEX_FLIP_V}; /* the BIOS's picture of the waves as it is */
+
 static void
 flow_draw(int colours) {
     static float cs[FL_N + 1], sn[FL_N + 1];
@@ -1411,50 +1495,67 @@ flow_draw(int colours) {
     if (cs[0] == 0) {
         round_table(cs, sn, FL_N);
     }
-    const float m = flow_m * flow_m * (3.0f - 2.0f * flow_m); /* gently at both ends */
-    const float skin = m * m, line = 1.0f - m;
+    const float over = flow_over, m = flow_deep, skin = ease(m * 1.7f), line = 1.0f - ease(m * 1.35f);
+    const float pitch = SEA_PITCH + over * (PI * 0.5f - SEA_PITCH), sp = sinf(pitch), cp = cosf(pitch), mid = 334.0f + (240.0f - 334.0f) * over;
+    const uint32_t end = colours ? hsv(mu.t * 0.025f + 0.30f, 0.85f, 0.09f, 1) : sea_ground;
+    const float du = colours ? 4.0f / FL_N : 2.0f / FL_N, dv = colours ? 0.25f : 0.125f; /* the water's picture is larger */
     cam_look((v3){0, 0, 0}, (v3){0, 0, 1});
     cam_roll(sinf(mu.t * 0.23f) * 0.9f * m);
     const v3 here = tube(travel);
     for (int k = 0; k < FL_R; k++) {
         const float z = 0.6f + (float)k * 0.3f - phase, age = (float)(FL_R - 1 - k) + phase * (1.0f / 0.3f); /* rings since it was made */
         const v3 at = tube(travel + z);
-        const float r0 = 12.0f + age * 15.0f;
+        const float r0 = 12.0f + age * 15.0f, fog = deep(colours ? z : z * 0.75f) * ease(m * 1.6f);
         for (int i = 0; i <= FL_N; i++) {
             const float l = hist[k][i % FL_N], r = 0.62f + l * 0.4f;
             bscene_vtx* v = &ring3[k][i];
             heard[k][i] = l;
-            v->x = v->y = 0;
+            v->x = v->y = v->invw = 0;
             project((v3){at.x - here.x + cs[i] * r, at.y - here.y + sn[i] * r, z}, v);
-            /* on the water: wider towards the eye, a louder part of the ring stands up a little */
-            const float q = r0 + l * (6.0f + r0 * 0.14f), wx = 320.0f + cs[i] * q * 1.05f, wy = 334.0f - 8.0f * l + sn[i] * q * 0.24f * (1.0f + 0.35f * sn[i]);
+            /* on the water, seen by the camera where it is now: a louder part of the ring is wider and stands up a little */
+            const float q = (r0 + l * (6.0f + r0 * 0.14f)) * (SEA_FAR / SEA_LENS), h = 0.8f * l;
+            const float iw = 1.0f / (SEA_FAR - q * sn[i] * cp - h * sp), s = SEA_LENS * iw;
+            const float wx = 320.0f + q * cs[i] * s, wy = mid + (q * sn[i] * sp - h * cp) * s;
             v->x = wx + (v->x - wx) * m;
             v->y = wy + (v->y - wy) * m;
             v->invw = 0.0032f + (v->invw - 0.0032f) * m;
             v->oargb = 0;
-            v->u = (float)i * (4.0f / FL_N), v->v = (float)((k + flow_count) & 31) * 0.25f;
-            const float fade = 1.0f - ((float)k + phase * (1.0f / 0.3f)) * (0.85f / FL_R), lit = (0.25f + l * 0.75f + mu.glow * 0.25f) * fade;
-            v->argb = colours ? hsv(mu.t * 0.025f + l * 0.35f + (float)k * 0.012f, 0.8f - l * 0.3f, lit, skin)
-                              : hsv(0.60f - l * 0.04f, 0.72f - l * 0.5f, 0.12f + lit * 0.95f, skin);
+            v->u = (float)i * du, v->v = (float)((k + flow_count) & 31) * dv;
+            if (!colours) {
+                /* The picture over the ground as the BIOS lays it there (150 of 255 of it), more where the sound was loud. In the deep only the
+                 * ground is left: added as the offset colour, so it is exactly the background's. */
+                const float part = (0.50f + l * 0.42f + mu.glow * 0.08f) * (1.0f - fog);
+                v->argb = with_alpha(dimmed(sea_tint, part), skin * own_alpha(fog));
+                v->oargb = dimmed(sea_ground & 0xFFFFFFu, 1.0f - part);
+                continue;
+            }
+            /* first it is the BIOS's water, the colours come as it sinks */
+            const float lit = 0.30f + l * 0.70f + mu.glow * 0.2f;
+            const uint32_t c = mix(rgba(0.42f + l * 0.2f, 0.62f + l * 0.2f, 1, 1), hsv(mu.t * 0.025f + l * 0.35f + (float)k * 0.012f, 0.8f - l * 0.3f, lit, 1), m);
+            v->argb = with_alpha(mix(c, end, fog), skin * own_alpha(fog));
         }
     }
     bscene_vtx s[2 * (FL_N + 1)];
     if (skin > 0.004f) {
+        /* its middle has the last ring's colour, whatever that is on the way down */
+        const uint32_t last = mix(ring3[FL_R - 1][0].argb, ring3[FL_R - 1][FL_N / 2].argb, 0.5f);
+        tube_end(ring3[FL_R - 1], FL_N, with_alpha(colours ? dimmed(last, DEEP_PICTURE) : end, skin));
         for (int k = 0; k + 1 < FL_R; k++) {
             for (int i = 0; i <= FL_N; i++) {
                 s[2 * i] = ring3[k][i], s[2 * i + 1] = ring3[k + 1][i];
             }
             if (on_screen(s, 2 * (FL_N + 1))) {
                 /* the picture's rows go round after 32 of them: the strip across that place goes on instead of back */
-                const float v0 = s[0].v, v1 = s[1].v < v0 ? s[1].v + 8.0f : s[1].v;
+                const float v0 = s[0].v, v1 = s[1].v < v0 ? s[1].v + 32.0f * dv : s[1].v;
                 for (int i = 0; i <= FL_N; i++) {
                     s[2 * i].v = v0, s[2 * i + 1].v = v1;
                 }
-                emit(s, 2 * (FL_N + 1), wave);
+                emit_own(s, 2 * (FL_N + 1), colours ? wave : sea);
             }
         }
     }
     if (line > 0.004f) {
+        const float flat = 0.35f + 0.65f * over; /* a line seen from the side is thinner, but never less than a pixel */
         for (int k = 0; k < FL_R; k++) {
             if ((k + flow_count) % 3) {
                 continue; /* every third ring is a line */
@@ -1464,11 +1565,11 @@ flow_draw(int colours) {
                 flat_z += 2e-6f;
                 for (int i = 0; i <= FL_N; i++) {
                     const bscene_vtx* v = &ring3[k][i];
-                    const float dx = v->x - 320.0f, dy = v->y - 334.0f, q = sqrtf(dx * dx + dy * dy * 14.0f) + 8.0f, half = (wide ? 6.0f : 1.5f) * (1.0f + 0.35f * sn[i]) / q;
-                    const float aa = a * (wide ? 0.20f : 0.95f) * (0.62f + 0.38f * sn[i]);
+                    const float near = sn[i] * (1.0f - over), half = (wide ? 6.0f : 1.5f) * (1.0f + 0.35f * near);
+                    const float aa = a * (wide ? 0.20f : 0.95f) * (0.62f + 0.38f * (near + over));
                     const uint32_t c = colours ? hsv(mu.t * 0.025f + heard[k][i] * 0.35f + (float)(k + flow_count) * 0.012f, 0.55f, 1, aa) : rgba(0.86f, 0.97f, 1, aa);
-                    s[2 * i] = (bscene_vtx){v->x - dx * half, v->y - dy * half - 0.4f, v->invw + flat_z - 0.003f, 0, 0, c, 0};
-                    s[2 * i + 1] = (bscene_vtx){v->x + dx * half, v->y + dy * half + 0.4f, v->invw + flat_z - 0.003f, 0, 0, c, 0};
+                    s[2 * i] = (bscene_vtx){v->x - cs[i] * half, v->y - sn[i] * half * flat, v->invw + flat_z - 0.003f, 0, 0, c, 0};
+                    s[2 * i + 1] = (bscene_vtx){v->x + cs[i] * half, v->y + sn[i] * half * flat, v->invw + flat_z - 0.003f, 0, 0, c, 0};
                 }
                 emit(s, 2 * (FL_N + 1), none);
             }
@@ -1526,11 +1627,18 @@ rv_start(int which) {
     ring_n = 0;
     flow_m = flow_clock = 0;
     flow_to = 0;
+    flow_over = flow_deep = 0;
 }
 
-float
-rv_waves(void) {
-    return all[running].draw == d_flow || all[running].draw == d_flow_blue ? 1.0f - flow_m : 0;
+void
+rv_over_water(rv_water* w) {
+    if (all[running].draw != d_flow && all[running].draw != d_flow_blue) {
+        *w = (rv_water){0, 0, 0};
+        return;
+    }
+    w->over = flow_over;
+    w->sky = 1.0f - ease(flow_over * 1.7f);
+    w->sea = 1.0f - ease(flow_deep * 1.8f);
 }
 
 void

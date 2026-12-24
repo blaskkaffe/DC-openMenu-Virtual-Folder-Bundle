@@ -10,8 +10,8 @@
 void vs_set_scene(bscene* scene); /* the menu's: the falling things are drawn with it */
 void vs_tick(int full);   /* once per frame, before drawing; full: it is on the whole screen, music or not */
 int vs_background(void);  /* a visualizer is behind the menu */
-float vs_draw_waves(const dcbg_state* bg, int full, const bscene_sink* sink); /* the BIOS's waves, as much of them as the visualizer leaves; returns that, 0..1 */
-uint32_t vs_ground(uint32_t argb); /* the ground's colour behind a full screen one: black, but for those on the water */
+void vs_draw_waves(const dcbg_state* bg, int full, const bscene_sink* sink); /* the BIOS's background, as the visualizer wants it: thinner, or seen from above */
+void vs_ground(int full, uint32_t* top, uint32_t* bottom); /* the ground's colours for it; black behind a full screen one without the water */
 void vs_draw(int full, const bscene_sink* sink);
 
 int vs_which(void);

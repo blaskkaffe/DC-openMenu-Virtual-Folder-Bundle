@@ -219,7 +219,7 @@ static void frames(int n) {
         const int full = where == RADIO && urd_full_screen();
         bmenu_update(&menu);
         if (where == RADIO) urd_sync();
-        uint32_t t, b; dcbg_gradient(&menu.bg, &t, &b); bg_palette_apply(back_colour, dark, &t, &b); if (full) t = vs_ground(t), b = vs_ground(b);
+        uint32_t t, b; dcbg_gradient(&menu.bg, &t, &b); bg_palette_apply(back_colour, dark, &t, &b); vs_ground(full, &t, &b);
         gfx_set_autosort(1); menu.hw_autosort = 1;
         vs_tick(full); gfx_set_ground_far(!full && vs_background()); gfx_begin_frame(t, b);
         vs_draw_waves(&menu.bg, full, gfx_sink());
@@ -278,7 +278,7 @@ int main(int argc, char** argv) {
     press("BUUUUUUUUUUUA"); frames(3); shot(argv[2], "b_favorites");
     press("B"); press("B"); rs.state = RADIO_FAILED; strcpy(rs.note, "Needs HTTPS: not possible here"); frames(130); shot(argv[2], "c_failed");
     if (argc > 3) { /* a third argument: from the ripples to the tunnel and back, for a film (number of the visualizer) */
-        rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDA"); frames(1500);
+        rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDA"); frames(1660);
         for (int i = 0; i < 260; i++) { char name[40]; frames(2); snprintf(name, sizeof(name), "flow_%03d", i); shot(argv[2], name); }
         return 0;
     }
