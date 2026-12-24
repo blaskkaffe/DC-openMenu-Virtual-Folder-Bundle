@@ -1578,7 +1578,7 @@ flow_draw(int colours) {
 }
 /* What is plugged in, around the blob: a controller for each port with one, its memory cards beside it, all on one ring that goes round, in
  * front of the blob and behind it. Turning a model is the expensive part, so there are two poses of each kind at most (only those that are
- * wanted), two of them turned a step further in a frame; each thing is rolled its own way on the screen. */
+ * wanted), one of them turned a step further in a frame; each thing is rolled its own way on the screen. */
 static const rv_things* thing;
 static int around_pads, around_cards; /* bits: ports A to D; A1 A2 B1 ... D2 */
 void
@@ -1620,7 +1620,7 @@ around_draw(void) {
     if (!thing || !wanted || out_by <= 0.01f) {
         return;
     }
-    for (int k = 0, left = 2; k < 4 && (left || (wanted & ~posed)); k++) {
+    for (int k = 0, left = 1; k < 4 && (left || (wanted & ~posed)); k++) {
         const int slot = (int)(turn_no++ & 3);
         if (!(wanted >> slot & 1) || (!left && (posed >> slot & 1))) {
             continue;

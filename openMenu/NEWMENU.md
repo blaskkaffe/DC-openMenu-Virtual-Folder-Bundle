@@ -525,7 +525,7 @@ CD player). Y stars the station, X opens More (full screen visualizer, which one
   `np_around`): the controllers and memory cards that are plugged in, four and eight at most, go round the blob on a leaning ring, each port's cards
   beside its controller (`around_draw`; `plugged_tick` in ui_bios.c looks twice a second, `vs_plugged`). They come when the drop has torn off and go
   when it falls back; plugged in or out they grow or shrink. They took the place of the old number 6, Falling things, so those after it are one number
-  lower (a saved choice is moved with them). At 60 frames a second the spectrum is taken every other frame (`listen`).
+  lower (a saved choice is moved with them). With one controller and card about 7 ms with the blob, with all twelve 11. At 60 frames a second the spectrum is taken every other frame (`listen`).
 - The screensaver with music (`rv_lights`, `ss_draw`): the BIOS's is six balls of light (300 / distance - 20, at most 160) added up on the corners
   of a coarse net over a nearly black screen. While music plays the flat visualizers are done the same way on a net of 30 x 22: the BIOS's balls as
   bright as their part of the sound, bars, wave, beat rings, orbit, mirrored bars, dots; 28 s each, one turning into the next. It comes after the
