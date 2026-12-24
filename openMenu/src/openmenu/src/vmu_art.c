@@ -87,7 +87,7 @@ vmu_art_init(void) {
 void vmu_art_set_waves(void) { req_model = 0; }
 
 /* The clock of the Settings rows is an empty ring at this size (its hands get lost): the main menu's alarm clock stands for it. */
-#define MODEL_SETTINGS_CLOCK 46
+#define MODEL_SETTINGS_CLOCK 45
 #define MODEL_ALARM_CLOCK    3
 
 void
