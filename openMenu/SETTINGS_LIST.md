@@ -28,6 +28,8 @@ Label limit 17 characters (the value pill starts at x 304), value limit 27, help
 11 Display         Background            10  BIOS blue, Green, Orange, Purple, Red, Grey   [longest 9]
                    help (29): Colour of the menu background
 12 Display         Dark mode              9  Off, On   [longest 3]
+   Display         Screensaver           11  Off, 1 minute, 3 minutes, 5 minutes, 10 minutes, 20 minutes, 30 minutes   [longest 10]
+                   help (35): Time without input; follows the music
                    help (18): Dim the background
 13 Game list       Game order            10  A-Z, SD card order, Release year   [longest 13]
                    help (18): Order of the games

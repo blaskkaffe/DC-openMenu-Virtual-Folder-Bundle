@@ -74,3 +74,6 @@ int np_star_stations(const uint32_t** hashes);
 /* The web radio's visualizer: its number in radio_vis.c's list, + 128 when they change by themselves. */
 int np_visualizer(void);
 void np_set_visualizer(int v);
+/* Minutes without input until the screensaver, 0: never. The BIOS's 10 when nothing is saved. */
+int np_saver_minutes(void);
+void np_set_saver_minutes(int minutes);

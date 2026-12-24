@@ -1958,7 +1958,9 @@ pointer_triangle(void* user, const bscene_vtx v[3], bscene_texref tex) {
  *      drift along Catmull-Rom splines through random points, coloured onto the grid's corners (300 / distance - 20 each,
  *      added up, 0..160 a channel) over the 220 of black;
  *   3. any input: the light goes, the black fades out 4 steps a frame, and the 10 minutes start again.
- * The input that wakes it is not passed on while the screen is dimmed. */
+ * The input that wakes it is not passed on while the screen is dimmed.
+ * The 10 minutes are a setting here (Settings > Display > Screensaver, 10 the default, Off: never). While music plays the lights come after
+ * the first wait and move with it (vs_lights). */
 #define SS_COLS 9
 #define SS_ROWS 7
 typedef struct {
@@ -1985,7 +1987,7 @@ ss_rnd(float span, float base) {
 
 static int
 ss_delay(void) {
-    return video_refresh_hz() <= 50 ? 30000 : 36000;
+    return np_saver_minutes() * 60 * (video_refresh_hz() <= 50 ? 50 : 60); /* 0: off */
 }
 
 static void
@@ -2028,7 +2030,9 @@ ss_ball_step(ss_ball* o) { /* 0x8C016F00 */
 /* Once a frame with whether there was any input; 1 when that input only woke the screen up */
 static int
 ss_step(int input) {
-    if (ss.wait < 0) {
+    static int minutes = -1;
+    if (ss.wait < 0 || minutes != np_saver_minutes()) { /* the first time, and when the setting has changed */
+        minutes = np_saver_minutes();
         ss.wait = ss_delay();
     }
     if (ss.phase == 5) { /* waking: the BIOS ignores the pad meanwhile */
@@ -2052,7 +2056,7 @@ ss_step(int input) {
     }
     switch (ss.phase) {
         case 0:
-            if (--ss.wait <= 0) {
+            if (minutes && --ss.wait <= 0) {
                 ss.phase = 1;
             }
             break;

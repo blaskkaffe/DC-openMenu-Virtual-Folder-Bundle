@@ -350,6 +350,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] 33 is round when the music is soft
 - [ ] Changing the visualizer fades
 - [ ] Radio, X, Screensaver: lights that follow the music; any button wakes it up. And by itself after 10 minutes with music
+- [ ] Settings > Display > Screensaver: 1 minute starts it after 1 minute, Off never; the choice is still there after a restart
 - [ ] Visualizer 6: controllers, memory cards and CDs; does the menu stay at 60 fps with it?
 - [ ] Internet, Online: the globe with lights; does it turn smoothly?
 - [ ] Players: the globe turns to the chosen one; are the places right? How many are pale (place unknown)? =>

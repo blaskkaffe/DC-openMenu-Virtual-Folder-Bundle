@@ -48,6 +48,22 @@ int main(void) {
         CHECK(strlen(np_chat_nick()) == NP_CHAT_LEN - 1);
         np_set_chat("Dreamer", "throwaway");
     }
+    { /* the visualizer and the screensaver's time, and files from before them */
+        const int keep = np_saver_minutes();
+        CHECK(keep == 10 && np_visualizer() == 30);
+        np_set_visualizer(5);
+        np_set_saver_minutes(3);
+        np_set_saver_minutes(61);
+        CHECK(np_saver_minutes() == 3);
+        int m = np_pack(buf, NP_MAX_BYTES);
+        CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 3 && np_visualizer() == 5);
+        CHECK(np_unpack(buf, m - 1) == 0 && np_saver_minutes() == 10 && np_visualizer() == 5);
+        CHECK(np_unpack(buf, m - 2) == 0 && np_saver_minutes() == 10 && np_visualizer() == 30);
+        np_set_saver_minutes(0);
+        m = np_pack(buf, NP_MAX_BYTES);
+        CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 0);
+        CHECK(np_unpack(buf, n) == 0);
+    }
     /* toggling off */
     CHECK(np_player_toggle("Alice") == 0 && !np_player_starred("Alice") && np_star_player_count() == 1);
     CHECK(np_game_toggle(0xDEADBEEF) == 0 && np_star_game_count() == 0);
@@ -57,7 +73,7 @@ int main(void) {
     /* garbage and short files leave the defaults */
     CHECK(np_unpack(buf, 5) == -1 && np_iface() == 0);
     buf[0] = 'X'; CHECK(np_unpack(buf, n) == -1);
-    buf[0] = 'N'; CHECK(np_unpack(buf, n - 2 * NP_CHAT_LEN - 3) == -1 && np_star_player_count() == 0); /* truncated tail */
+    buf[0] = 'N'; CHECK(np_unpack(buf, n - 2 * NP_CHAT_LEN - 4) == -1 && np_star_player_count() == 0); /* truncated tail */
     printf(bad ? "%d failed\n" : "netprefs ok\n", bad);
     return bad != 0;
 }

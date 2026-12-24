@@ -17,7 +17,7 @@ static int star_game_n;
 static uint32_t star_event[NP_STAR_EVENTS];
 static uint32_t star_station[NP_STAR_STATIONS];
 static int star_station_n;
-static uint8_t visualizer;
+static uint8_t visualizer, saver_minutes = 10;
 static int star_event_n;
 static char chat_nick[NP_CHAT_LEN], chat_pass[NP_CHAT_LEN];
 static void (*hook)(void);
@@ -36,6 +36,7 @@ np_reset(void) {
     memset(&isp_cfg, 0, sizeof(isp_cfg));
     game_net_n = star_player_n = star_game_n = star_event_n = star_station_n = 0;
     visualizer = 30; /* Ripples and tunnel */
+    saver_minutes = 10;
     memset(chat_nick, 0, sizeof(chat_nick));
     memset(chat_pass, 0, sizeof(chat_pass));
 }
@@ -112,6 +113,7 @@ np_pack(uint8_t* out, int room) {
         put32(out + n, star_station[i]), n += 4;
     }
     out[n++] = visualizer; /* and later */
+    out[n++] = saver_minutes;
     return n;
 }
 
@@ -182,7 +184,12 @@ np_unpack(const uint8_t* in, int len) {
             for (int i = 0; i < star_station_n; i++, n += 4) {
                 star_station[i] = get32(in + n);
             }
-            visualizer = n < len ? in[n] : 0;
+            if (n < len) {
+                visualizer = in[n++];
+            }
+            if (n < len && in[n] <= 60) {
+                saver_minutes = in[n++];
+            }
         }
     }
     return 0;
@@ -307,6 +314,19 @@ void
 np_set_visualizer(int v) {
     if (v != visualizer) {
         visualizer = (uint8_t)v;
+        changed();
+    }
+}
+
+int
+np_saver_minutes(void) {
+    return saver_minutes;
+}
+
+void
+np_set_saver_minutes(int minutes) {
+    if (minutes >= 0 && minutes <= 60 && minutes != saver_minutes) {
+        saver_minutes = (uint8_t)minutes;
         changed();
     }
 }

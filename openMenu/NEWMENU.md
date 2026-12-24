@@ -519,7 +519,8 @@ CD player). Y stars the station, X opens More (full screen visualizer, which one
 - The screensaver with music (`rv_lights`, `ss_draw`): the BIOS's is six balls of light (300 / distance - 20, at most 160) added up on the corners
   of a coarse net over a nearly black screen. While music plays the flat visualizers are done the same way on a net of 30 x 22: the BIOS's balls as
   bright as their part of the sound, bars, wave, beat rings, orbit, mirrored bars, dots; 28 s each, one turning into the next. It comes after the
-  BIOS's 10 minutes, without the second 10 of a black screen; the radio's More has a row that starts it.
+  time in Settings > Display > Screensaver (Off, 1 to 30 minutes; the BIOS's 10 is the default; `np_saver_minutes`), without the second wait on a
+  dimmed screen that there is without music; the radio's More has a row that starts it.
 - Not possible: https stations, AAC, Ogg. The screen says which.
 - Tests: `test/radio_test.c` and `test/radio_vis_test.c` (CI), `test/radio_play_test.sh` (the real player with real sockets against `test/radio_server.py`, a simulated sound
   chip, compared with the MP3 sample by sample), `test/gfx_host/ui_shot.c` (pictures of the screen).
