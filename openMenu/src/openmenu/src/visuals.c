@@ -306,6 +306,9 @@ vs_draw(int full, const bscene_sink* sink) {
 
 int
 vs_which(void) {
+    if (!loaded) { /* asked before any music: the saved one, not the first of the list (which would then be saved) */
+        load();
+    }
     return next >= 0 ? next : which;
 }
 
@@ -321,6 +324,9 @@ vs_choose(int w) {
 
 int
 vs_auto(void) {
+    if (!loaded) {
+        load();
+    }
     return by_itself;
 }
 
