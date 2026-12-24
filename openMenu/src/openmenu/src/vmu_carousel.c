@@ -1,12 +1,15 @@
 /*
  * vmu_carousel: VMU art carousel rendering primitives. See vmu_carousel.h.
  */
+#include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
-#include "vmu_carousel.h"
+#include <bios_lcd.h>
+#include <bios_models.h>
+#include <bios_scene.h>
 
-#include <openmenu_vmu_gradient.h>   /* vmu_gradient[32][48] (unpacked) */
-#include <openmenu_vmu_digits.h>     /* vmu_digit_big/small[10][pose][H] rows + _cov */
+#include "vmu_carousel.h"
 
 #define W VMU_PX_W
 #define H VMU_PX_H
@@ -54,18 +57,11 @@ text_into(uint8_t bits[H][W], uint8_t cov[H][W], int x, int y, const char* s) {
 
 static int text_w(const char* s) { return (int)strlen(s) * 4 - 1; }
 
+/* The backdrop: dots that get denser downwards, as the BIOS background gets darker */
 void
 vmu_bg(uint8_t pix[H][W]) {
-    memcpy(pix, vmu_gradient, (size_t)H * W);
-}
-
-void
-vmu_unpack(uint8_t out[H][W], const uint8_t frame[192]) {
     for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++) {
-            int hx = W - 1 - x, hy = H - 1 - y;
-            out[y][x] = (frame[hy * 6 + hx / 8] & (0x80 >> (hx % 8))) ? 1 : 0;
-        }
+        for (int x = 0; x < W; x++) pix[y][x] = (uint8_t)blcd_dither(x, y, 0.00925f * (float)y - 0.002f);
 }
 
 void
@@ -77,6 +73,100 @@ vmu_pack(uint8_t frame[192], const uint8_t pix[H][W]) {
                 int hx = W - 1 - x, hy = H - 1 - y;
                 frame[hy * 6 + hx / 8] |= (uint8_t)(0x80 >> (hx % 8));
             }
+}
+
+/* ---- the models ---- */
+
+/* The wag: 12 frames there and back, which pass most angles twice */
+#define WAG_FRAMES 12
+#define WAG_POSES  7
+static const uint8_t wag_pose[WAG_FRAMES] = {0, 1, 2, 3, 2, 1, 0, 4, 5, 6, 5, 4};
+static const uint8_t pose_frame[WAG_POSES] = {0, 1, 2, 3, 7, 8, 9};
+#define WAG_ANGLE 0.27925f /* 16 degrees each way */
+
+typedef struct {
+    uint64_t bits[H], cov[H];
+} sprite_t;
+
+/* What was drawn is kept: a picture is drawn when it is needed for the first time. An icon takes 7 x 512 bytes, a digit the same. */
+typedef struct {
+    uint16_t model;
+    uint8_t w, h;
+    sprite_t* pose[WAG_POSES];
+} set_t;
+#define SETS (5 + 2 * 10)
+static set_t sets[SETS];
+static const bios_rom* model_rom;
+
+void
+vmu_models_init(const bios_rom* rom) {
+    model_rom = rom;
+}
+
+static int
+draw_model(int model, int w, int h, float yaw, sprite_t* s) {
+    blcd_style st = {w, h, yaw, 0.16f, 0.82f, 0, model == BMODEL_GLOBE ? 1 /* the land */ : -1};
+    nj_object obj;
+    uint32_t addr;
+
+    if (w != W) { /* a digit */
+        st.tilt = 0.14f;
+        st.fill = 0.95f;
+        st.outline = 1;
+    }
+    if (model >= BMODEL_BASE) {
+        if (bmodel_build(model, &obj) != 0) return -1;
+    } else {
+        addr = model_rom ? bios_model_addr(model_rom, model) : 0;
+        if (!addr || nj_object_load(model_rom, addr, &obj) != 0) return -1;
+    }
+    int rc = blcd_draw(&obj, &st, s->bits, s->cov);
+    nj_object_free(&obj);
+    return rc;
+}
+
+/* The picture of a model for a frame of the wag, NULL if it cannot be had */
+static const sprite_t*
+sprite(int model, int w, int h, int wag) {
+    const int p = wag_pose[wag % WAG_FRAMES];
+    set_t* set = NULL;
+    for (int i = 0; i < SETS && !set; i++) {
+        if (!sets[i].w) { /* the first free one */
+            sets[i].model = (uint16_t)model;
+            sets[i].w = (uint8_t)w;
+            sets[i].h = (uint8_t)h;
+        }
+        if (sets[i].model == model && sets[i].w == w) set = &sets[i];
+    }
+    if (!set) return NULL;
+    if (!set->pose[p]) {
+        sprite_t* s = calloc(1, sizeof(*s));
+        if (!s) return NULL;
+        /* a model that cannot be drawn stays as an empty picture and is not tried again */
+        if (draw_model(model, w, h, WAG_ANGLE * sinf(6.2831853f * (float)pose_frame[p] / WAG_FRAMES), s) != 0) memset(s, 0, sizeof(*s));
+        set->pose[p] = s;
+    }
+    return set->pose[p];
+}
+
+/* Blit a picture into a content layer at (x0,y0). */
+static void
+blit(uint8_t bits[H][W], uint8_t cov[H][W], const sprite_t* s, int w, int h, int x0, int y0) {
+    for (int y = 0; s && y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            const int px = x0 + x, py = y0 + y;
+            if (px < 0 || px >= W || py < 0 || py >= H || !((s->cov[y] >> x) & 1)) continue;
+            cov[py][px] = 1;
+            bits[py][px] = (s->bits[y] >> x) & 1;
+        }
+    }
+}
+
+void
+vmu_content_model(uint8_t bits[H][W], uint8_t cov[H][W], int model, int wag) {
+    memset(bits, 0, (size_t)H * W);
+    memset(cov, 0, (size_t)H * W);
+    if (model) blit(bits, cov, sprite(model, W, H, wag), W, H, 0, 0);
 }
 
 static int
@@ -100,32 +190,18 @@ vmu_place(uint8_t pix[H][W], const uint8_t bits[H][W], const uint8_t cov[H][W], 
     }
 }
 
-/* Blit one outline digit into a content layer at (x0,y0). */
-static void
-digit_into(uint8_t bits[H][W], uint8_t cov[H][W], int digit, int wag, int x0, int y0, int big) {
-    int dw = big ? VMU_DIGIT_BIG_W : VMU_DIGIT_SMALL_W;
-    int dh = big ? VMU_DIGIT_BIG_H : VMU_DIGIT_SMALL_H;
-    int f = vmu_digit_pose[wag % VMU_DIGIT_FRAMES];
-    for (int yy = 0; yy < dh; yy++) {
-        int py = y0 + yy;
-        if (py < 0 || py >= H) continue;
-        uint32_t row = big ? vmu_digit_big[digit][f][yy] : vmu_digit_small[digit][f][yy];
-        uint32_t cv = big ? vmu_digit_big_cov[digit][f][yy] : vmu_digit_small_cov[digit][f][yy];
-        for (int xx = 0; xx < dw; xx++) {
-            int px = x0 + xx;
-            if (px < 0 || px >= W || !((cv >> xx) & 1)) continue;
-            cov[py][px] = 1;
-            bits[py][px] = (row >> xx) & 1;
-        }
-    }
-}
+#define DIGIT_BIG_W 22
+#define DIGIT_BIG_H 30
+#define DIGIT_SMALL_W 14
+#define DIGIT_SMALL_H 26
+#define MODEL_DIGIT 21 /* the ROM's 0, the others follow */
 
 void
 vmu_content_stat(uint8_t bits[H][W], uint8_t cov[H][W], const char* label, const char* number, int wag) {
     int n = (int)strlen(number);
     int big = (n <= 2);
-    int dw = big ? VMU_DIGIT_BIG_W : VMU_DIGIT_SMALL_W;
-    int dh = big ? VMU_DIGIT_BIG_H : VMU_DIGIT_SMALL_H;
+    int dw = big ? DIGIT_BIG_W : DIGIT_SMALL_W;
+    int dh = big ? DIGIT_BIG_H : DIGIT_SMALL_H;
     int gap = 2;
 
     memset(bits, 0, (size_t)H * W);
@@ -139,6 +215,6 @@ vmu_content_stat(uint8_t bits[H][W], uint8_t cov[H][W], const char* label, const
     for (int i = 0; i < n; i++) {
         char c = number[i];
         if (c < '0' || c > '9') continue;
-        digit_into(bits, cov, c - '0', wag, ox + i * (dw + gap), oy, big);
+        blit(bits, cov, sprite(MODEL_DIGIT + c - '0', dw, dh, wag), dw, dh, ox + i * (dw + gap), oy);
     }
 }

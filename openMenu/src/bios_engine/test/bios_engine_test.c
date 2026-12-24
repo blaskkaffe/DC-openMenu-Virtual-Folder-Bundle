@@ -19,6 +19,7 @@
 #include "bios_filescr.h"
 #include "bios_surface.h"
 #include "bios_list.h"
+#include "bios_lcd.h"
 #include "bios_models.h"
 #include "bios_case.h"
 #include "bios_text.h"
@@ -1319,6 +1320,33 @@ test_page(const bios_rom* rom) {
     bmenu_free(&m);
 }
 
+/* bios_lcd: every built-in model gives a picture that lies within the model, whole at any angle of the wag, and the same each time */
+static void
+test_lcd(void) {
+    for (int id = BMODEL_BASE; id < BMODEL_END; id++) {
+        nj_object o;
+        CHECK(bmodel_build(id, &o) == 0);
+        for (int k = -1; k <= 1; k++) {
+            const blcd_style st = {48, 32, 0.28f * (float)k, 0.16f, 0.82f, 0, -1};
+            uint64_t bits[32], cover[32], again[32], cover2[32];
+            int dark = 0, area = 0, outside = 0;
+            CHECK(blcd_draw(&o, &st, bits, cover) == 0 && blcd_draw(&o, &st, again, cover2) == 0);
+            for (int y = 0; y < 32; y++) {
+                dark += __builtin_popcountll(bits[y]);
+                area += __builtin_popcountll(cover[y]);
+                outside += (bits[y] & ~cover[y]) != 0 || (cover[y] >> 48) != 0;
+            }
+            CHECK(area > 150 && dark > 40 && dark < area && outside == 0);
+            CHECK(!memcmp(bits, again, sizeof(bits)) && !memcmp(cover, cover2, sizeof(cover)));
+        }
+        nj_object_free(&o);
+    }
+    const nj_object none = {0, NULL};
+    const blcd_style st = {48, 32, 0.0f, 0.0f, 1.0f, 0, -1};
+    uint64_t b[32], c[32];
+    CHECK(blcd_draw(&none, &st, b, c) == -1);
+}
+
 int
 main(void) {
     image = calloc(1, BIOS_ROM_SIZE);
@@ -1352,6 +1380,7 @@ main(void) {
     test_models(&rom);
     test_case(&rom);
     test_text();
+    test_lcd();
 
     const char* real = getenv("BIOS_ROM_FILE");
     if (real && *real) {

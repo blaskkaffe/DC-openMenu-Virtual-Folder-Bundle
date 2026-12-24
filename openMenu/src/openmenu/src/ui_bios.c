@@ -4149,6 +4149,7 @@ vmu_icon(void) {
 int
 ui_bios_run(const bios_rom* rom) {
     g_rom = rom;
+    vmu_art_init(rom);
     if (gfx_init(rom) != 0) {
         return -1;
     }

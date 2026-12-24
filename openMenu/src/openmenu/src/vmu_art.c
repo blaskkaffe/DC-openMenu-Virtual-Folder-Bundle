@@ -1,7 +1,7 @@
 /*
  * vmu_art: the VMU art carousel. See vmu_art.h.
  *
- * One engine renders everything on the VMU LCD: the swirl base, a focused menu
+ * One engine renders everything on the VMU LCD: a menu
  * icon, or - while the Dreamcast Now! screen is up - a cycling sequence of stat
  * cards (the focused icon, then ONLINE, GAMES and the top games as big 3D-digit
  * numbers). Whenever the shown card changes - a new menu selection, or the next
@@ -33,15 +33,13 @@
 #include "vmu_carousel.h"
 #include "vmu_lcd_utils.h"
 
-#include <openmenu_vmu_waves.h>      /* vmu_waves (the swirl base)  */
-#include <openmenu_vmu_icons.h>      /* vmu_icon_frames + vmu_icon_slot */
 
 #define VMU_ART_STEP   10            /* frames between animation steps (~6 fps) */
 #define SLIDE_PX       12            /* slide distance per step (48 / 12 = 4 steps) */
 #define ONLINE_CARD_MS 2500          /* dwell per online stat card */
 #define GAME_CARDS_MAX 4             /* most game cards in the online rotation */
 
-typedef enum { CARD_SWIRL, CARD_ICON, CARD_STAT } card_kind;
+typedef enum { CARD_ICON, CARD_STAT } card_kind;
 
 typedef struct {
     card_kind kind;
@@ -78,13 +76,10 @@ static volatile bool may_draw;     /* the LCD is ours */
 static volatile bool drawing;      /* the thread is between its look at may_draw and the last card */
 
 void
-vmu_art_init(void) {
-    req_model = 0; have_cur = false; sliding = false; slide_off = 0;
-    wag = 0; step_ctr = 0; online_started = 0; online_idx = 0;
-    owns = false; force = true;
+vmu_art_init(const bios_rom* rom) {
+    vmu_models_init(rom);
 }
 
-void vmu_art_set_waves(void) { req_model = 0; }
 void vmu_art_set_model(int model) { req_model = model; }
 
 /* ---- cards ---- */
@@ -104,20 +99,7 @@ render_content(const card_t* c, int w,
         vmu_content_stat(bits, cov, c->label, c->number, w);
         return;
     }
-    if (c->kind == CARD_ICON) {
-        int slot = vmu_icon_slot(c->model);
-        if (slot >= 0) {
-            int f = vmu_icon_pose[w % VMU_ICON_FRAMES];
-            vmu_unpack(bits, vmu_icon_frames[slot][f]);
-            vmu_unpack(cov, vmu_icon_cov[slot][f]);
-            return;
-        }
-    }
-    {   /* swirl base / fallback */
-        int f = w % VMU_WAVES_FRAMES;
-        vmu_unpack(bits, vmu_waves[f]);
-        vmu_unpack(cov, vmu_waves_cov[f]);
-    }
+    vmu_content_model(bits, cov, c->model, w);
 }
 
 static int
@@ -164,10 +146,8 @@ build_target(card_t* t, bool online) {
     memset(t, 0, sizeof(*t));
     if (online) {
         online_card(online_idx, t);
-    } else if (req_model) {
-        t->kind = CARD_ICON; t->model = req_model;
     } else {
-        t->kind = CARD_SWIRL;
+        t->kind = CARD_ICON; t->model = req_model;
     }
 }
 

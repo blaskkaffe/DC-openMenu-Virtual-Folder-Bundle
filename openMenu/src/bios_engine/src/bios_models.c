@@ -454,8 +454,16 @@ build_globe(builder* b) {
     int ice = poly_new(b, -1, 0xFFEAF2FFu, 0);
 
     /* icosahedron, subdivided twice: a faceted ball */
-    static v3 vert[12 + 2 * GLOBE_MAX_FACES]; /* corners of the ball, with the midpoints added by the subdivision */
-    static int face[GLOBE_MAX_FACES][3];
+    struct globe_work {
+        v3 vert[12 + 2 * GLOBE_MAX_FACES]; /* corners of the ball, with the midpoints added by the subdivision */
+        int face[GLOBE_MAX_FACES][3], nface[GLOBE_MAX_FACES][3];
+    }* work = malloc(sizeof(*work)); /* not static: the menu and the VMU picture's thread may build it at the same time */
+    if (!work) {
+        b->err = 1;
+        return;
+    }
+    v3* vert = work->vert;
+    int(*face)[3] = work->face, (*nface)[3] = work->nface;
     int nv = 12, nf = 20;
     const float t = (1.0f + sqrtf(5.0f)) / 2.0f;
     {
@@ -470,7 +478,6 @@ build_globe(builder* b) {
                                   {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5}, {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
     memcpy(face, f0, sizeof(f0));
     for (int level = 0; level < GLOBE_SUBDIV; level++) {
-        static int nface[GLOBE_MAX_FACES][3];
         int nn = 0;
         for (int f = 0; f < nf; f++) {
             int m[3];
@@ -522,6 +529,7 @@ build_globe(builder* b) {
         }
         tri(b, kind == 1 ? land : (kind == 2 ? ice : sea), p, NULL, NULL, sub(p[0], v3m(0, 5.0f, 0)));
     }
+    free(work);
 }
 
 /* ---- the CD cases ----

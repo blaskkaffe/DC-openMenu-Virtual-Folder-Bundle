@@ -8,10 +8,6 @@ add_library(openmenu_settings
 target_sources(openmenu_settings
         PUBLIC
         include/openmenu_lcd.h
-        include/openmenu_vmu_waves.h
-        include/openmenu_vmu_icons.h
-        include/openmenu_vmu_gradient.h
-        include/openmenu_vmu_digits.h
         include/openmenu_pal.h
         include/openmenu_savefile.h
         include/openmenu_settings.h
