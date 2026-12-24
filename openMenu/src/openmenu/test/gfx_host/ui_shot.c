@@ -4,7 +4,7 @@
  *
  *   cd openMenu/src
  *   gcc -O2 -w -DBIOS_FONT_ROM=host_font -DGFX_REGION_BYTE=host_region -include openmenu/test/gfx_host/host_font.h -o ui_shot \
- *       openmenu/test/gfx_host/ui_shot.c openmenu/src/gfx.c openmenu/src/bg_palette.c openmenu/src/ui_radio.c openmenu/src/radio_vis.c openmenu/src/visuals.c openmenu/src/netprefs.c openmenu/src/backend/radio_list.c \
+ *       openmenu/test/gfx_host/ui_shot.c openmenu/src/gfx.c openmenu/src/bg_palette.c openmenu/src/ui_radio.c openmenu/src/ui_buttons.c openmenu/src/radio_vis.c openmenu/src/visuals.c openmenu/src/netprefs.c openmenu/src/backend/radio_list.c \
  *       bios_engine/src/[a-z]*.c bios_engine/src/case_models/[a-z]*.c bios_rom/src/[a-z]*.c -Iopenmenu/test/gfx_host/kos -I../external/uthash/include \
  *       -Ibios_engine/include -Ibios_rom/include -Iopenmenu_shared/include -Iopenmenu/src -Iopenmenu/src/backend -lm
  *   ./ui_shot dc_boot.bin <folder>       writes <folder>/radio_*.ppm
@@ -219,10 +219,10 @@ static void frames(int n) {
         const int full = where == RADIO && urd_full_screen();
         bmenu_update(&menu);
         if (where == RADIO) urd_sync();
-        uint32_t t, b; dcbg_gradient(&menu.bg, &t, &b); bg_palette_apply(back_colour, dark, &t, &b); if (full) t = b = 0xFF000000u;
+        uint32_t t, b; dcbg_gradient(&menu.bg, &t, &b); bg_palette_apply(back_colour, dark, &t, &b); if (full) t = vs_ground(t), b = vs_ground(b);
         gfx_set_autosort(1); menu.hw_autosort = 1;
         vs_tick(full); gfx_set_ground_far(!full && vs_background()); gfx_begin_frame(t, b);
-        if (!full && vs_background() < 2) bscene_draw_background(&menu.bg, gfx_sink());
+        vs_draw_waves(&menu.bg, full, gfx_sink());
         if (!full && vs_background()) vs_draw(0, &vis_sink);
         if (where == RADIO) urd_draw();
         if (where == MAIN) bmenu_draw_objects(&menu, gfx_sink());
@@ -260,21 +260,30 @@ int main(int argc, char** argv) {
     frag_n = calloc(640 * 480, 1);
     gfx_init(&rom);
     bmenu_init(&menu, &rom, NULL);
+    vs_set_scene(&menu.scene);
     urd_open(&menu, 0);
     frames(90); shot(argv[2], "1_stopped");
-    press("S"); frames(2); shot(argv[2], "2_stations");
+    press("U"); frames(2); shot(argv[2], "1_dial");
+    press("RR"); frames(4); shot(argv[2], "1_dial_turning"); frames(60);
+    press("LLL"); frames(60); shot(argv[2], "1_dial_cd"); press("R"); press("D");
+    press("XUA"); frames(2); shot(argv[2], "2_stations");
     press("DDDDDDDDDDDDDDDDDD"); frames(2); shot(argv[2], "3_scrolled");
     press("YDDY"); press("B"); frames(130); shot(argv[2], "4_genres");
     press("DDDDDDDDDD"); frames(2); shot(argv[2], "5_genres_scrolled");
     press("ADDDRA"); frames(40); shot(argv[2], "6_going_online");
     cs.state = DCNOW_CONN_ONLINE; rs.state = RADIO_BUFFERING; rs.buffered = 40; frames(5); shot(argv[2], "7_loading");
     rs.state = RADIO_PLAYING; rs.kbps = 128; rs.seconds = 754; strcpy(rs.title, "The Long Name of a Band - A Song with a Title That Does Not Fit"); frames(400); shot(argv[2], "8_playing");
-    press("U"); frames(3); shot(argv[2], "9_volume");
-    press("S"); frames(2); shot(argv[2], "a_list_playing");
+    press("X"); frames(3); shot(argv[2], "9_more");
+    press("A"); frames(2); shot(argv[2], "a_list_playing");
     press("BUUUUUUUUUUUA"); frames(3); shot(argv[2], "b_favorites");
     press("B"); press("B"); rs.state = RADIO_FAILED; strcpy(rs.note, "Needs HTTPS: not possible here"); frames(130); shot(argv[2], "c_failed");
+    if (argc > 3) { /* a third argument: from the ripples to the tunnel and back, for a film (number of the visualizer) */
+        rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDA"); frames(1500);
+        for (int i = 0; i < 260; i++) { char name[40]; frames(2); snprintf(name, sizeof(name), "flow_%03d", i); shot(argv[2], name); }
+        return 0;
+    }
     /* the visualizers: each one twice */
-    press("BBB"); rs.state = RADIO_PLAYING; frames(2); press("Y"); frames(40); shot(argv[2], "d_visualizer");
+    rs.state = RADIO_PLAYING; frames(2); vs_choose(0); press("XDA"); frames(40); shot(argv[2], "d_visualizer");
     for (int i = 0; i < rv_count(); i++) {
         char name[40];
         most = 0;
@@ -283,11 +292,10 @@ int main(int argc, char** argv) {
         printf("%-16s %5u vertices\n", rv_name(i), most);
         press("R");
     }
-    press("S"); frames(2); shot(argv[2], "e_visualizer_list");
     /* behind the menu */
     static const char* const titles[] = {"Shenmue II", "Crazy Taxi 2", "Sonic Adventure 2", "Jet Set Radio", "Skies of Arcadia", "Power Stone 2", "Soul Calibur", "Rez", "Ikaruga"};
     static const char* const icons[] = {"Play", "File", "Music", "Settings"};
-    press("BBB"); frames(60); shot(argv[2], "f_behind_player");
+    press("B"); frames(60); shot(argv[2], "f_behind_player");
     where = MAIN; bmenu_show_main(&menu, 0);
     for (int i = 0; i < 4; i++) gfx_set_label((uint16_t)BMENU_ID_ICON(i), icons[i]);
     gfx_set_label(BMENU_ID_HEADER, "23/12/2026 18:27");

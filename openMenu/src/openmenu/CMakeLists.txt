@@ -36,6 +36,7 @@ set(OPENMENU_SOURCES
         src/radio_vis.c
         src/visuals.c
         src/ui_radio.c
+        src/ui_buttons.c
         src/ui_settings.c
         src/video.c
         src/vmu_files.c

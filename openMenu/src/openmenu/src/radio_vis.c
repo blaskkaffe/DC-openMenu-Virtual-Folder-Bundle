@@ -927,7 +927,7 @@ d_ridges(void) {
     }
 }
 
-/* Galaxy: cubes around a core; a beat throws them out and they fall back. */
+/* Galaxy: things around a core; a beat throws them out and they fall back. */
 #define GA_N 60
 static struct {
     float r, a, speed, tilt, spin, hue;
@@ -947,8 +947,45 @@ galaxy_step(void) {
     }
     turn_by(0.1f, 0.3f, 0);
 }
+/* The things in it: the BIOS's controller, memory card and CD; without a drawer for them (a test) all are cubes. */
+static rv_thing_fn thing;
+void
+rv_set_things(rv_thing_fn fn) {
+    thing = fn;
+}
+#define GA_THINGS 18
+static void
+d_things(void) {
+    cam_orbit(2.7f, spin, 0.5f + sinf(mu.t * 0.13f) * 0.25f);
+    for (int i = -1; i < GA_THINGS; i++) {
+        v3 p = {0, 0, 0};
+        float size = 0.30f + mu.bass * 0.12f + mu.glow * 0.05f; /* the CD in the middle */
+        float rot[3] = {18.0f * sinf(mu.t * 0.5f), mu.t * 50.0f, 0};
+        int kind = RV_CD;
+        if (i >= 0) {
+            const float l = mu.lv[i & 15], r = 0.25f + star3[i].r * (1.0f + push) + l * 0.25f, z = sinf(star3[i].a) * r;
+            p = (v3){cosf(star3[i].a) * r, z * star3[i].tilt, z};
+            size = (i % 3 == RV_CARD ? 0.17f : 0.15f) + l * 0.08f;
+            kind = i % 3;
+            if (kind == RV_CD) {
+                rot[0] = star3[i].tilt * 70.0f, rot[1] = star3[i].spin * (180.0f / PI);
+            } else { /* they have no back: they swing from side to side */
+                rot[0] = 24.0f * sinf(mu.t * 0.7f + (float)i * 1.7f), rot[1] = 42.0f * sinf(star3[i].spin), rot[2] = 28.0f * sinf(mu.t * 0.45f + (float)i * 2.3f);
+            }
+        }
+        rot[1] -= 360.0f * (float)(int)(rot[1] * (1.0f / 360.0f));
+        bscene_vtx at;
+        if (project(p, &at) && at.x > -120.0f && at.x < 760.0f && at.y > -120.0f && at.y < 600.0f) {
+            thing(kind, at.x, at.y, size * FOCAL * at.invw * (1.0f / DEPTH), rot, at.invw * out_depth, (float)out_alpha * (1.0f / 256.0f), out);
+        }
+    }
+}
 static void
 d_galaxy(void) {
+    if (thing) {
+        d_things();
+        return;
+    }
     cam_orbit(2.7f, spin, 0.5f + sinf(mu.t * 0.13f) * 0.25f);
     for (int i = 0; i < GA_N; i++) {
         const float l = mu.lv[i & 15], r = star3[i].r * (1.0f + push) + l * 0.25f, z = sinf(star3[i].a) * r, h = 0.025f + l * 0.06f;
@@ -1321,6 +1358,118 @@ d_flight(void) {
     }
 }
 
+/* Flow: one set of rings that is water or a tube. On the water they run out from under the disc, thin lines over the BIOS's own waves; then
+ * the water stands up around the eye and is the tunnel, and lies down again. Every ring keeps the shape the sound had when it was made. */
+#define FL_R 28
+#define FL_N 32
+#define FL_STAY 20.0f /* seconds as one of them, then the next beat */
+#define FL_TURN 5.0f  /* seconds from one to the other */
+static float flow_m, flow_clock; /* 0 water ... 1 tunnel */
+static int flow_to, flow_count, flow_fixed;
+static void
+flow_step(void) {
+    if (flow_fixed) {
+        flow_to = 0, flow_m = 0;
+    } else {
+        flow_clock += mu.dt;
+        if (flow_clock > FL_STAY + FL_TURN && (mu.beat || flow_clock > FL_STAY + FL_TURN + 4.0f)) {
+            flow_to = !flow_to, flow_clock = 0;
+        }
+        flow_m = clampf(flow_m + (flow_to ? mu.dt : -mu.dt) * (1.0f / FL_TURN), 0, 1);
+    }
+    const float water = 0.55f + 0.7f * mu.glow, tube_pace = 1.4f + mu.loud * 4.0f + mu.glow * 1.5f;
+    pace = pace * 0.92f + (water + (tube_pace - water) * flow_m) * 0.08f;
+    travel += mu.dt * pace;
+    travel = travel > 1140.0f ? travel - 1140.0f : travel;
+    phase += mu.dt * pace;
+    while (phase >= 0.3f) {
+        phase -= 0.3f;
+        flow_count++;
+        memmove(hist[0], hist[1], sizeof(hist[0]) * (FL_R - 1));
+        for (int i = 0; i < FL_N; i++) {
+            hist[FL_R - 1][i] = mu.lv[i < FL_N / 2 ? i : FL_N - 1 - i];
+        }
+    }
+}
+static void flow_water_step(void) { flow_fixed = 1; flow_step(); }
+static void flow_both_step(void) { flow_fixed = 0; flow_step(); }
+
+static void
+flow_draw(int colours) {
+    static float cs[FL_N + 1], sn[FL_N + 1];
+    static bscene_vtx ring3[FL_R][FL_N + 1];
+    static float heard[FL_R][FL_N + 1];
+    static const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
+    if (cs[0] == 0) {
+        round_table(cs, sn, FL_N);
+    }
+    const float m = flow_m * flow_m * (3.0f - 2.0f * flow_m); /* gently at both ends */
+    const float skin = m * m, line = 1.0f - m;
+    cam_look((v3){0, 0, 0}, (v3){0, 0, 1});
+    cam_roll(sinf(mu.t * 0.23f) * 0.9f * m);
+    const v3 here = tube(travel);
+    for (int k = 0; k < FL_R; k++) {
+        const float z = 0.6f + (float)k * 0.3f - phase, age = (float)(FL_R - 1 - k) + phase * (1.0f / 0.3f); /* rings since it was made */
+        const v3 at = tube(travel + z);
+        const float r0 = 12.0f + age * 15.0f;
+        for (int i = 0; i <= FL_N; i++) {
+            const float l = hist[k][i % FL_N], r = 0.62f + l * 0.4f;
+            bscene_vtx* v = &ring3[k][i];
+            heard[k][i] = l;
+            v->x = v->y = 0;
+            project((v3){at.x - here.x + cs[i] * r, at.y - here.y + sn[i] * r, z}, v);
+            /* on the water: wider towards the eye, a louder part of the ring stands up a little */
+            const float q = r0 + l * (6.0f + r0 * 0.14f), wx = 320.0f + cs[i] * q * 1.05f, wy = 334.0f - 8.0f * l + sn[i] * q * 0.24f * (1.0f + 0.35f * sn[i]);
+            v->x = wx + (v->x - wx) * m;
+            v->y = wy + (v->y - wy) * m;
+            v->invw = 0.0032f + (v->invw - 0.0032f) * m;
+            v->oargb = 0;
+            v->u = (float)i * (4.0f / FL_N), v->v = (float)((k + flow_count) & 31) * 0.25f;
+            const float fade = 1.0f - ((float)k + phase * (1.0f / 0.3f)) * (0.85f / FL_R), lit = (0.25f + l * 0.75f + mu.glow * 0.25f) * fade;
+            v->argb = colours ? hsv(mu.t * 0.025f + l * 0.35f + (float)k * 0.012f, 0.8f - l * 0.3f, lit, skin)
+                              : hsv(0.60f - l * 0.04f, 0.72f - l * 0.5f, 0.12f + lit * 0.95f, skin);
+        }
+    }
+    bscene_vtx s[2 * (FL_N + 1)];
+    if (skin > 0.004f) {
+        for (int k = 0; k + 1 < FL_R; k++) {
+            for (int i = 0; i <= FL_N; i++) {
+                s[2 * i] = ring3[k][i], s[2 * i + 1] = ring3[k + 1][i];
+            }
+            if (on_screen(s, 2 * (FL_N + 1))) {
+                /* the picture's rows go round after 32 of them: the strip across that place goes on instead of back */
+                const float v0 = s[0].v, v1 = s[1].v < v0 ? s[1].v + 8.0f : s[1].v;
+                for (int i = 0; i <= FL_N; i++) {
+                    s[2 * i].v = v0, s[2 * i + 1].v = v1;
+                }
+                emit(s, 2 * (FL_N + 1), wave);
+            }
+        }
+    }
+    if (line > 0.004f) {
+        for (int k = 0; k < FL_R; k++) {
+            if ((k + flow_count) % 3) {
+                continue; /* every third ring is a line */
+            }
+            const float age = (float)(FL_R - 1 - k) + phase * (1.0f / 0.3f), a = line * clampf(age * 0.25f, 0, 1) * clampf(((float)FL_R - age) * 0.12f, 0, 1);
+            for (int wide = 1; wide >= 0; wide--) {
+                flat_z += 2e-6f;
+                for (int i = 0; i <= FL_N; i++) {
+                    const bscene_vtx* v = &ring3[k][i];
+                    const float dx = v->x - 320.0f, dy = v->y - 334.0f, q = sqrtf(dx * dx + dy * dy * 14.0f) + 8.0f, half = (wide ? 6.0f : 1.5f) * (1.0f + 0.35f * sn[i]) / q;
+                    const float aa = a * (wide ? 0.20f : 0.95f) * (0.62f + 0.38f * sn[i]);
+                    const uint32_t c = colours ? hsv(mu.t * 0.025f + heard[k][i] * 0.35f + (float)(k + flow_count) * 0.012f, 0.55f, 1, aa) : rgba(0.86f, 0.97f, 1, aa);
+                    s[2 * i] = (bscene_vtx){v->x - dx * half, v->y - dy * half - 0.4f, v->invw + flat_z - 0.003f, 0, 0, c, 0};
+                    s[2 * i + 1] = (bscene_vtx){v->x + dx * half, v->y + dy * half + 0.4f, v->invw + flat_z - 0.003f, 0, 0, c, 0};
+                }
+                emit(s, 2 * (FL_N + 1), none);
+            }
+        }
+    }
+}
+static void d_flow_blue(void) { flow_draw(0); }
+static void d_flow(void) { flow_draw(1); }
+
 /* ---- the list ----------------------------------------------------------------------------------------------------------- */
 
 static const struct {
@@ -1330,7 +1479,7 @@ static const struct {
     void (*draw)(void);
 } all[] = {
     {"Tunnel", 8, tunnel_step, d_tunnel},     {"City", 16, city_step, d_city},        {"Halo", 24, halo_step, d_halo},
-    {"Pulse", 16, pulse_step, d_pulse},       {"Ridges", 16, ridges_step, d_ridges},  {"Galaxy", 16, galaxy_step, d_galaxy},
+    {"Pulse", 16, pulse_step, d_pulse},       {"Ridges", 16, ridges_step, d_ridges},  {"Falling things", 16, galaxy_step, d_galaxy},
     {"Helix", 20, helix_step, d_helix},       {"Landscape", LA_W, land_step, d_land}, {"Pipe", 100, pipe_step, d_pipe},
     {"Objects", 16, objects_step, d_objects}, {"Flight", 16, flight_step, d_flight},  {"Classic bars", 24, NULL, d_classic},
     {"Mirror bars", 28, NULL, d_mirror},      {"Oscilloscope", 8, NULL, d_scope},     {"Spectrum line", 24, NULL, d_line},
@@ -1339,6 +1488,8 @@ static const struct {
     {"Meters", 16, meters_step, d_meters},    {"Orbit", 24, NULL, d_orbit},           {"Rings", 7, NULL, d_frames},
     {"Skyline", 16, skyline_step, d_skyline}, {"Stars", 8, stars_step, d_stars},      {"Tiles", 12, NULL, d_tiles},
     {"Dots", 24, NULL, d_dots},               {"Blocks", 12, NULL, d_blocks},
+    {"Ripples", 16, flow_water_step, d_flow_blue}, {"Ripples and tunnel", 16, flow_both_step, d_flow_blue},
+    {"Ripples and tunnel, colors", 16, flow_both_step, d_flow},
 };
 #define COUNT ((int)(sizeof(all) / sizeof(all[0])))
 static int running;
@@ -1365,6 +1516,13 @@ rv_start(int which) {
     memset(hist, 0, sizeof(hist));
     hist_clock = phase = push = pace = spin = 0;
     ring_n = 0;
+    flow_m = flow_clock = 0;
+    flow_to = 0;
+}
+
+float
+rv_waves(void) {
+    return all[running].draw == d_flow || all[running].draw == d_flow_blue ? 1.0f - flow_m : 0;
 }
 
 void

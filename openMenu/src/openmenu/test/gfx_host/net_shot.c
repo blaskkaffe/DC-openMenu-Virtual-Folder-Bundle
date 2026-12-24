@@ -128,7 +128,7 @@ static void net_frames(int n, float down) { /* down: 0..1 */
         gfx_begin_frame(t, b);
         bvm_obj* bar = bvm_find(&menu.vm, BMENU_ID_HEADER);
         if (down < 1) {
-            bscene_draw_background(&menu.bg, gfx_sink());
+            vs_draw_waves(&menu.bg, 0, gfx_sink());
             bar->flags |= BVM_F_HIDE; bmenu_draw_objects(&menu, gfx_sink()); bar->flags &= ~(uint32_t)BVM_F_HIDE;
             gfx_set_on_top(GFX_TOP_POPUP);
         }

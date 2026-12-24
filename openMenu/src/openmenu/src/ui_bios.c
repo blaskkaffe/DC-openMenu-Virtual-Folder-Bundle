@@ -2273,11 +2273,8 @@ draw_report(void) {
 /* Behind every screen: the BIOS's waves, or while music plays the visualizer. */
 static void
 draw_background(const bscene_sink* sink) {
-    const int v = vs_background();
-    if (v < 2) {
-        bscene_draw_background(&menu.bg, sink);
-    }
-    if (v) {
+    vs_draw_waves(&menu.bg, 0, sink);
+    if (vs_background()) {
         vs_draw(0, sink);
     }
 }
@@ -2373,7 +2370,8 @@ draw_frame(void) {
     dcbg_gradient(&menu.bg, &top, &bottom);
     uis_background(&top, &bottom);
     if (screen == SCREEN_RADIO && urd_full_screen()) {
-        top = bottom = 0xFF000000u;
+        top = vs_ground(top);
+        bottom = vs_ground(bottom);
     }
     bscene_set_background_tint(uis_wave_tint());
     gfx_set_dark(uis_dark());
@@ -2438,6 +2436,8 @@ draw_frame(void) {
     } else if (screen == SCREEN_RADIO) {
         if (!urd_full_screen()) {
             draw_background(gfx_sink());
+        } else {
+            vs_draw_waves(&menu.bg, 1, gfx_sink());
         }
         urd_draw();
     } else {
@@ -2518,6 +2518,13 @@ handle_report(button_t b) {
         /* the whole flash ROM as hex over the coder's cable, for decoding what the browsers save */
         sound_sfx(serial_log_flash_start() == 0 ? BAUDIO_SFX_ENTER : BAUDIO_SFX_ERROR);
     }
+}
+
+static void
+open_cd_player(void) {
+    bcd_open(&cdp, &menu, 1, 0, 0); /* the disc of the drive is shown; nothing to play */
+    cdp.pal = console_is_pal();
+    screen = SCREEN_MUSIC;
 }
 
 static void
@@ -2609,9 +2616,7 @@ handle_main(button_t b) {
                 screen = SCREEN_RADIO;
             } else if (menu.selected == ICON_MUSIC) {
                 sound_sfx(BAUDIO_SFX_ENTER);
-                bcd_open(&cdp, &menu, 1, 0, 0); /* the disc of the drive is shown; nothing to play */
-                cdp.pal = console_is_pal();
-                screen = SCREEN_MUSIC;
+                open_cd_player();
             } else {
                 sound_sfx(BAUDIO_SFX_ERROR);
                 show_notice("Not available yet");
@@ -4115,6 +4120,7 @@ ui_bios_run(const bios_rom* rom) {
     /* Everything the first seconds would otherwise load in the middle of a frame is loaded now, behind the start colour (as the
      * BIOS's gui_init registers all its textures before its first frame): the main menu's models, motions and textures, the tables
      * of the art DATs (else read when the game list first opens), and the Clock extender's one flash write (else in frame 1). */
+    vs_set_scene(&menu.scene);
     bmenu_prewarm(&menu, gfx_warm_sink(), 60);
     dbglog_boot("warm", (unsigned)timer_ms_gettime64());
     bmenu_prewarm_screens(&menu, gfx_warm_sink(), page_row, NULL, uis_count()); /* game list, Settings, file grid, CD player */
@@ -4270,6 +4276,10 @@ ui_bios_run(const bios_rom* rom) {
             } else if (to == URD_LEAVE) {
                 bmenu_show_main(&menu, ICON_MUSIC);
                 screen = SCREEN_MAIN;
+            } else if (to == URD_CD) { /* the first stop of the dial */
+                radio_stop();
+                bmenu_show_main(&menu, ICON_MUSIC);
+                open_cd_player();
             }
         } else if (screen == SCREEN_INTERNET) {
             if (b == BTN_A && pointer.clicked) {

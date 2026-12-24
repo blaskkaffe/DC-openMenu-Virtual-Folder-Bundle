@@ -35,7 +35,7 @@ np_reset(void) {
     net = NP_NET_DCNOW;
     memset(&isp_cfg, 0, sizeof(isp_cfg));
     game_net_n = star_player_n = star_game_n = star_event_n = star_station_n = 0;
-    visualizer = 0;
+    visualizer = 30; /* Ripples and tunnel */
     memset(chat_nick, 0, sizeof(chat_nick));
     memset(chat_pass, 0, sizeof(chat_pass));
 }

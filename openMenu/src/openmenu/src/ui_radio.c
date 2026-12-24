@@ -1,5 +1,6 @@
 /* ui_radio: see ui_radio.h. */
 #include <fcntl.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,7 @@
 #include "netprefs.h"
 #include "radio_vis.h"
 #include "sound.h"
+#include "ui_buttons.h"
 #include "ui_radio.h"
 #include "visuals.h"
 
@@ -29,17 +31,30 @@
 #define TOP_X 52.0f
 #define TOP_Y 24.0f
 #define TOP_W 536.0f
-#define TOP_H 62.0f
-#define HINT_Y 440.0f
+#define TOP_H 64.0f
 
 /* the list */
 #define LIST_X 52.0f
 #define LIST_Y 30.0f
 #define LIST_W 536.0f
-#define LIST_H 336.0f
-#define ROWS 10
+#define LIST_H 307.0f
+#define ROWS 9
 #define ROW_H 29.0f
 #define ROWS_Y (LIST_Y + 40.0f)
+#define LIST_HINT_Y 346.0f /* between the list and the player's buttons */
+
+/* the player's four ovals beside the disc */
+#define SIDE_L 92.0f
+#define SIDE_R 505.0f
+#define SIDE_Y 258.0f
+#define SIDE_DY 40.0f
+
+/* X: more */
+#define MORE_X 130.0f
+#define MORE_Y 128.0f
+#define MORE_W 380.0f
+#define MORE_ROW_H 31.0f
+#define MORE_Z 0.7f
 
 #define ID_LIST_BUTTON 0x1305 /* the CD player's repeat button */
 #define ID_DISC 0x1200
@@ -66,6 +81,16 @@ static char notice[64];
 static int notice_frames;
 static unsigned frame;
 static int list_icon = -1;
+
+/* the dial: Up goes to it, Left/Right turn it, and the station it rests on for a moment plays. The first stop is the audio CD. */
+#define DIAL_CD (-1)
+#define DIAL_REST 40 /* frames */
+#define DIAL_STEP 196.0f /* pixels from a station to the next */
+static int dial_on, dial_at, dial_wait;
+static float dial_slide; /* pixels the stations still have to move */
+
+enum { MORE_FULL, MORE_VIS, MORE_AUTO, MORE_VOLUME, MORE_LIST, MORE_ROWS };
+static int more_open, more_row;
 
 /* the visualizer over the whole screen */
 #define VIS_TEXT 240 /* frames the texts stay after a button or a new song */
@@ -144,6 +169,8 @@ start(int g, int i) {
     genre = g;
     station = i;
     playing = 1;
+    dial_at = i;
+    dial_wait = 0;
     radio_play(&s);
     dcnow_conn_poll(&conn);
     if (conn.state != DCNOW_CONN_ONLINE && conn.state != DCNOW_CONN_CONNECTING) {
@@ -155,8 +182,24 @@ static void
 step(int dir) {
     const int n = rl_count(genre);
     if (n > 0) {
+        dial_slide = (float)dir * DIAL_STEP;
         start(genre, (station + dir + n) % n);
     }
+}
+
+/* The dial by one stop: the CD, then the genre's stations; it ends at both ends. */
+static void
+turn_dial(int dir) {
+    const int to = dial_at + dir;
+    if (to < DIAL_CD || to >= rl_count(genre)) {
+        sound_sfx(BAUDIO_SFX_ERROR);
+        return;
+    }
+    dial_at = to;
+    dial_slide += (float)dir * DIAL_STEP;
+    dial_slide = dial_slide > DIAL_STEP * 1.5f ? DIAL_STEP * 1.5f : dial_slide < -DIAL_STEP * 1.5f ? -DIAL_STEP * 1.5f : dial_slide;
+    dial_wait = to == DIAL_CD ? 0 : DIAL_REST;
+    sound_sfx(BAUDIO_SFX_CURSOR);
 }
 
 static void
@@ -230,7 +273,9 @@ urd_open(bmenu* m, int pal) {
     make_icon();
     frame = 0;
     notice_frames = 0;
-    list_open = vis_on = 0;
+    list_open = vis_on = more_open = dial_on = dial_wait = 0;
+    dial_at = station;
+    dial_slide = 0;
     radio_status(&st);
 }
 
@@ -387,19 +432,73 @@ handle_vis(button_t b, int busy) {
                 start(genre, station);
             }
             return 1;
-        case BTN_Y:
         case BTN_B:
             sound_sfx(BAUDIO_SFX_CANCEL);
             vis_end();
             return 1;
-        default: return 0; /* volume, stations and the list as on the player */
+        case BTN_UP: volume_step(10); return 1;
+        case BTN_DOWN: volume_step(-10); return 1;
+        default: return 0; /* stations, the star and START as on the player */
     }
+}
+
+static void
+handle_more(button_t b) {
+    switch (b) {
+        case BTN_UP: more_row = more_row ? more_row - 1 : MORE_ROWS - 1; break;
+        case BTN_DOWN: more_row = more_row + 1 < MORE_ROWS ? more_row + 1 : 0; break;
+        case BTN_LEFT:
+        case BTN_RIGHT:
+        case BTN_A: {
+            const int by = b == BTN_LEFT ? -1 : 1;
+            if (more_row == MORE_VIS) {
+                vs_choose(vs_which() + by);
+            } else if (more_row == MORE_AUTO) {
+                vs_set_auto(!vs_auto());
+            } else if (more_row == MORE_VOLUME) {
+                radio_set_volume(b == BTN_A && radio_volume() >= 100 ? 10 : radio_volume() + 10 * by);
+            } else if (b == BTN_A) {
+                more_open = 0;
+                vs_save();
+                if (more_row == MORE_LIST) {
+                    open_list();
+                } else {
+                    sound_sfx(BAUDIO_SFX_ENTER);
+                    vis_begin();
+                }
+                return;
+            } else {
+                return;
+            }
+            break;
+        }
+        case BTN_X:
+        case BTN_B:
+            more_open = 0;
+            vs_save();
+            sound_sfx(BAUDIO_SFX_CANCEL);
+            return;
+        default: return;
+    }
+    sound_sfx(BAUDIO_SFX_CURSOR);
 }
 
 int
 urd_handle(button_t b) {
+    if (b == BTN_START && !list_open) { /* the Internet, from everywhere */
+        if (more_open || vis_on) {
+            vs_save();
+        }
+        more_open = vis_on = 0;
+        sound_sfx(BAUDIO_SFX_ENTER);
+        return leave(URD_INTERNET);
+    }
     if (list_open) {
         return handle_list(b);
+    }
+    if (more_open) {
+        handle_more(b);
+        return URD_STAY;
     }
     const int busy = st.state != RADIO_OFF && st.state != RADIO_FAILED;
     if (vis_on && handle_vis(b, busy)) {
@@ -408,26 +507,46 @@ urd_handle(button_t b) {
     switch (b) {
         case BTN_LEFT:
         case BTN_RIGHT:
+            if (dial_on) {
+                turn_dial(b == BTN_LEFT ? -1 : 1);
+                break;
+            }
             if (bcd_nav(&cdp, b == BTN_LEFT ? BCD_LEFT : BCD_RIGHT)) {
                 sound_sfx(BAUDIO_SFX_CURSOR);
             }
             break;
-        case BTN_UP: volume_step(10); break;
-        case BTN_DOWN: volume_step(-10); break;
+        case BTN_UP:
+        case BTN_DOWN:
+            if (dial_on != (b == BTN_UP)) {
+                dial_on = b == BTN_UP;
+                sound_sfx(BAUDIO_SFX_CURSOR);
+            }
+            break;
         case BTN_PAGE_UP:
         case BTN_PAGE_DOWN:
             bcd_press(&cdp, b == BTN_PAGE_UP ? BCD_PREV : BCD_NEXT);
             sound_sfx(BAUDIO_SFX_CONFIRM);
             step(b == BTN_PAGE_UP ? -1 : 1);
             break;
-        case BTN_START: open_list(); break;
-        case BTN_Y:
+        case BTN_Y: toggle_star(genre, dial_at >= 0 ? dial_at : station); break;
+        case BTN_X:
             sound_sfx(BAUDIO_SFX_ENTER);
-            vis_begin();
+            more_open = 1;
             break;
-        case BTN_X: sound_sfx(BAUDIO_SFX_ENTER); return leave(URD_INTERNET);
         case BTN_B: sound_sfx(BAUDIO_SFX_CANCEL); return leave(URD_LEAVE);
         case BTN_A:
+            if (dial_on) {
+                sound_sfx(BAUDIO_SFX_CONFIRM);
+                if (dial_at == DIAL_CD) {
+                    return leave(URD_CD);
+                }
+                if (busy && dial_at == station) {
+                    radio_stop();
+                } else {
+                    start(genre, dial_at);
+                }
+                break;
+            }
             if (cdp.cursor == BCD_BACK) {
                 sound_sfx(BAUDIO_SFX_CANCEL);
                 return leave(URD_LEAVE);
@@ -470,7 +589,18 @@ urd_hover(float x, float y) {
     if (vis_on) {
         return;
     }
+    if (more_open) {
+        const int r = (int)((y - MORE_Y - 42.0f) / MORE_ROW_H);
+        if (x >= MORE_X && x < MORE_X + MORE_W && y >= MORE_Y + 42.0f && r < MORE_ROWS && r != more_row) {
+            more_row = r;
+            sound_sfx(BAUDIO_SFX_CURSOR);
+        }
+        return;
+    }
     const int i = bcd_item_at_px(x, y);
+    if (i >= 0) {
+        dial_on = 0;
+    }
     if (i >= 0 && bcd_set_cursor(&cdp, i)) {
         sound_sfx(BAUDIO_SFX_CURSOR);
     }
@@ -483,6 +613,10 @@ urd_sync(void) {
     frame++;
     if (notice_frames > 0) {
         notice_frames--;
+    }
+    dial_slide *= 0.82f;
+    if (dial_wait > 0 && --dial_wait == 0 && (dial_at != station || !playing)) {
+        start(genre, dial_at);
     }
     if (vis_on) {
         vis_sync();
@@ -527,22 +661,87 @@ state_text(char* out, size_t size) {
     }
 }
 
-/* The station and what it plays. */
+/* One stop's name at `x` (its middle), at most `chars` long. */
+static void
+dial_name(const char* name, float x, float y, int chars, uint32_t colour) {
+    char line[32];
+    const int n = (int)strlen(name);
+    snprintf(line, sizeof(line), "%.*s%s", n > chars ? chars - 2 : chars, name, n > chars ? ".." : "");
+    const float w = (float)gfx_text_width(line);
+    x -= w / 2.0f;
+    if (x >= TOP_X + 8.0f && x + w <= TOP_X + TOP_W - 8.0f) {
+        gfx_text(line, x, y, TEXT_Z, colour, 1);
+    }
+}
+
+/* The dial and what plays. */
 static void
 draw_station(void) {
-    char line[80], name[RL_NAME];
+    char line[160];
     gfx_pane(TOP_X, TOP_Y, TOP_W, TOP_H, PANE_Z, BSCENE_PANE_ARGB);
-    const float x = TOP_X + 16.0f;
-    if (playing) {
+    if (dial_on) { /* a frame around it: the buttons are the dial's */
+        const float x1 = TOP_X + TOP_W, y1 = TOP_Y + TOP_H;
+        gfx_rect(TOP_X + 6.0f, TOP_Y, TOP_W - 12.0f, 2.0f, 0.45f, YELLOW);
+        gfx_rect(TOP_X + 6.0f, y1 - 2.0f, TOP_W - 12.0f, 2.0f, 0.45f, YELLOW);
+        gfx_rect(TOP_X, TOP_Y + 6.0f, 2.0f, TOP_H - 12.0f, 0.45f, YELLOW);
+        gfx_rect(x1 - 2.0f, TOP_Y + 6.0f, 2.0f, TOP_H - 12.0f, 0.45f, YELLOW);
+    }
+    gfx_rect(TOP_X + 8.0f, TOP_Y + 4.0f, TOP_W - 16.0f, 13.0f, 0.45f, 0x60101430u);
+    const int first = (int)(-dial_slide / 16.0f), shift = dial_at * 12; /* 12 lines from a station to the next, about */
+    for (int i = first - 16; i <= first + 16; i++) {
+        const float x = 320.0f + (float)i * 16.0f + dial_slide, d = fabsf(x - 320.0f) * (1.0f / 340.0f);
+        const int tall = ((i + shift) & 3) == 0;
+        if (d < 0.75f) {
+            gfx_rect(x - 1.0f, TOP_Y + (tall ? 5.0f : 10.0f), 2.0f, tall ? 12.0f : 7.0f, 0.455f, (uint32_t)((1.0f - d) * (tall ? 240.0f : 140.0f)) << 24 | 0xFFFFFFu);
+        }
+    }
+    for (int k = -1; k <= 1; k++) {
         rl_station s;
-        const int star = rl_get(genre, station, &s) == 0 && np_station_starred(rl_hash(s.url));
-        snprintf(line, sizeof(line), "%s%s", star ? "* " : "", st.station);
-        walking_text(line, x, TOP_Y + 6.0f, YELLOW);
-        walking_text(state_text(line, sizeof(line)), x, TOP_Y + 32.0f, WHITE);
+        const int i = dial_at + k;
+        const uint32_t c = k ? GREY : YELLOW;
+        const float x = 320.0f + (float)k * DIAL_STEP + dial_slide;
+        if (i == DIAL_CD) {
+            dial_name("Audio CD", x, TOP_Y + 16.0f, 10, c);
+        } else if (i >= 0 && rl_get(genre, i, &s) == 0) {
+            char starred[RL_NAME + 2];
+            snprintf(starred, sizeof(starred), "%s%s", !k && np_station_starred(rl_hash(s.url)) ? "* " : "", s.name);
+            dial_name(starred, x, TOP_Y + 16.0f, k ? 11 : 24, c);
+        }
+    }
+    for (int k = 0; k < 6; k++) { /* the pointer */
+        gfx_rect(311.0f + (float)k * 1.4f, TOP_Y - 1.0f + (float)k * 3.0f, 18.0f - 2.8f * (float)k, 3.0f, 0.46f, 0xFFFFD433u);
+    }
+    if (dial_at == DIAL_CD) {
+        snprintf(line, sizeof(line), "A opens the CD player");
+    } else if (playing && dial_at == station) {
+        char what[160];
+        snprintf(line, sizeof(line), "%s", state_text(what, sizeof(what)));
     } else {
-        gfx_text("Web radio", x, TOP_Y + 6.0f, TEXT_Z, YELLOW, 1);
-        snprintf(line, sizeof(line), "Play: %s", rl_genre_name(genre, name, sizeof(name)));
-        gfx_text(line, x, TOP_Y + 32.0f, TEXT_Z, WHITE, 1);
+        char name[RL_NAME];
+        snprintf(line, sizeof(line), "%s", rl_genre_name(genre, name, sizeof(name)));
+    }
+    const int n = (int)strlen(line);
+    if (n > CHARS) {
+        walking_text(line, TOP_X + 16.0f, TOP_Y + 38.0f, WHITE);
+    } else {
+        gfx_text(line, 320.0f - (float)gfx_text_width(line) / 2.0f, TOP_Y + 38.0f, TEXT_Z, WHITE, 1);
+    }
+}
+
+/* What A does now */
+static const char*
+a_word(void) {
+    const int busy = st.state != RADIO_OFF && st.state != RADIO_FAILED;
+    if (dial_on) {
+        return dial_at == DIAL_CD ? "Open" : busy && dial_at == station ? "Stop" : "Play";
+    }
+    switch (cdp.cursor) {
+        case BCD_BACK: return "Back";
+        case BCD_PREV: return "Last";
+        case BCD_NEXT: return "Next";
+        case BCD_STOP: return "Stop";
+        case BCD_REPEAT: return "List";
+        default: return busy ? "Stop" : "Play";
     }
 }
 
@@ -554,8 +753,47 @@ draw_player(void) {
         snprintf(line, sizeof(line), "%d kbps", st.kbps);
         gfx_text(line, 578.0f - (float)gfx_text_width(line), 186.0f, TEXT_Z, GREY, 1); /* under TIME */
     }
-    const char* hint = notice_frames ? notice : (frame / 300) & 1 ? "Up/Down: volume  L/R: station" : "START: list  Y: visualizer  X: Internet";
-    gfx_text(hint, 320.0f - (float)gfx_text_width(hint) / 2.0f, HINT_Y, TEXT_Z, notice_frames ? YELLOW : GREY, 1);
+    if (notice_frames) {
+        const float w = (float)gfx_text_width(notice);
+        gfx_pane(320.0f - w / 2.0f - 14.0f, 346.0f, w + 28.0f, 30.0f, PANE_Z + 0.05f, 0xD02C3354u);
+        gfx_text(notice, 320.0f - w / 2.0f, 349.0f, TEXT_Z, YELLOW, 1);
+    }
+    ub_button('A', a_word(), SIDE_L, SIDE_Y, TEXT_Z);
+    ub_button('X', "More", SIDE_L, SIDE_Y + SIDE_DY, TEXT_Z);
+    ub_button('Y', "Star", SIDE_R, SIDE_Y, TEXT_Z);
+    ub_button('B', "Back", SIDE_R, SIDE_Y + SIDE_DY, TEXT_Z);
+}
+
+/* X: what there is no button for */
+static void
+draw_more(void) {
+    static const char* const names[MORE_ROWS] = {"Full screen", "Visualizer", "Change by itself", "Volume", "Station list"};
+    const float h = 42.0f + (float)MORE_ROWS * MORE_ROW_H + 40.0f;
+    char val[48];
+    gfx_set_on_top(GFX_TOP_POPUP);
+    bscene_draw_panel(&menu->scene, MORE_X - 8.0f, MORE_Y - 8.0f, MORE_W + 16.0f, h + 16.0f, BMENU_ACCENT_MUSIC, gfx_sink());
+    gfx_text("More", MORE_X + 14.0f, MORE_Y + 8.0f, MORE_Z, YELLOW, 1);
+    for (int r = 0; r < MORE_ROWS; r++) {
+        const float y = MORE_Y + 42.0f + (float)r * MORE_ROW_H;
+        const uint32_t c = r == more_row ? YELLOW : WHITE;
+        if (r == more_row) {
+            gfx_rect(MORE_X + 6.0f, y - 2.0f, MORE_W - 12.0f, MORE_ROW_H - 2.0f, MORE_Z - 0.05f, 0x40FFFFFFu);
+        }
+        val[0] = '\0';
+        if (r == MORE_VIS) {
+            const char* v = rv_name(vs_which());
+            snprintf(val, sizeof(val), "%.17s%s", v, strlen(v) > 17 ? ".." : "");
+        } else if (r == MORE_AUTO) {
+            snprintf(val, sizeof(val), "%s", vs_auto() ? "On" : "Off");
+        } else if (r == MORE_VOLUME) {
+            snprintf(val, sizeof(val), "%d%%", radio_volume());
+        }
+        gfx_text(names[r], MORE_X + 14.0f, y, MORE_Z, c, 1);
+        gfx_text(val, MORE_X + MORE_W - 14.0f - (float)gfx_text_width(val), y, MORE_Z, c, 1);
+    }
+    static const char keys[] = "A: Choose  B: Close";
+    ub_line(keys, 320.0f - ub_line_width(keys) / 2.0f, MORE_Y + h - 34.0f, MORE_Z, WHITE);
+    gfx_set_on_top(GFX_TOP_NONE);
 }
 
 static void
@@ -598,8 +836,12 @@ draw_list(void) {
         gfx_rect(right + 4.0f, ROWS_Y, 4.0f, h, 0.45f, 0x30FFFFFFu);
         gfx_rect(right + 4.0f, ROWS_Y + (h - bar) * (float)top[l] / (float)(n - ROWS), 4.0f, bar, 0.46f, 0xC0FFFFFFu);
     }
-    const char* hint = notice_frames ? notice : list_open == 1 ? "A: open  B: back" : "A: play  Y: star  L/R: page  B: genres";
-    gfx_text(hint, 320.0f - (float)gfx_text_width(hint) / 2.0f, HINT_Y, TEXT_Z, notice_frames ? YELLOW : GREY, 1);
+    if (notice_frames) {
+        gfx_text(notice, 320.0f - (float)gfx_text_width(notice) / 2.0f, LIST_HINT_Y, TEXT_Z, YELLOW, 1);
+        return;
+    }
+    const char* keys = list_open == 1 ? "A: Open  B: Back" : "A: Play  Y: Star  B: Genres";
+    ub_line(keys, 320.0f - ub_line_width(keys) / 2.0f, LIST_HINT_Y, TEXT_Z, GREY);
 }
 
 static void
@@ -614,13 +856,12 @@ draw_vis(void) {
         draw_station();
     }
     if (vis_text || notice_frames) {
-        const float y = 408.0f;
-        gfx_pane(TOP_X, y - 6.0f, TOP_W, 62.0f, PANE_Z, BSCENE_PANE_ARGB);
-        gfx_text(rv_name(vs_which()), TOP_X + 16.0f, y, TEXT_Z, YELLOW, 1);
+        const float y = 372.0f;
+        gfx_pane(TOP_X, y - 6.0f, TOP_W, 70.0f, PANE_Z, BSCENE_PANE_ARGB);
+        gfx_text(notice_frames ? notice : rv_name(vs_which()), TOP_X + 16.0f, y, TEXT_Z, YELLOW, 1);
         snprintf(line, sizeof(line), "%d/%d", vs_which() + 1, rv_count());
         gfx_text(line, TOP_X + TOP_W - 16.0f - (float)gfx_text_width(line), y, TEXT_Z, GREY, 1);
-        gfx_text(notice_frames ? notice : vs_auto() ? "Left/Right: next  X: stay  B: back" : "Left/Right: next  X: change  B: back", TOP_X + 16.0f, y + 26.0f, TEXT_Z,
-                 notice_frames ? YELLOW : GREY, 1);
+        ub_line(vs_auto() ? "Left/Right: next  X: Stay  Y: Star  B: Back" : "Left/Right: next  X: Change  Y: Star  B: Back", TOP_X + 16.0f, y + 32.0f, TEXT_Z, GREY);
     }
 }
 
@@ -648,5 +889,8 @@ urd_draw(void) {
         draw_list();
     } else {
         draw_player();
+        if (more_open) {
+            draw_more();
+        }
     }
 }
