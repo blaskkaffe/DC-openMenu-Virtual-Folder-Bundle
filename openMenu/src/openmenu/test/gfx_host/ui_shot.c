@@ -282,6 +282,7 @@ int main(int argc, char** argv) {
     press("A"); frames(2); shot(argv[2], "a_list_playing");
     press("BUUUUUUUUUUUA"); frames(3); shot(argv[2], "b_favorites");
     press("B"); press("B"); rs.state = RADIO_FAILED; strcpy(rs.note, "Needs HTTPS: not possible here"); frames(130); shot(argv[2], "c_failed");
+    if (getenv("PADS")) { np_set_around(1); vs_plugged(atoi(getenv("PADS")), atoi(getenv("CARDS"))); } /* bits, around the blob */
     if (argc > 3) { /* a third argument: from the ripples to the tunnel and back, for a film (number of the visualizer) */
         rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDDA"); frames(argc > 5 ? atoi(argv[5]) : 1660);
         saver = !strcmp(argc > 4 ? argv[4] : "", "saver");

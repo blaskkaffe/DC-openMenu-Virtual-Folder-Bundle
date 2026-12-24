@@ -23,6 +23,13 @@ strip(void* user, const bscene_vtx* v, int n, bscene_texref t) {
     verts += n;
 }
 
+static int drawn[2];
+static void count_pose(int slot, int kind, const float rot[3]) { CHECK(slot >= 0 && slot < 4 && kind == slot / 2); (void)rot; }
+static void count_draw(int slot, float x, float y, float half, float roll, float invw, float alpha, const bscene_sink* s) {
+    CHECK(half > 0 && half < 80 && invw > 0.0032f && invw < 0.0060f && alpha > 0 && x > -80 && x < 720 && y > 0 && y < 480); (void)roll, (void)s;
+    drawn[slot / 2]++;
+}
+
 int
 main(void) {
     static int16_t pcm[RV_SAMPLES];
@@ -31,7 +38,7 @@ main(void) {
     /* a tone is loudest in its own band, as loud as it is, whatever the sample rate */
     for (int hz = 22050; hz <= 48000; hz += hz < 40000 ? 22050 : 3900) {
         for (float f = 200; f < 9000; f *= 1.37f) {
-            rv_start(11); /* 24 bands */
+            rv_start(10); /* 24 bands */
             for (int i = 0; i < RV_SAMPLES; i++) pcm[i] = (int16_t)(16000 * sinf(2 * PI * f * (float)i / (float)hz));
             for (int k = 0; k < 30; k++) rv_step(pcm, hz, 1.0f / 60);
             int best = 0;
@@ -87,6 +94,27 @@ main(void) {
     }
     CHECK(!wrong);
     wrong = 0;
+    { /* what is plugged in, around the blob: one of each at most, only those, and gone when unplugged */
+        static const rv_things t = {count_pose, count_draw};
+        int blob = 0;
+        while (blob < rv_count() && strcmp(rv_name(blob), "Water pulse")) blob++;
+        rv_set_things(&t);
+        rv_start(blob);
+        memset(pcm, 0, sizeof(pcm));
+        for (int k = 0; k < 4; k++) {
+            static const int pads[4] = {1, 15, 2, 0}, cards[4] = {3, 255, 0, 0};
+            rv_around(pads[k], cards[k]);
+            int most_pads = 0, most_cards = 0;
+            for (int fr = 0; fr < 3600; fr++) {
+                drawn[0] = drawn[1] = 0;
+                rv_step(pcm, 0, 1.0f / 60);
+                rv_draw(&sink, 1, 1);
+                if (fr > 300) most_pads = drawn[0] > most_pads ? drawn[0] : most_pads, most_cards = drawn[1] > most_cards ? drawn[1] : most_cards;
+            }
+            CHECK(most_pads == __builtin_popcount(pads[k]) && most_cards == __builtin_popcount(cards[k]));
+        }
+        rv_set_things(NULL);
+    }
     CHECK(rv_name(-1)[0] == 0 && rv_name(rv_count())[0] == 0);
     printf(bad ? "%d failed\n" : "radio_vis ok\n", bad);
     return bad != 0;

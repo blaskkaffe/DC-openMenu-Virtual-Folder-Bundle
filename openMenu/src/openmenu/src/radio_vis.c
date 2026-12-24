@@ -993,93 +993,6 @@ d_ridges(void) {
     }
 }
 
-/* Galaxy: things around a core; a beat throws them out and they fall back. */
-#define GA_N 60
-static struct {
-    float r, a, speed, tilt, spin, hue;
-} star3[GA_N];
-static float push;
-static void
-galaxy_step(void) {
-    for (int i = 0; star3[GA_N - 1].r == 0 && i < GA_N; i++) {
-        const float r = 0.45f + rnd() * 0.85f;
-        star3[i].r = r, star3[i].a = rnd() * 2.0f * PI, star3[i].speed = (0.35f + rnd() * 0.4f) / r, star3[i].tilt = (rnd() - 0.5f) * 0.9f;
-        star3[i].spin = rnd() * 6.0f, star3[i].hue = r * 0.35f;
-    }
-    push = (push + (mu.beat ? 0.35f : 0)) * (1.0f - clampf(mu.dt * 2.5f, 0, 1));
-    for (int i = 0; i < GA_N; i++) {
-        star3[i].a = turn(star3[i].a + mu.dt * star3[i].speed * (1.0f + mu.loud * 2.5f));
-        star3[i].spin = turn(star3[i].spin + mu.dt * (1.0f + mu.lv[i & 15] * 6.0f));
-    }
-    turn_by(0.1f, 0.3f, 0);
-}
-/* The things in it: the BIOS's controller, memory card and CD; without a drawer for them (a test) all are cubes. Turning a model is the
- * expensive part: there are two poses of each kind, two of the six turned a step further in a frame, and things of a kind share them, each
- * rolled its own way on the screen. */
-static const rv_things* thing;
-void
-rv_set_things(const rv_things* t) {
-    thing = t;
-}
-#define GA_THINGS 14
-static void
-d_things(void) {
-    static unsigned turn_no;
-    static signed char order[GA_THINGS];
-    if (!order[1]) {
-        for (int slot = 0, n = 0; slot < 6; slot++) {
-            for (int i = slot; i < GA_THINGS; i += 6) {
-                order[n++] = (signed char)i;
-            }
-        }
-    }
-    static int posed; /* poses made since the start */
-    for (int k = 0; k < (posed < 6 ? 6 : 2); k++) {
-        const int slot = (int)(turn_no++ % 6), kind = slot % 3;
-        const float w = mu.t + (float)slot * 2.1f;
-        float rot[3] = {24.0f * sinf(w * 0.7f), 42.0f * sinf(w * 1.1f), 0}; /* the controller and the card have no back: they swing */
-        if (kind == RV_CD) {
-            rot[0] = 25.0f * sinf(w * 0.5f), rot[1] = fmodf(w * 70.0f, 360.0f);
-        }
-        thing->pose(slot, kind, rot);
-        posed += posed < 6;
-    }
-    cam_orbit(2.7f, spin, 0.5f + sinf(mu.t * 0.13f) * 0.25f);
-    for (int o = -1; o < GA_THINGS; o++) {
-        /* those with the same pose after each other: it is still in the cache then */
-        const int i = o < 0 ? -1 : order[o];
-        v3 p = {0, 0, 0};
-        float size = 0.30f + mu.bass * 0.12f + mu.glow * 0.05f, roll_by = 0; /* the CD in the middle */
-        int slot = RV_CD;
-        if (i >= 0) {
-            const float l = mu.lv[i & 15], r = 0.25f + star3[i].r * (1.0f + push) + l * 0.25f, z = sinf(star3[i].a) * r;
-            slot = i % 6;
-            p = (v3){cosf(star3[i].a) * r, z * star3[i].tilt, z};
-            size = (slot % 3 == RV_CARD ? 0.17f : 0.15f) + l * 0.08f;
-            roll_by = slot % 3 == RV_CD ? star3[i].spin : 0.6f * sinf(mu.t * 0.45f + (float)i * 2.3f);
-        }
-        bscene_vtx at;
-        if (project(p, &at) && at.x > -120.0f && at.x < 760.0f && at.y > -120.0f && at.y < 600.0f) {
-            thing->draw(slot, at.x, at.y, size * FOCAL * at.invw * (1.0f / DEPTH), roll_by, at.invw * out_depth, (float)out_alpha * (1.0f / 256.0f), out);
-        }
-    }
-}
-static void
-d_galaxy(void) {
-    if (thing) {
-        d_things();
-        return;
-    }
-    cam_orbit(2.7f, spin, 0.5f + sinf(mu.t * 0.13f) * 0.25f);
-    for (int i = 0; i < GA_N; i++) {
-        const float l = mu.lv[i & 15], r = star3[i].r * (1.0f + push) + l * 0.25f, z = sinf(star3[i].a) * r, h = 0.025f + l * 0.06f;
-        box3((v3){cosf(star3[i].a) * r, z * star3[i].tilt, z}, (v3){cosf(star3[i].spin), 0, sinf(star3[i].spin)}, up, h, h, h,
-             hsv(star3[i].hue + mu.t * 0.02f, 0.75f - l * 0.4f, 0.4f + l * 0.6f, 0.92f));
-    }
-    const float h = 0.1f + mu.bass * 0.14f + mu.glow * 0.06f, a = mu.t * 0.7f;
-    box3((v3){0, 0, 0}, (v3){cosf(a), 0, sinf(a)}, up, h, h, h, hsv(mu.t * 0.02f + 0.5f, 0.35f, 0.6f + mu.glow * 0.4f, 0.95f));
-}
-
 /* Helix: each rung is a band; the two halves meet when it is loud. */
 static void helix_step(void) { turn_by(0.5f, 2.2f, 0.4f); }
 static void
@@ -1663,6 +1576,77 @@ flow_draw(int colours) {
         }
     }
 }
+/* What is plugged in, around the blob: a controller for each port with one, its memory cards beside it, all on one ring that goes round, in
+ * front of the blob and behind it. Turning a model is the expensive part, so there are two poses of each kind at most (only those that are
+ * wanted), two of them turned a step further in a frame; each thing is rolled its own way on the screen. */
+static const rv_things* thing;
+static int around_pads, around_cards; /* bits: ports A to D; A1 A2 B1 ... D2 */
+void
+rv_set_things(const rv_things* t) {
+    thing = t;
+}
+void
+rv_around(int pads, int cards) {
+    around_pads = pads & 15, around_cards = cards & 255;
+}
+static float blob_x, blob_y; /* its middle on the screen (blob_draw) */
+static void
+around_draw(void) {
+    static float pad_in[4], card_in[8], at_port[4]; /* there: 0 ... 1, plugging in and out is smooth; where on the ring */
+    static float ring;
+    static int posed;
+    static unsigned turn_no;
+    const float k6 = clampf(6.0f * mu.dt, 0, 1), out_by = ease((blob_m - 0.55f) * (1.0f / 0.45f));
+    int ports = 0, n = 0, wanted = 0;
+    for (int p = 0; p < 4; p++) {
+        ports += (around_pads >> p & 1) || (around_cards >> (2 * p) & 3);
+    }
+    ring = turn(ring + mu.dt * (0.45f + 0.9f * mu.soft_loud));
+    for (int p = 0; p < 4; p++) {
+        const int here = (around_pads >> p & 1) || (around_cards >> (2 * p) & 3);
+        const float to = (float)n * (2.0f * PI) / (float)(ports ? ports : 1);
+        if (here) {
+            const int is_new = pad_in[p] + card_in[2 * p] + card_in[2 * p + 1] < 0.01f;
+            at_port[p] = is_new ? to : at_port[p] + (to - at_port[p]) * k6;
+            n++;
+        }
+        pad_in[p] += ((float)(around_pads >> p & 1) - pad_in[p]) * k6;
+        wanted |= pad_in[p] > 0.02f ? 1 << (p & 1) : 0;
+        for (int c = 2 * p; c < 2 * p + 2; c++) {
+            card_in[c] += ((float)(around_cards >> c & 1) - card_in[c]) * k6;
+            wanted |= card_in[c] > 0.02f ? 4 << (c & 1) : 0;
+        }
+    }
+    if (!thing || !wanted || out_by <= 0.01f) {
+        return;
+    }
+    for (int k = 0, left = 2; k < 4 && (left || (wanted & ~posed)); k++) {
+        const int slot = (int)(turn_no++ & 3);
+        if (!(wanted >> slot & 1) || (!left && (posed >> slot & 1))) {
+            continue;
+        }
+        const float w = mu.t + (float)slot * 2.1f, rot[3] = {24.0f * sinf(w * 0.7f), 42.0f * sinf(w * 1.1f), 0}; /* they have no back: they swing */
+        thing->pose(slot, slot < 2 ? RV_PAD : RV_CARD, rot);
+        posed |= 1 << slot;
+        left -= left > 0;
+    }
+    const float sp = sinf(SEA_PITCH), cp = cosf(SEA_PITCH), radius = (120.0f + 95.0f * out_by) * (1.0f + 0.06f * mu.bass + 0.05f * mu.glow), alpha = own_alpha(0.5f);
+    for (int i = 0; i < 12; i++) { /* the four controllers, then the cards */
+        const int c = i - 4, p = i < 4 ? i : c >> 1, slot = i < 4 ? p & 1 : 2 + (c & 1);
+        const float in = (i < 4 ? pad_in[p] : card_in[c]) * out_by;
+        if (in < 0.02f) {
+            continue;
+        }
+        const float a = ring + at_port[p] + (i < 4 ? 0 : c & 1 ? 0.50f : -0.50f), l = mu.lv[(3 * i + 1) % mu.n];
+        const float x = cosf(a) * radius, z = sinf(a) * radius;
+        /* the ring leans, and the two cards of a port are not at the same height: room for all twelve */
+        const float y = 0.17f * x + 0.10f * z + (i < 4 ? 0 : c & 1 ? 20.0f : -24.0f) + 7.0f * sinf(mu.t * 1.3f + (float)i * 1.9f) - 14.0f * l;
+        const float zz = z * cp - y * sp, k = 1.0f / (1.0f - zz * 0.0011f);
+        thing->draw(slot, blob_x + x * k, blob_y + (y * cp + z * sp) * k, (i < 4 ? 33.0f : 27.0f) * (1.0f + 0.25f * l) * in * k, 0.35f * sinf(mu.t * 0.6f + (float)i * 2.3f),
+                    (0.0040f + zz * 0.000003f) * out_depth, alpha, out);
+    }
+}
+
 /* The blob. It comes up through the surface: what is below the waterline is laid flat on it, so the skin ends exactly there, with a bright
  * line around it; at the foot the water is pulled up with it, then it tears off and is a drop. It is one skin of rows and columns, and every
  * form is a place for each of its points, so that any of them flows into any other: round, Pulse's spikes (the bass swells it, each row is as
@@ -1761,6 +1745,7 @@ blob_draw(void) {
     const float rest = 222.0f - 30.0f * w - 14.0f * spike + 11.0f * sinf(mu.t * 0.9f), cx = 320.0f + 24.0f * up_by * sinf(mu.t * 0.37f);
     const float cy = SURFACE_Y + 102.0f + (rest - SURFACE_Y - 102.0f) * up_by;
     const float sp = sinf(SEA_PITCH), cp = cosf(SEA_PITCH), lean = 0.32f * w + 0.08f * up_by * sinf(mu.t * 0.5f), sl = sinf(lean), cl = cosf(lean);
+    blob_x = cx, blob_y = cy;
     const float line_y = (SURFACE_Y - cy) / cp; /* the surface, from its middle */
     const float wob = (0.05f + 0.15f * mu.soft_loud) * (1.0f - 0.6f * w - 0.6f * spike) * (1.0f - 0.7f * ob);
     const float s3[3] = {sinf(ang[0]), sinf(ang[1]), sinf(ang[2])}, c3[3] = {cosf(ang[0]), cosf(ang[1]), cosf(ang[2])}, size = 128.0f * beat;
@@ -1875,7 +1860,7 @@ blob_draw(void) {
     }
 }
 
-static void d_flow_blue(void) { flow_draw(0); blob_draw(); }
+static void d_flow_blue(void) { flow_draw(0); blob_draw(); around_draw(); }
 static void d_flow(void) { flow_draw(1); }
 
 /* ---- the list ----------------------------------------------------------------------------------------------------------- */
@@ -1887,7 +1872,7 @@ static const struct {
     void (*draw)(void);
 } all[] = {
     {"Tunnel", 8, tunnel_step, d_tunnel},     {"City", 16, city_step, d_city},        {"Halo", 24, halo_step, d_halo},
-    {"Pulse", 16, pulse_step, d_pulse},       {"Ridges", 16, ridges_step, d_ridges},  {"Falling things", 16, galaxy_step, d_galaxy},
+    {"Pulse", 16, pulse_step, d_pulse},       {"Ridges", 16, ridges_step, d_ridges},
     {"Helix", 20, helix_step, d_helix},       {"Landscape", LA_W, land_step, d_land}, {"Pipe", 100, pipe_step, d_pipe},
     {"Objects", 16, objects_step, d_objects}, {"Flight", 16, flight_step, d_flight},  {"Classic bars", 24, NULL, d_classic},
     {"Mirror bars", 28, NULL, d_mirror},      {"Oscilloscope", 8, NULL, d_scope},     {"Spectrum line", 24, NULL, d_line},
@@ -1924,7 +1909,7 @@ rv_start(int which) {
     mu.top = top;
     mu.kick_avg = 0.4f;
     memset(hist, 0, sizeof(hist));
-    hist_clock = phase = push = pace = spin = 0;
+    hist_clock = phase = pace = spin = 0;
     ring_n = 0;
     flow_m = flow_clock = 0;
     flow_to = 0;

@@ -10,7 +10,7 @@ static int bad, hooked;
 static void hook(void) { hooked++; }
 
 int main(void) {
-    CHECK(np_visualizer() == 30 && np_saver_minutes() == 10); /* a card without a file: nothing has been read or reset */
+    CHECK(np_visualizer() == 29 && !np_around() && np_saver_minutes() == 10); /* a card without a file: nothing has been read or reset */
     static uint8_t buf[NP_MAX_BYTES];
     np_reset();
     np_set_changed_hook(hook);
@@ -51,15 +51,22 @@ int main(void) {
     }
     { /* the visualizer and the screensaver's time, and files from before them */
         const int keep = np_saver_minutes();
-        CHECK(keep == 10 && np_visualizer() == 30);
+        CHECK(keep == 10 && np_visualizer() == 29);
         np_set_visualizer(5);
         np_set_saver_minutes(3);
         np_set_saver_minutes(61);
+        np_set_around(1);
         CHECK(np_saver_minutes() == 3);
         int m = np_pack(buf, NP_MAX_BYTES);
-        CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 3 && np_visualizer() == 5);
-        CHECK(np_unpack(buf, m - 1) == 0 && np_saver_minutes() == 10 && np_visualizer() == 5);
-        CHECK(np_unpack(buf, m - 2) == 0 && np_saver_minutes() == 10 && np_visualizer() == 30);
+        CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 3 && np_visualizer() == 5 && np_around());
+        /* from before that byte: Falling things was number 5 (from 0), those after it one further */
+        CHECK(np_unpack(buf, m - 1) == 0 && np_saver_minutes() == 3 && np_visualizer() == 31 && np_around());
+        buf[m - 3] = 128 | 30;
+        CHECK(np_unpack(buf, m - 1) == 0 && np_visualizer() == (128 | 29) && !np_around());
+        CHECK(np_unpack(buf, m) == 0 && np_visualizer() == (128 | 30) && np_around());
+        buf[m - 3] = 4;
+        CHECK(np_unpack(buf, m - 2) == 0 && np_saver_minutes() == 10 && np_visualizer() == 4 && !np_around());
+        CHECK(np_unpack(buf, m - 3) == 0 && np_saver_minutes() == 10 && np_visualizer() == 29 && !np_around());
         np_set_saver_minutes(0);
         m = np_pack(buf, NP_MAX_BYTES);
         CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 0);
@@ -74,7 +81,7 @@ int main(void) {
     /* garbage and short files leave the defaults */
     CHECK(np_unpack(buf, 5) == -1 && np_iface() == 0);
     buf[0] = 'X'; CHECK(np_unpack(buf, n) == -1);
-    buf[0] = 'N'; CHECK(np_unpack(buf, n - 2 * NP_CHAT_LEN - 4) == -1 && np_star_player_count() == 0); /* truncated tail */
+    buf[0] = 'N'; CHECK(np_unpack(buf, n - 2 * NP_CHAT_LEN - 5) == -1 && np_star_player_count() == 0); /* truncated tail */
     printf(bad ? "%d failed\n" : "netprefs ok\n", bad);
     return bad != 0;
 }

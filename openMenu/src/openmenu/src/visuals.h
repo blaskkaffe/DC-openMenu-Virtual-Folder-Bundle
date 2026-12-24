@@ -7,7 +7,8 @@
 
 #include <bios_scene.h>
 
-void vs_set_scene(bscene* scene); /* the menu's: the falling things are drawn with it */
+void vs_set_scene(bscene* scene); /* the menu's: the controllers and memory cards around the blob are drawn with it */
+void vs_plugged(int pads, int cards); /* what is plugged in, for those (rv_around); they show while np_around() is on */
 void vs_tick(int full);   /* once per frame, before drawing; full: it is on the whole screen, music or not */
 int vs_background(void);  /* a visualizer is behind the menu */
 void vs_draw_waves(const dcbg_state* bg, int full, const bscene_sink* sink); /* the BIOS's background, as the visualizer wants it: thinner, or seen from above */

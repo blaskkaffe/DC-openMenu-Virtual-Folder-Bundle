@@ -497,7 +497,7 @@ CD player). Y stars the station, X opens More (full screen visualizer, which one
   `tools/sh4_cost`'s model) and writes 16 bit sound into the last two channels' ring of 0.7 s (`backend/aica_pair.c`, which bgm.c uses as well: one
   of the two plays). It starts with 2.5 s received, connects again by itself, and stops cleanly instead of repeating when the network is late.
 - `backend/radio_proto.c`: redirects, M3U and PLS answers, chunked bodies, the song titles (`Icy-MetaData`).
-- Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 36 of them; 29 are the ones dcplaya has: enfilade's 3D set (tunnel, city, halo,
+- Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 35 of them; 29 are the ones dcplaya has: enfilade's 3D set (tunnel, city, halo,
   pulse, ridges, galaxy, helix) and his 18 flat ones, and Benjamin Gerard's and Vincent Penne's landscape (fftvlr), pipe (hyperpipe), objects
   (lpo) and flight (fime). Written anew after them, not copied: dcplaya's draw through its own library and load models; Objects and Flight use
   shapes made here. Left/Right the next one, X lets them change every 40 s, A play/stop, L/R stations, Up/Down volume, START the list over the
@@ -511,18 +511,21 @@ CD player). Y stars the station, X opens More (full screen visualizer, which one
   `backend/heard.c` (filled by `radio.c`, and by `bgm.c` through `adpcm.h`) gives the sound at the chip's place in the ring, not at the decoder's (0.7 s ahead). 1024 samples, one FFT a frame, bands of equal
   width in octaves; the scale follows the loudest of the last seconds. CPU a frame with everything, in `tools/sh4_cost` (`run.sh ... "v0 v1"`):
   0.6-1.2 ms for the flat ones, 1.6-3.7 ms for the 3D ones, 5 ms for Landscape.
-- Ripples (30) are rings on the BIOS's own waves. Ripples and tunnel (31, the default, in the water's colours; 32 in colours) are the same rings:
+- Ripples (29) are rings on the BIOS's own waves. Ripples and tunnel (30, the default, in the water's colours; 31 in colours) are the same rings:
   after 20 s, on a beat, the camera goes up and over the water until it looks straight down (`rv_over_water`; `vs_draw_waves` puts the corners of
   the BIOS's water back into space by their 1/w and turns them the same way, the clouds go), then the middle sinks and the water is the wall of
-  the tunnel; and back again, 8 s each way. The wall of 31 is the BIOS's picture over the ground's colour in the BIOS's own mixture, the ground
-  as the PVR's offset colour. The far end of all tunnels is closed and has the deep's colour (`deep`, `tube_end`): the ground's in 31, a dark one
-  in 32 and in Tunnel. About 4 ms. Water pulse (33), Water helix (34) and Water objects (35),
+  the tunnel; and back again, 8 s each way. The wall of 30 is the BIOS's picture over the ground's colour in the BIOS's own mixture, the ground
+  as the PVR's offset colour. The far end of all tunnels is closed and has the deep's colour (`deep`, `tube_end`): the ground's in 30, a dark one
+  in 31 and in Tunnel. About 4 ms. Water pulse (32), Water helix (33) and Water objects (34),
   `blob_draw`: a dome of water comes up through the surface (what is below the waterline is laid flat on it), pulls the water up at its foot, tears
   off and floats as a drop one can see through (its far side is drawn first). It is one skin of 20 x 32, and every form is a place for each of
   its points, so all of them flow into each other: Pulse's spikes (they are the music's: soft music or silence and it is round, and it is round
-  for 5 of every 16 s), a helix of two ridges, and star, ring, cube and knot after Objects. Water, all of them (36): the tunnel, then the blob
-  with all its forms, and so on. Changing the visualizer fades one out and the next in (`vs_choose`, 0.5 + 0.7 s). Falling things (6) are the BIOS's controller, memory card and CD: turning a model costs 1.5 ms, so there are six poses, two
-  turned per frame, that the 15 things share (`vs_set_scene`, about 7 ms). At 60 frames a second the spectrum is taken every other frame (`listen`).
+  for 5 of every 16 s), a helix of two ridges, and star, ring, cube and knot after Objects. Water, all of them (35): the tunnel, then the blob
+  with all its forms, and so on. Changing the visualizer fades one out and the next in (`vs_choose`, 0.5 + 0.7 s). More > Controllers on blob (off at first,
+  `np_around`): the controllers and memory cards that are plugged in, four and eight at most, go round the blob on a leaning ring, each port's cards
+  beside its controller (`around_draw`; `plugged_tick` in ui_bios.c looks twice a second, `vs_plugged`). They come when the drop has torn off and go
+  when it falls back; plugged in or out they grow or shrink. They took the place of the old number 6, Falling things, so those after it are one number
+  lower (a saved choice is moved with them). At 60 frames a second the spectrum is taken every other frame (`listen`).
 - The screensaver with music (`rv_lights`, `ss_draw`): the BIOS's is six balls of light (300 / distance - 20, at most 160) added up on the corners
   of a coarse net over a nearly black screen. While music plays the flat visualizers are done the same way on a net of 30 x 22: the BIOS's balls as
   bright as their part of the sound, bars, wave, beat rings, orbit, mirrored bars, dots; 28 s each, one turning into the next. It comes after the

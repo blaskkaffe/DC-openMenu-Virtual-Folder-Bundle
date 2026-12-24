@@ -77,3 +77,6 @@ void np_set_visualizer(int v);
 /* Minutes without input until the screensaver, 0: never. The BIOS's 10 when nothing is saved. */
 int np_saver_minutes(void);
 void np_set_saver_minutes(int minutes);
+/* The controllers and memory cards that are plugged in go round the visualizers' blob (off at first). */
+int np_around(void);
+void np_set_around(int on);

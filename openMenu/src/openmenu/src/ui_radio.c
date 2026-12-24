@@ -89,7 +89,7 @@ static int list_icon = -1;
 static int dial_on, dial_at, dial_wait;
 static float dial_slide; /* pixels the stations still have to move */
 
-enum { MORE_FULL, MORE_VIS, MORE_AUTO, MORE_VOLUME, MORE_LIST, MORE_SAVER, MORE_ROWS };
+enum { MORE_FULL, MORE_VIS, MORE_AUTO, MORE_AROUND, MORE_VOLUME, MORE_LIST, MORE_SAVER, MORE_ROWS };
 static int more_open, more_row;
 
 /* the visualizer over the whole screen */
@@ -455,6 +455,8 @@ handle_more(button_t b) {
                 vs_choose(vs_which() + by);
             } else if (more_row == MORE_AUTO) {
                 vs_set_auto(!vs_auto());
+            } else if (more_row == MORE_AROUND) { /* what is plugged in, around the blob */
+                np_set_around(!np_around());
             } else if (more_row == MORE_VOLUME) {
                 radio_set_volume(b == BTN_A && radio_volume() >= 100 ? 10 : radio_volume() + 10 * by);
             } else if (b == BTN_A) {
@@ -771,7 +773,7 @@ draw_player(void) {
 /* X: what there is no button for */
 static void
 draw_more(void) {
-    static const char* const names[MORE_ROWS] = {"Full screen", "Visualizer", "Change by itself", "Volume", "Station list", "Screensaver"};
+    static const char* const names[MORE_ROWS] = {"Full screen", "Visualizer", "Change by itself", "Controllers on blob", "Volume", "Station list", "Screensaver"};
     const float h = 42.0f + (float)MORE_ROWS * MORE_ROW_H + 40.0f;
     char val[48];
     gfx_set_on_top(GFX_TOP_POPUP);
@@ -789,6 +791,8 @@ draw_more(void) {
             snprintf(val, sizeof(val), "%.17s%s", v, strlen(v) > 17 ? ".." : "");
         } else if (r == MORE_AUTO) {
             snprintf(val, sizeof(val), "%s", vs_auto() ? "On" : "Off");
+        } else if (r == MORE_AROUND) {
+            snprintf(val, sizeof(val), "%s", np_around() ? "On" : "Off");
         } else if (r == MORE_VOLUME) {
             snprintf(val, sizeof(val), "%d%%", radio_volume());
         }

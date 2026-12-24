@@ -2385,6 +2385,29 @@ draw_sheet(void) {
     gfx_set_on_top(GFX_TOP_NONE);
 }
 
+/* Twice a second: the controllers and memory cards that are plugged in, for the visualizers. */
+static void
+plugged_tick(void) {
+    static int wait;
+    if (--wait > 0) {
+        return;
+    }
+    wait = 30;
+    int pads = 0, cards = 0;
+    for (int d = 0; d < 12; d++) {
+        const maple_device_t* dev = maple_enum_dev(d / 3, d % 3);
+        if (!dev || !dev->valid) {
+            continue;
+        }
+        if (d % 3 == 0 && (dev->info.functions & MAPLE_FUNC_CONTROLLER)) {
+            pads |= 1 << (d / 3);
+        } else if (d % 3 && (dev->info.functions & MAPLE_FUNC_MEMCARD)) {
+            cards |= 1 << (d / 3 * 2 + d % 3 - 1);
+        }
+    }
+    vs_plugged(pads, cards);
+}
+
 static void
 draw_frame(void) {
     uint32_t top, bottom;
@@ -2419,6 +2442,7 @@ draw_frame(void) {
         menu.hw_autosort = hw; /* not sorted by the PVR: the CPU sorter takes over */
     }
     const int full = screen == SCREEN_RADIO && urd_full_screen();
+    plugged_tick();
     vs_tick(full);
     gfx_set_ground_far(!full && vs_background());
     gfx_begin_frame(top, bottom);

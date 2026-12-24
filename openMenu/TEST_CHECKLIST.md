@@ -343,15 +343,16 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Radio: Up goes to the dial (yellow frame), Left/Right turn it, the station starts after a moment; Audio CD as its first stop, A opens the CD player
 - [ ] X: More; full screen, another visualizer, volume and the station list from there
 - [ ] Y stars a station; START opens the Internet
-- [ ] Visualizer 31 / 32: ripples and tunnel turn into each other smoothly, behind the menu and full screen
+- [ ] Visualizer 30 / 31: ripples and tunnel turn into each other smoothly, behind the menu and full screen
 - [ ] There the camera goes over the water, looks down, and the middle sinks into the tunnel: smooth? too slow, too fast (8 s)?
 - [ ] The end of the tunnel cannot be seen (31 blue mist, 32 and Tunnel dark)
-- [ ] Visualizers 33 to 36: the water comes up through the surface, tears off, spikes / helix / objects, falls back
+- [ ] Visualizers 32 to 35: the water comes up through the surface, tears off, spikes / helix / objects, falls back
 - [ ] 33 is round when the music is soft
 - [ ] Changing the visualizer fades
 - [ ] Radio, X, Screensaver: lights that follow the music; any button wakes it up. And by itself after 10 minutes with music
 - [ ] Settings > Display > Screensaver: 1 minute starts it after 1 minute, Off never; the choice is still there after a restart
-- [ ] Visualizer 6: controllers, memory cards and CDs; does the menu stay at 60 fps with it?
+- [ ] X > Controllers on blob, with Visualizer 32: only the controllers and memory cards that are plugged in go round it; pull one out and put it back
+- [ ] The same with everything you have plugged in: does the menu stay at 60 fps?
 - [ ] Internet, Online: the globe with lights; does it turn smoothly?
 - [ ] Players: the globe turns to the chosen one; are the places right? How many are pale (place unknown)? =>
 - [ ] The reason of a failed connection can be read (it takes turns with the buttons)

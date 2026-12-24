@@ -164,6 +164,7 @@ survey_one(const bios_rom* rom, int sc, int frames) {
 /* what visuals.c wants besides the falling things' drawer */
 int heard_now(int16_t* o, int n) { return 0; }
 int np_visualizer(void) { return 0; }
+int np_around(void) { return 1; }
 void np_set_visualizer(int v) {}
 
 /* the Internet screen's globe with 60 players on it */
@@ -202,10 +203,11 @@ survey_lights(void) {
 
 /* a visualizer of the web radio: only its own work, the menu is not drawn */
 static void
-survey_vis(const bios_rom* rom, int which) {
+survey_vis(const bios_rom* rom, int which, int pads, int cards) {
     static bmenu menu;
     bmenu_init(&menu, rom, NULL);
     vs_set_scene(&menu.scene);
+    vs_plugged(pads, cards); /* around the blob */
     static int16_t song[8192] __attribute__((aligned(32)));
     unsigned s = 1, tris = 0;
     int low = 0;
@@ -236,7 +238,10 @@ int main(int argc, char** argv) {
     static bios_rom rom; if (bios_rom_init(&rom, data, n) != 0) { say("no rom %d\n", n); return 1; }
     memcpy(host_font, data + 0x100020, sizeof(host_font) - 0x20);
     if (gfx_init(&rom) != 0) return 1;
-    if (argv[2][0] == 'v') survey_vis(&rom, atoi(argv[2] + 1)); /* v0, v1...: radio_vis.c's list */
+    if (argv[2][0] == 'v') { /* v0, v1...: radio_vis.c's list; v31:1:3 with controller A and its two cards around the blob (bits) */
+        const char *p = strchr(argv[2], ':'), *c = p ? strchr(p + 1, ':') : NULL;
+        survey_vis(&rom, atoi(argv[2] + 1), p ? atoi(p + 1) : 0, c ? atoi(c + 1) : 0);
+    }
     else if (argv[2][0] == 'g') survey_globe();
     else if (argv[2][0] == 'l') survey_lights();
     else survey_one(&rom, argv[2][0] - '0', 120);

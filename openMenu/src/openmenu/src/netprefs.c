@@ -17,7 +17,7 @@ static int star_game_n;
 static uint32_t star_event[NP_STAR_EVENTS];
 static uint32_t star_station[NP_STAR_STATIONS];
 static int star_station_n;
-static uint8_t visualizer = 30, saver_minutes = 10; /* what a card without a file starts with, as in the reset below */
+static uint8_t visualizer = 29, saver_minutes = 10, around; /* what a card without a file starts with, as in the reset below */
 static int star_event_n;
 static char chat_nick[NP_CHAT_LEN], chat_pass[NP_CHAT_LEN];
 static void (*hook)(void);
@@ -35,8 +35,9 @@ np_reset(void) {
     net = NP_NET_DCNOW;
     memset(&isp_cfg, 0, sizeof(isp_cfg));
     game_net_n = star_player_n = star_game_n = star_event_n = star_station_n = 0;
-    visualizer = 30; /* Ripples and tunnel */
+    visualizer = 29; /* Ripples and tunnel */
     saver_minutes = 10;
+    around = 0;
     memset(chat_nick, 0, sizeof(chat_nick));
     memset(chat_pass, 0, sizeof(chat_pass));
 }
@@ -114,6 +115,7 @@ np_pack(uint8_t* out, int room) {
     }
     out[n++] = visualizer; /* and later */
     out[n++] = saver_minutes;
+    out[n++] = around; /* and this one: a file without it is from when Falling things was number 6 of the visualizers */
     return n;
 }
 
@@ -184,11 +186,20 @@ np_unpack(const uint8_t* in, int len) {
             for (int i = 0; i < star_station_n; i++, n += 4) {
                 star_station[i] = get32(in + n);
             }
-            if (n < len) {
+            const int had = n < len;
+            if (had) {
                 visualizer = in[n++];
             }
             if (n < len && in[n] <= 60) {
                 saver_minutes = in[n++];
+            }
+            if (n < len) {
+                around = in[n++] & 1;
+            } else if ((visualizer & 127) == 5) { /* now the blob with the controllers around it */
+                visualizer = (uint8_t)((visualizer & 128) | 31);
+                around = 1;
+            } else if ((visualizer & 127) > 5 && had) {
+                visualizer--;
             }
         }
     }
@@ -327,6 +338,19 @@ void
 np_set_saver_minutes(int minutes) {
     if (minutes >= 0 && minutes <= 60 && minutes != saver_minutes) {
         saver_minutes = (uint8_t)minutes;
+        changed();
+    }
+}
+
+int
+np_around(void) {
+    return around;
+}
+
+void
+np_set_around(int on) {
+    if ((on != 0) != around) {
+        around = on != 0;
         changed();
     }
 }

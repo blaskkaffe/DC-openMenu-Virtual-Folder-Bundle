@@ -25,7 +25,7 @@ static float black;       /* full screen: the ground is black (1) or the BIOS's 
 static float age, quiet = PATIENCE, shown; /* shown: 0 the waves, 1 the visualizer */
 static uint64_t last_us;
 
-/* The falling things are models of the BIOS: drawn by the menu's own scene code into here, then as often as they are wanted. */
+/* The controllers and memory cards around the blob are models of the BIOS: drawn by the menu's own scene code into here, then as often as they are wanted. */
 #define POSE_VTX 400
 #define POSE_STRIPS 90
 static struct pose {
@@ -36,7 +36,7 @@ static struct pose {
     } s[POSE_STRIPS];
     int nv, ns;
     float half; /* pixels */
-} poses[6];
+} poses[4];
 static struct pose* taking;
 static bscene* things_scene;
 
@@ -62,7 +62,7 @@ pose_thing(int slot, int kind, const float rot[3]) {
     static const struct {
         int model;
         float half; /* pixels at scale 1 */
-    } m[] = {{17, 39.0f}, {1, 57.0f}, {61, 167.0f}}; /* the File screen's controller, the main menu's memory card, the CD player's disc */
+    } m[] = {{17, 39.0f}, {1, 57.0f}}; /* the File screen's controller, the main menu's memory card */
     const bscene_sink s = {.triangle = take_triangle, .strip = take_strip};
     struct pose* p = taking = &poses[slot];
     p->nv = p->ns = 0;
@@ -97,7 +97,7 @@ draw_thing(int slot, float x, float y, float half, float roll, float invw, float
             for (int j = 0; j < m; j++) {
                 t[j].x = x + v[j].x * c - v[j].y * s;
                 t[j].y = y + v[j].x * s + v[j].y * c;
-                t[j].invw = v[j].invw * invw;
+                t[j].invw = (0.75f + 0.25f * v[j].invw) * invw; /* flatter than it is: nothing of it reaches into the blob */
                 t[j].u = v[j].u, t[j].v = v[j].v;
                 t[j].argb = (v[j].argb & 0x00FFFFFFu) | ((v[j].argb >> 24) * a256 >> 8) << 24;
                 t[j].oargb = v[j].oargb;
@@ -131,6 +131,11 @@ load(void) {
     which = which < rv_count() ? which : 0;
     rv_start(which);
     loaded = 1;
+}
+
+void
+vs_plugged(int pads, int cards) {
+    rv_around(np_around() ? pads : 0, np_around() ? cards : 0);
 }
 
 void
