@@ -338,8 +338,8 @@ Settings > Connection connects or hangs up. The empty player list shows what the
 earth, green land raised over blue sea, small stand), and the CD cases: white, dark, clear with a white or a black tray (`build_jewel`), the blue PAL one
 (`build_pal`) and the double ones (`build_double_case`). Each case is one closed box with a single skin: cover, back, spine labels and hinge are parts of
 its faces, beside each other in a frame (`cface`), nothing on top of another and nothing inside. Do not stack layers a fraction of a millimetre apart again:
-the cases were made like that until 2026-12-24 (tray, label, clear shell), and the depth sort lost the covers of the double cases and frayed the edges of the
-PAL and clear ones. The engine test checks that every edge belongs to two triangles and that nothing overlaps. The larger half transparent copy
+the cases were made like that until 2026-12-24 (tray, label, clear shell), and sorted per triangle (`case_shot.sh`) the double cases lost their covers and the
+PAL and clear ones had frayed edges. The old build in Flycast showed the frayed edges, not the lost covers. The engine test checks that every edge belongs to two triangles and that nothing overlaps. The larger half transparent copy
 (`draw_both` in `bios_case.c`) lies 10 mm behind: only a rim of it shows. `test/gfx_host/case_shot.sh` draws all ten from twelve sides, sorted per pixel (the
 console) and per triangle (Flycast's default): both must look the same.
 The Play screen shows the PAL case for a game with a PAL serial, the white one for any other game and the dark one for an
