@@ -2035,10 +2035,10 @@ draw_items(int l, int n, const char* (*first)(int), const char* (*second)(int)) 
         float y = LIST_Y + (float)r * ITEM_H;
         int is_sel = i == sel[l];
         if (is_sel) {
-            gfx_rect(x - 8.0f, y - 2.0f, PANE_W - PAD * 2.0f - 4.0f, ITEM_H - 4.0f, 0.45f, 0x40FFFFFFu);
+            gfx_rect(x - 8.0f, y - 2.0f, PANE_W - PAD * 2.0f - 4.0f, ITEM_H, 0.45f, 0x40FFFFFFu);
         }
         text_cut(first(i), PANE_CHARS, x, y, is_sel ? YELLOW : WHITE);
-        text_cut(second(i), PANE_CHARS, x, y + 23.0f, DIM);
+        text_cut(second(i), PANE_CHARS, x, y + 23.0f, is_sel ? WHITE : GREY);
     }
     draw_arrows(l);
 }

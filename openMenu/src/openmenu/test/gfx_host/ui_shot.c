@@ -271,7 +271,7 @@ int main(int argc, char** argv) {
     press("U"); frames(2); shot(argv[2], "1_dial");
     press("RR"); frames(4); shot(argv[2], "1_dial_turning"); frames(60);
     press("LLL"); frames(60); shot(argv[2], "1_dial_cd"); press("R"); press("D");
-    press("XUA"); frames(2); shot(argv[2], "2_stations");
+    press("XUUA"); frames(2); shot(argv[2], "2_stations");
     press("DDDDDDDDDDDDDDDDDD"); frames(2); shot(argv[2], "3_scrolled");
     press("YDDY"); press("B"); frames(130); shot(argv[2], "4_genres");
     press("DDDDDDDDDD"); frames(2); shot(argv[2], "5_genres_scrolled");

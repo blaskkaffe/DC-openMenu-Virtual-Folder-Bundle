@@ -1815,7 +1815,7 @@ draw_about(void) {
     gfx_text(sound_status(), 144.0f, 212.0f, 0.7f, 0xFFC0C0C0u, 0);
     gfx_text("A 3D menu made from the", 144.0f, 252.0f, 0.7f, 0xFFA0A0A0u, 0);
     gfx_text("Dreamcast BIOS menu.", 144.0f, 280.0f, 0.7f, 0xFFA0A0A0u, 0);
-    gfx_text("A: close", 144.0f, 316.0f, 0.7f, 0xFFA0A0A0u, 0);
+    ub_line("A: Close", 144.0f, 316.0f, 0.7f, 0xFFA0A0A0u);
     gfx_set_on_top(GFX_TOP_NONE);
 }
 
