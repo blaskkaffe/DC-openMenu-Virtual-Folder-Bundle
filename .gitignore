@@ -4,3 +4,4 @@ openmenu-serial-*.log
 flash_*.bin
 dc_boot.bin
 *.rom.bin
+__pycache__/
