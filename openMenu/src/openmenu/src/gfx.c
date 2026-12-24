@@ -42,7 +42,7 @@
 #define MAX_TEXT_ENTRIES 80 /* each key of the on-screen keyboard is a string of its own: 48 were too few (a slot is 2 KB for a single character) */
 #define MAX_TEXT_CHARS 46 /* 46 x 11 pixels: the most a 512 wide picture holds */
 #define MAX_TEXT_W 512
-#define MAX_LABELS 16
+#define MAX_LABELS 32 /* they are never given back: 4 icons, the header, the game list's rows (13 at most) and 5 of Settings need 23 */
 #define LABEL_CHARS 120 /* a label may hold several lines / columns, see sink_text */
 
 /* Settings page text lines (bios_page): left aligned, label then a value column */
