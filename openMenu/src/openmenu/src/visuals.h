@@ -19,3 +19,7 @@ void vs_choose(int which); /* goes round at both ends */
 int vs_auto(void);         /* another one every 40 seconds */
 void vs_set_auto(int on);
 void vs_save(void);        /* both are kept with the Internet settings (netprefs.c) */
+
+/* The screensaver's lights with music in them; 0 when none has played for a while: the BIOS's own are to be drawn. */
+int vs_lights(const float balls[6][3], const bscene_sink* sink);
+int vs_music(void); /* something is heard */

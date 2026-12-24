@@ -1437,11 +1437,19 @@ d_flight(void) {
 static float flow_m, flow_clock; /* 0 water ... 1 tunnel */
 static float flow_over, flow_deep; /* how far the camera is over the water, then how far it has sunk */
 static int flow_to, flow_count;
-/* What the water turns into: nothing, the tunnel, a blob that grows spikes (after Pulse), one that winds into a helix, or all in turns */
-enum { FLOW_NONE, FLOW_TUNNEL, FLOW_PULSE, FLOW_HELIX, FLOW_ALL };
-static int flow_kind, flow_now, flow_blob; /* flow_now: whose turn it is; flow_blob: one of the blobs */
-#define BL_STAY 34.0f
-static float blob_m, blob_form, blob_clock; /* 0 water ... 1 floating; 0 round ... 1 spikes or a helix */
+/* What the water turns into: nothing, the tunnel, a blob that grows spikes (after Pulse), winds into a helix, or takes the shapes of Objects;
+ * or the tunnel and the blob in turns, the blob with all of its forms, one flowing into the next */
+enum { FLOW_NONE, FLOW_TUNNEL, FLOW_PULSE, FLOW_HELIX, FLOW_SHAPES, FLOW_ALL };
+static int flow_kind, flow_blob; /* flow_blob: it is the blob's turn */
+static float blob_m, blob_clock; /* 0 water ... 1 floating; seconds since it floats */
+static float blob_calm;         /* 0 loud ... 1 calm: the spikes sink back into the skin */
+static float blob_form[3];       /* how much it is spikes, helix, a shape; none of them: round */
+enum { FORM_SPIKES, FORM_HELIX, FORM_SHAPE };
+#define FORM_TIME 20.0f  /* each, when they follow each other */
+#define SHAPE_TIME 8.0f
+#define N_SHAPES 4
+static int blob_shape;   /* which one now; it turns into it from the one before */
+static float blob_turn;  /* 0 the one before ... 1 this one */
 
 static float
 ease(float x) { /* gently at both ends */
@@ -1450,18 +1458,19 @@ ease(float x) { /* gently at both ends */
 }
 static void
 flow_step(void) {
-    flow_now = flow_kind == FLOW_ALL ? (flow_now < FLOW_TUNNEL ? FLOW_TUNNEL : flow_now) : flow_kind;
-    flow_blob = flow_now >= FLOW_PULSE;
+    static const float floats[] = {0, 0, 41.0f, 32.0f, 9.0f + N_SHAPES * SHAPE_TIME, 9.0f + 2 * FORM_TIME + N_SHAPES * SHAPE_TIME};
+    if (flow_kind != FLOW_ALL) {
+        flow_blob = flow_kind >= FLOW_PULSE;
+    }
     if (flow_kind == FLOW_NONE) {
         flow_to = 0, flow_m = 0;
     } else {
-        const float stay = (flow_to && flow_blob ? BL_STAY : flow_blob ? FL_STAY * 0.6f : FL_STAY) + FL_TURN;
+        const float stay = (flow_to && flow_blob ? floats[flow_kind] : flow_blob ? FL_STAY * 0.6f : FL_STAY) + FL_TURN;
         flow_clock += mu.dt;
         if (flow_clock > stay && (mu.beat || flow_clock > stay + 4.0f)) {
             flow_to = !flow_to, flow_clock = 0;
             if (flow_to && flow_kind == FLOW_ALL) {
-                flow_now = flow_now == FLOW_TUNNEL ? FLOW_PULSE : flow_now == FLOW_PULSE ? FLOW_HELIX : FLOW_TUNNEL;
-                flow_blob = flow_now >= FLOW_PULSE;
+                flow_blob = !flow_blob;
             }
         }
         flow_m = clampf(flow_m + (flow_to ? mu.dt : -mu.dt) * (1.0f / FL_TURN), 0, 1);
@@ -1470,9 +1479,31 @@ flow_step(void) {
     flow_deep = flow_blob ? 0 : ease((flow_m - 0.45f) * (1.0f / 0.55f));
     blob_m = flow_blob ? flow_m : 0;
     blob_clock = blob_m >= 1 ? blob_clock + mu.dt : 0;
-    { /* round for a while, then its form, round again before it goes back */
-        const float first = flow_now == FLOW_HELIX ? 5.0f : 1.5f, to = flow_blob && flow_to && blob_clock > first && blob_clock < BL_STAY - 7.0f ? 1.0f : 0;
-        blob_form += clampf(to - blob_form, -0.25f * mu.dt, 0.25f * mu.dt);
+    if (flow_blob) { /* round at first, its forms, and round again before it falls back */
+        const float t = blob_clock - 4.0f, last = floats[flow_kind] - 5.0f;
+        int form = -1;
+        if (flow_to && t > 0 && blob_clock < last) {
+            form = flow_kind == FLOW_ALL ? (t < FORM_TIME ? FORM_SPIKES : t < 2.0f * FORM_TIME ? FORM_HELIX : FORM_SHAPE) : flow_kind - FLOW_PULSE;
+        }
+        /* the spikes are the music's: none when it is silent or soft, and now and then the blob is round for a while */
+        const float soft_now = clampf((0.30f - mu.soft_loud) * 6.0f, 0, 1);
+        blob_calm += clampf(soft_now - blob_calm, -2.5f * mu.dt, 0.8f * mu.dt);
+        if (form == FORM_SPIKES && flow_kind == FLOW_PULSE && fmodf(t, 16.0f) < 5.0f) {
+            form = -1;
+        }
+        for (int i = 0; i < 3; i++) {
+            blob_form[i] = clampf(blob_form[i] + (i == form ? 0.30f : -0.30f) * mu.dt, 0, 1);
+        }
+        if (form == FORM_SHAPE) {
+            const int want = (int)((t - (flow_kind == FLOW_ALL ? 2.0f * FORM_TIME : 0)) * (1.0f / SHAPE_TIME)) % N_SHAPES;
+            if (want != blob_shape) {
+                blob_shape = want, blob_turn = 0;
+            }
+        }
+        blob_turn = clampf(blob_turn + mu.dt * 0.4f, 0, 1);
+        for (int i = 0; i < 3; i++) {
+            ang[i] = turn(ang[i] + mu.dt * (0.35f + 0.1f * (float)i) * (0.6f + mu.loud * 1.4f));
+        }
     }
     spin = turn(spin + mu.dt * (0.5f + mu.loud * 1.6f + mu.glow * 0.5f));
     const float water = 0.55f + 0.7f * mu.glow, tube_pace = 1.4f + mu.loud * 4.0f + mu.glow * 1.5f;
@@ -1493,6 +1524,7 @@ static void flow_water_step(void) { flow_kind = FLOW_NONE; flow_step(); }
 static void flow_tunnel_step(void) { flow_kind = FLOW_TUNNEL; flow_step(); }
 static void flow_pulse_step(void) { flow_kind = FLOW_PULSE; flow_step(); }
 static void flow_helix_step(void) { flow_kind = FLOW_HELIX; flow_step(); }
+static void flow_shapes_step(void) { flow_kind = FLOW_SHAPES; flow_step(); }
 static void flow_all_step(void) { flow_kind = FLOW_ALL; flow_step(); }
 
 /* The BIOS's lens and where its water lies: 390.6 units away, seen 11.25 degrees from the side. */
@@ -1517,7 +1549,7 @@ flow_draw(int colours) {
     if (cs[0] == 0) {
         round_table(cs, sn, FL_N);
     }
-    const float over = flow_over, m = flow_deep, skin = ease(m * 1.7f), line = (1.0f - ease(m * 1.35f)) * (1.0f - 0.72f * ease(blob_m * 1.3f));
+    const float over = flow_over, m = flow_deep, skin = ease(m * 1.7f), line = (1.0f - ease(m * 1.35f)) * (1.0f - 0.55f * ease(blob_m));
     const float pitch = SEA_PITCH + over * (PI * 0.5f - SEA_PITCH), sp = sinf(pitch), cp = cosf(pitch), mid = 334.0f + (240.0f - 334.0f) * over;
     const uint32_t end = colours ? hsv(mu.t * 0.025f + 0.30f, 0.85f, 0.09f, 1) : sea_ground;
     const float du = colours ? 4.0f / FL_N : 2.0f / FL_N, dv = colours ? 0.25f : 0.125f; /* the water's picture is larger */
@@ -1598,61 +1630,171 @@ flow_draw(int colours) {
         }
     }
 }
-/* The blob: a flat round of the water is drawn together, swells up and lifts off. It is one skin around an axis, wobbling with the sound. As
- * Pulse it grows spikes, the bass swells it and each row of spikes is as long as its band is loud; as the helix two ridges wind around it, as long at each height as that band is loud. In the BIOS's picture and colours, lit from the upper left. */
-#define BL_R 22
-#define BL_N 24
+/* The blob. It comes up through the surface: what is below the waterline is laid flat on it, so the skin ends exactly there, with a bright
+ * line around it; at the foot the water is pulled up with it, then it tears off and is a drop. It is one skin of rows and columns, and every
+ * form is a place for each of its points, so that any of them flows into any other: round, Pulse's spikes (the bass swells it, each row is as
+ * long as its band is loud), a helix of two ridges, and shapes of Objects. It has the BIOS's picture and colours and can be seen through: first
+ * its far side, then the near one, which is clearer in the middle than at the rim. */
+#define BL_R 20
+#define BL_N 32
+#define SURFACE_Y 346.0f /* on the screen, where it comes up */
+
+/* A point of shape `s`, about 1 in size: `a` around, `f` 0..1 from one end to the other. A ring's and a knot's ends meet: the hole opens there. */
+static v3
+blob_surface(int s, float a, float f) {
+    const float lat = f * PI, sl = sinf(lat), cl = -cosf(lat), v = (f + 0.5f) * 2.0f * PI;
+    switch (s) {
+        case 0: { /* star: five arms */
+            const float k = 0.5f + 0.5f * cosf(5.0f * a), q = 0.52f + 0.62f * k * k;
+            return (v3){q * sl * cosf(a), q * sl * sinf(a), cl * -0.36f}; /* the same way round as the others */
+        }
+        case 1: { /* ring */
+            const float q = 0.76f + 0.30f * cosf(v);
+            return (v3){q * cosf(a), 0.30f * sinf(v), q * sinf(a)};
+        }
+        case 2: { /* cube with round edges */
+            const float x = sl * cosf(a), z = sl * sinf(a), x2 = x * x, y2 = cl * cl, z2 = z * z, m = 0.84f / powf(x2 * x2 * x2 + y2 * y2 * y2 + z2 * z2 * z2, 1.0f / 6.0f);
+            return (v3){x * m, cl * m, z * m};
+        }
+        default: { /* knot */
+            const float q = 0.74f + 0.28f * cosf(3.0f * a) + 0.17f * cosf(v);
+            return (v3){q * cosf(2.0f * a), 0.38f * sinf(3.0f * a) + 0.17f * sinf(v), q * sinf(2.0f * a)};
+        }
+    }
+}
+
+/* nearly a sine, much quicker (two parabolas) */
+static float
+sway(float x) {
+    x *= 1.0f / (2.0f * PI);
+    x -= (float)(int)x;
+    x = x < -0.5f ? x + 1.0f : x > 0.5f ? x - 1.0f : x;
+    return x * (8.0f - 16.0f * (x < 0 ? -x : x));
+}
+
+static void
+blob_side(const bscene_vtx row[BL_R + 1][BL_N + 1], int near_side, float alpha) {
+    bscene_vtx s[2 * (BL_N + 1)];
+    for (int j = 0; j < BL_R; j++) {
+        int k = 0;
+        for (int i = 0; i <= BL_N; i++) { /* runs of the pieces that look this way */
+            const bscene_vtx *a0 = &row[j][i], *b0 = &row[j + 1][i];
+            int seen = 0;
+            if (i < BL_N) {
+                const bscene_vtx *a1 = a0 + 1, *b1 = b0 + 1;
+                const float area = (a1->x - b0->x) * (b1->y - a0->y) - (b1->x - a0->x) * (a1->y - b0->y);
+                seen = near_side ? area < -0.05f : area > 0.05f;
+            }
+            if (seen || k) {
+                s[k] = *a0, s[k + 1] = *b0;
+                if (!near_side) {
+                    s[k].argb = with_alpha(s[k].argb, alpha), s[k + 1].argb = with_alpha(s[k + 1].argb, alpha);
+                }
+                k += 2;
+            }
+            if (!seen && k) {
+                if (k >= 4) {
+                    emit_own(s, k, sea);
+                }
+                k = 0;
+            }
+        }
+    }
+}
+
 static void
 blob_draw(void) {
     static float cs[BL_N + 1], sn[BL_N + 1];
-    static v3 p[BL_R + 1][BL_N + 1];
+    static v3 p[BL_R + 1][BL_N + 1], shapes[N_SHAPES][BL_R + 1][BL_N + 1];
     static bscene_vtx row[BL_R + 1][BL_N + 1];
     if (blob_m <= 0) {
         return;
     }
     if (cs[0] == 0) {
         round_table(cs, sn, BL_N);
+        for (int q = 0; q < N_SHAPES; q++) {
+            for (int j = 0; j <= BL_R; j++) {
+                for (int i = 0; i <= BL_N; i++) {
+                    shapes[q][j][i] = blob_surface(q, (float)(i % BL_N) * (2.0f * PI / BL_N), (float)j * (1.0f / BL_R));
+                }
+            }
+        }
     }
-    /* first it comes together, then it goes up, a little over the mark, and floats */
-    const float in = ease(blob_m * (1.0f / 0.62f)), up_by = ease((blob_m - 0.38f) * (1.0f / 0.62f)), form = blob_form * blob_form * (3.0f - 2.0f * blob_form);
-    const float w = flow_now == FLOW_HELIX ? form : 0, spike = flow_now == FLOW_PULSE ? form : 0;
-    const float cx = 320.0f + 26.0f * up_by * sinf(mu.t * 0.37f), cy = 352.0f + (232.0f - 352.0f + 12.0f * sinf(mu.t * 0.9f)) * up_by - 26.0f * in * (1.0f - up_by);
-    const float beat = 1.0f + (0.07f * mu.glow + 0.16f * mu.bass * (flow_now == FLOW_PULSE)) * in;
-    const float wide = (330.0f + (104.0f - 330.0f) * in) * beat * (1.0f - 0.10f * w), tall = (5.0f + (99.0f - 5.0f) * in) * beat * (1.0f + 0.62f * w);
-    const float stretch = 0.22f * in * (1.0f - up_by) * 4.0f * up_by; /* long while it tears off */
-    const float pitch = SEA_PITCH * (1.0f - 0.5f * up_by), sp = sinf(pitch), cp = cosf(pitch), lean = 0.42f * w + 0.10f * up_by * sinf(mu.t * 0.5f), sl = sinf(lean), cl = cosf(lean);
-    const float wob = (0.05f + 0.16f * mu.soft_loud) * in * (1.0f - 0.6f * w - 0.6f * spike);
+    const float spike = ease(blob_form[FORM_SPIKES]) * (1.0f - blob_calm), w = ease(blob_form[FORM_HELIX]), ob = ease(blob_form[FORM_SHAPE]), changing = ease(blob_turn);
+    const float up_by = ease(blob_m), attached = 1.0f - ease((blob_m - 0.60f) * (1.0f / 0.16f)), in = clampf(blob_m * 4.0f, 0, 1);
+    const float beat = 1.0f + 0.07f * mu.glow + 0.16f * mu.bass * spike + 0.10f * mu.bass * ob;
+    const float wide = 100.0f * beat * (1.0f - 0.08f * w), tall = 98.0f * beat * (1.0f + 0.55f * w);
+    /* its middle: from below the surface to where it floats */
+    const float rest = 222.0f - 30.0f * w - 14.0f * spike + 11.0f * sinf(mu.t * 0.9f), cx = 320.0f + 24.0f * up_by * sinf(mu.t * 0.37f);
+    const float cy = SURFACE_Y + 102.0f + (rest - SURFACE_Y - 102.0f) * up_by;
+    const float sp = sinf(SEA_PITCH), cp = cosf(SEA_PITCH), lean = 0.32f * w + 0.08f * up_by * sinf(mu.t * 0.5f), sl = sinf(lean), cl = cosf(lean);
+    const float line_y = (SURFACE_Y - cy) / cp; /* the surface, from its middle */
+    const float wob = (0.05f + 0.15f * mu.soft_loud) * (1.0f - 0.6f * w - 0.6f * spike) * (1.0f - 0.7f * ob);
+    const float s3[3] = {sinf(ang[0]), sinf(ang[1]), sinf(ang[2])}, c3[3] = {cosf(ang[0]), cosf(ang[1]), cosf(ang[2])}, size = 128.0f * beat;
+    const v3(*from)[BL_N + 1] = (const v3(*)[BL_N + 1]) shapes[(blob_shape + N_SHAPES - 1) % N_SHAPES], (*to)[BL_N + 1] = (const v3(*)[BL_N + 1]) shapes[blob_shape];
+    v3 rim[BL_N + 1];
+    int cut = 0; /* columns that go through the surface */
+    for (int i = 0; i <= BL_N; i++) {
+        rim[i].z = 1e6f;
+    }
     for (int j = 0; j <= BL_R; j++) {
         const float f = (float)j * (1.0f / BL_R), t = (f - 0.5f) * PI, body = cosf(t), y = sinf(t);
         const float off = f < 0.5f ? 1.0f - 2.0f * f : 2.0f * f - 1.0f; /* 0 at its waist, 1 at the ends */
-        const float at = spike > 0 ? off * 0.75f * (float)(mu.n - 1) : (f * 0.86f + 0.07f) * (float)(mu.n - 1), l = mu.lv[(int)at] + (mu.lv[(int)at + 1 < mu.n ? (int)at + 1 : (int)at] - mu.lv[(int)at]) * (at - (float)(int)at);
-        const float wind = spin + (flow_now == FLOW_HELIX ? y * 3.3f : 0), cw = cosf(wind), sw = sinf(wind);
+        const float at = (off * 0.75f * spike + (f * 0.86f + 0.07f) * (1.0f - spike)) * (float)(mu.n - 1);
+        const int b0 = (int)at, b1 = b0 + 1 < mu.n ? b0 + 1 : b0;
+        const float l = mu.lv[b0] + (mu.lv[b1] - mu.lv[b0]) * (at - (float)b0);
+        const float wind = spin + y * 3.3f * w, cw = cosf(wind), sw = sinf(wind);
         const float full = powf(body < 0 ? 0 : body, 1.0f - 0.45f * w); /* the helix is as thick at its ends */
         for (int i = 0; i <= BL_N; i++) {
-            const float ridge = cs[i] * cs[i]; /* two sides of it; the corners wind along with them, so the ridges stay smooth */
+            const float ridge = cs[i] * cs[i]; /* two sides of the helix; the corners wind along with them, so the ridges stay smooth */
             const float ca = cs[i] * cw - sn[i] * sw, sa = sn[i] * cw + cs[i] * sw, cb = ca * body, sb = sa * body;
-            const float shape = 1.0f - w + w * (0.30f + ridge * (0.62f + 0.75f * l));
-            const float wave_by = sinf(cb * 2.3f + y * 3.1f + mu.t * 2.1f) + sinf(sb * 2.9f - y * 2.2f + mu.t * 1.7f) + 0.6f * l * sinf(5.0f * cb + 4.0f * y - mu.t * 3.0f);
+            const float shape_r = 1.0f - w + w * (0.30f + ridge * (0.62f + 0.75f * l));
+            const float wave_by = sway(cb * 2.3f + y * 3.1f + mu.t * 2.1f) + sway(sb * 2.9f - y * 2.2f + mu.t * 1.7f) + 0.6f * l * sway(5.0f * cb + 4.0f * y - mu.t * 3.0f);
             /* a spike at every fourth corner of every fourth row, those of the next such row between them */
             const int row4 = j & 3, turn4 = (i + (j >> 2 & 1) * 2) & 3;
-            const float tip = spike * (row4 == 2 ? (turn4 == 0 ? 0.12f + 0.48f * l : 0) : (row4 & 1) && turn4 == 0 ? 0.03f + 0.17f * l : 0);
-            const float r = full * wide * shape * (1.0f + wob * wave_by + tip);
-            const float x0 = ca * r, z0 = sa * r, y0 = y * tall * (1.0f + wob * 0.5f * wave_by + tip) + stretch * tall * y * y * (y > 0 ? 1.6f : 0);
-            const float y1 = y0 * cp + z0 * sp, z1 = z0 * cp - y0 * sp; /* z to the eye */
-            p[j][i] = (v3){x0 * cl - y1 * sl, x0 * sl + y1 * cl, z1};
+            const float tip = spike * (row4 == 2 ? (turn4 == 0 ? 0.12f + 0.48f * l : 0) : (row4 & 1) && turn4 == 0 ? 0.03f + 0.15f * l : 0);
+            const float q = full * wide * shape_r * (1.0f + wob * wave_by + tip);
+            v3 o = {ca * q, y * tall * (1.0f + wob * 0.5f * wave_by + tip), sa * q};
+            if (ob > 0) {
+                const v3 *g0 = &from[j][i], *g1 = &to[j][i];
+                const float k = size * (1.0f + 0.10f * (l - 0.4f) + wob * wave_by);
+                const v3 g = rotated((v3){(g0->x + (g1->x - g0->x) * changing) * k, (g0->y + (g1->y - g0->y) * changing) * k, (g0->z + (g1->z - g0->z) * changing) * k}, s3, c3);
+                o.x += (g.x - o.x) * ob, o.y += (g.y - o.y) * ob, o.z += (g.z - o.z) * ob;
+            }
+            float x = o.x * cl - o.y * sl, yy = o.x * sl + o.y * cl, z = o.z;
+            if (attached > 0) { /* its lower end is held by the water, and pulls the water up around it */
+                const float low = y > 0 ? y * y * y * attached : 0;
+                yy = yy < line_y ? yy + (line_y - yy) * low : yy;
+                const float high = line_y - yy, foot = high < 0 ? 1.0f : high < 60.0f ? (1.0f - high * (1.0f / 60.0f)) * (1.0f - high * (1.0f / 60.0f)) : 0;
+                x *= 1.0f + 0.55f * foot * attached, z *= 1.0f + 0.55f * foot * attached;
+            }
+            if (yy >= line_y) { /* below the surface: laid on it */
+                if (rim[i].z > 1e5f && j) {
+                    const v3* above = &p[j - 1][i];
+                    const float k = yy - above->y > 0.01f ? (line_y - above->y) / (yy - above->y) : 0;
+                    rim[i] = (v3){above->x + (x - above->x) * k, line_y, above->z + (z - above->z) * k};
+                    cut++;
+                }
+                yy = line_y;
+            }
+            p[j][i] = (v3){x, yy, z};
         }
     }
-    const float there = ease(blob_m * 2.6f), a = there * own_alpha(0.5f);
+    for (int j = 0; j <= BL_R; j++) { /* seen a little from above, as the water is */
+        for (int i = 0; i <= BL_N; i++) {
+            v3* q = &p[j][i];
+            *q = (v3){q->x, q->y * cp + q->z * sp, q->z * cp - q->y * sp};
+        }
+    }
     for (int j = 0; j <= BL_R; j++) {
-        const float edge = cosf(((float)j * (1.0f / BL_R) - 0.5f) * PI); /* while it lies on the water its edge is soft */
         const int j0 = j ? j - 1 : 0, j1 = j < BL_R ? j + 1 : BL_R;
         for (int i = 0; i <= BL_N; i++) {
             const v3 q = p[j][i], u0 = p[j][i ? i - 1 : BL_N - 1], u1 = p[j][i < BL_N ? i + 1 : 1], v0 = p[j0][i], v1 = p[j1][i];
             const v3 du = {u1.x - u0.x, u1.y - u0.y, u1.z - u0.z}, dv = {v1.x - v0.x, v1.y - v0.y, v1.z - v0.z};
             v3 n = {du.z * dv.y - du.y * dv.z, du.x * dv.z - du.z * dv.x, du.y * dv.x - du.x * dv.y}; /* outwards */
             float len = n.x * n.x + n.y * n.y + n.z * n.z;
-            if (len < 1e-3f) { /* the two ends */
-                n = (v3){0, j ? 1 : -1, 0}, len = 1;
+            if (len < 1e-3f) { /* the two ends: away from the middle */
+                n = q, len = q.x * q.x + q.y * q.y + q.z * q.z + 1e-3f;
             }
             len = 1.0f / sqrtf(len);
             n.x *= len, n.y *= len, n.z *= len;
@@ -1664,10 +1806,10 @@ blob_draw(void) {
             v->u = 0.5f + n.x * 0.42f + q.x * 0.0016f + drift_u, v->v = 0.5f + n.y * 0.42f + q.y * 0.0016f + drift_v;
             float lit = n.x * -0.45f + n.y * -0.62f + n.z * 0.64f;
             lit = lit < 0 ? 0 : lit;
-            const float rim = 1.0f - (n.z < 0 ? 0 : n.z), shine = lit * lit * lit * lit, s4 = shine * shine * shine;
+            const float rim_by = 1.0f - fabsf(n.z), shine = lit * lit * lit * lit, s4 = shine * shine * shine;
             const float part = clampf(0.36f + 0.36f * lit + 0.10f * mu.glow, 0, 1), low = 0.62f + 0.38f * lit;
-            v->argb = with_alpha(dimmed(sea_tint, part), a * (1.0f - (1.0f - in) * edge));
-            const uint32_t g = dimmed(sea_ground & 0xFFFFFFu, (1.0f - part) * low), hi = (uint32_t)(in * (150.0f * s4 + 46.0f * rim * rim * (n.y < 0.3f ? 1.0f : 0.4f)));
+            v->argb = with_alpha(dimmed(sea_tint, part), in * own_alpha(0.4f) * clampf(0.44f + 0.42f * rim_by + 0.5f * s4, 0, 1) * (1.0f - attached * 0.65f * clampf(1.0f - (line_y * cp + q.z * sp - q.y) * 0.035f, 0, 1)));
+            const uint32_t g = dimmed(sea_ground & 0xFFFFFFu, (1.0f - part) * low), hi = (uint32_t)(150.0f * s4 + 46.0f * rim_by * rim_by * (n.y < 0.3f ? 1.0f : 0.4f));
             uint32_t o = 0;
             for (int sh = 0; sh <= 16; sh += 8) {
                 const uint32_t one = (g >> sh & 255) + hi;
@@ -1676,26 +1818,26 @@ blob_draw(void) {
             v->oargb = o;
         }
     }
-    bscene_vtx s[2 * (BL_N + 1)];
-    for (int j = 0; j < BL_R; j++) {
-        /* only the side towards the eye: runs of it */
-        int k = 0;
-        for (int i = 0; i <= BL_N; i++) {
-            const bscene_vtx *a0 = &row[j][i], *b0 = &row[j + 1][i];
-            int seen = 0;
-            if (i < BL_N) {
-                const bscene_vtx *a1 = a0 + 1, *b1 = b0 + 1;
-                seen = (a1->x - b0->x) * (b1->y - a0->y) - (b1->x - a0->x) * (a1->y - b0->y) < 0;
-            }
-            if (seen || k) {
-                s[k++] = *a0, s[k++] = *b0;
-            }
-            if (!seen && k) {
-                if (k >= 4) {
-                    emit_own(s, k, sea);
+    blob_side((const bscene_vtx(*)[BL_N + 1]) row, 0, 0.34f * in * own_alpha(0));
+    blob_side((const bscene_vtx(*)[BL_N + 1]) row, 1, 1);
+    if (cut >= BL_N + 1) { /* the waterline */
+        const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
+        bscene_vtx s[2 * (BL_N + 1)];
+        float mx = 0, mz = 0;
+        for (int i = 0; i < BL_N; i++) {
+            mx += rim[i].x * (1.0f / BL_N), mz += rim[i].z * (1.0f / BL_N);
+        }
+        for (int wide_one = 1; wide_one >= 0; wide_one--) {
+            for (int i = 0; i <= BL_N; i++) {
+                const float dx = rim[i].x - mx, dz = rim[i].z - mz, d = 1.0f / (sqrtf(dx * dx + dz * dz) + 0.5f), out_by = wide_one ? 13.0f : 3.0f;
+                const uint32_t c = rgba(0.90f, 0.98f, 1, in * own_alpha(0.3f) * (wide_one ? 0.38f : 0.85f) * (0.70f + 0.30f * dz * d));
+                for (int e = 0; e < 2; e++) {
+                    const float far_by = e ? out_by : -1.0f, x = rim[i].x + dx * d * far_by, z = rim[i].z + dz * d * far_by;
+                    const float k = 1.0f / (1.0f - z * 0.0011f);
+                    s[2 * i + e] = (bscene_vtx){cx + x * k, cy + (line_y * cp + z * sp) * k + (e ? 0.7f : -0.3f), 0.0039f + z * 0.000003f, 0, 0, e && wide_one ? with_alpha(c, 0) : c, 0};
                 }
-                k = 0;
             }
+            emit_own(s, 2 * (BL_N + 1), none);
         }
     }
 }
@@ -1723,7 +1865,8 @@ static const struct {
     {"Dots", 24, NULL, d_dots},               {"Blocks", 12, NULL, d_blocks},
     {"Ripples", 16, flow_water_step, d_flow_blue}, {"Ripples and tunnel", 16, flow_tunnel_step, d_flow_blue},
     {"Ripples and tunnel, colors", 16, flow_tunnel_step, d_flow}, {"Water pulse", 20, flow_pulse_step, d_flow_blue},
-    {"Water helix", 20, flow_helix_step, d_flow_blue}, {"Water, all of them", 20, flow_all_step, d_flow_blue},
+    {"Water helix", 20, flow_helix_step, d_flow_blue}, {"Water objects", 20, flow_shapes_step, d_flow_blue},
+    {"Water, all of them", 20, flow_all_step, d_flow_blue},
 };
 #define COUNT ((int)(sizeof(all) / sizeof(all[0])))
 static int running;
@@ -1752,8 +1895,10 @@ rv_start(int which) {
     ring_n = 0;
     flow_m = flow_clock = 0;
     flow_to = 0;
-    flow_over = flow_deep = blob_m = blob_form = blob_clock = 0;
-    flow_now = FLOW_HELIX; /* the tunnel is first */
+    flow_over = flow_deep = blob_m = blob_clock = 0;
+    blob_form[0] = blob_form[1] = blob_form[2] = 0;
+    blob_shape = 0, blob_turn = 1;
+    flow_blob = 1; /* the tunnel is first */
 }
 
 void
@@ -1764,8 +1909,8 @@ rv_over_water(rv_water* w) {
     }
     w->over = flow_over;
     w->sky = 1.0f - ease(flow_over * 1.7f);
-    w->gather = ease(blob_m * (1.0f / 0.62f));
-    w->sea = (1.0f - ease(flow_deep * 1.8f)) * (1.0f - 0.55f * w->gather);
+    w->gather = ease(blob_m);
+    w->sea = (1.0f - ease(flow_deep * 1.8f)) * (1.0f - 0.35f * w->gather);
 }
 
 void
@@ -1787,4 +1932,170 @@ rv_draw(const bscene_sink* sink, float depth, float alpha) {
     drift_u = mu.t * 0.021f, drift_v = mu.t * 0.013f;
     drift_u -= 2.0f * (float)(int)(drift_u * 0.5f), drift_v -= 2.0f * (float)(int)(drift_v * 0.5f); /* round after two pictures: it is mirrored */
     all[running].draw();
+}
+
+/* ---- the screensaver with music ---------------------------------------------------------------------------------------------
+ * The BIOS's screensaver is six balls of light, red, green, blue, yellow, magenta and white, each 300 / distance - 20 bright, added up on the
+ * corners of a coarse net over a nearly black screen, at most 160 of 255. These are the flat visualizers done the same way: nothing but
+ * light on a net, so that every one of them can turn into any other. */
+#define LI_W 30
+#define LI_H 22
+#define LI_X0 -42.0f
+#define LI_Y0 -42.0f
+#define LI_DX (724.0f / LI_W)
+#define LI_DY (564.0f / LI_H)
+enum { LI_BALLS, LI_BARS, LI_SCOPE, LI_RINGS, LI_ORBIT, LI_MIRROR, LI_DOTS, LI_COUNT };
+static float li_field[LI_H + 1][LI_W + 1][3];
+static int li_now, li_before;
+static float li_mix = 1, li_age;
+static struct {
+    float r, a;
+    int colour;
+} li_ring[6];
+static const float li_colour[6][3] = {{1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {1, 1, 1}};
+
+/* between the colours, `t` 0..1 from red to magenta */
+static void
+li_palette(float t, float c[3]) {
+    t = clampf(t, 0, 0.9999f) * 4.0f;
+    const int i = (int)t;
+    const float f = t - (float)i;
+    for (int k = 0; k < 3; k++) {
+        c[k] = li_colour[i][k] + (li_colour[i + 1][k] - li_colour[i][k]) * f;
+    }
+}
+/* the sound at `t` 0..1 from the low notes to the high ones */
+static float
+li_band(const float* v, float t) {
+    const float at = clampf(t, 0, 1) * (float)(mu.n - 1);
+    const int i = (int)at, i1 = i + 1 < mu.n ? i + 1 : i;
+    float f = at - (float)i;
+    f = f * f * (3.0f - 2.0f * f);
+    return v[i] + (v[i1] - v[i]) * f;
+}
+/* one of the BIOS's balls: at x, y, `far` pixels in front of the net */
+static void
+li_ball(float x, float y, float far, float bright, const float c[3], float part, float least) { /* least: the BIOS's takes light away where it is far off (-20) */
+    const float far2 = far * far, k = 3840.0f * bright;
+    for (int j = 0; j <= LI_H; j++) {
+        const float dy = LI_Y0 + (float)j * LI_DY - y, d1 = dy * dy + far2;
+        for (int i = 0; i <= LI_W; i++) {
+            const float dx = LI_X0 + (float)i * LI_DX - x;
+            float f = k / sqrtf(dx * dx + d1) - 20.0f;
+            f = (f < least ? least : f) * part;
+            float* o = li_field[j][i];
+            o[0] += f * c[0], o[1] += f * c[1], o[2] += f * c[2];
+        }
+    }
+}
+
+static void
+li_add(int which, float part, const float balls[6][3]) {
+    float c[3];
+    switch (which) {
+        case LI_BALLS: /* the BIOS's own, each as bright as its part of the sound */
+            for (int b = 0; b < 6; b++) {
+                li_ball(balls[b][0], balls[b][1], balls[b][2], 0.75f + 0.90f * li_band(mu.soft, (float)b * 0.18f) + 0.25f * mu.glow, li_colour[b], part, 0);
+            }
+            break;
+        case LI_ORBIT:
+            for (int b = 0; b < 6; b++) {
+                const float l = li_band(mu.soft, (float)b * 0.18f), a = mu.t * 0.45f + (float)b * (PI / 3.0f), d = 80.0f + 130.0f * l;
+                li_ball(320.0f + cosf(a) * d * 1.25f, 240.0f + sinf(a) * d, 30.0f, 0.95f + 0.8f * l, li_colour[b], part, 0);
+            }
+            break;
+        case LI_DOTS:
+            for (int b = 0; b < 6; b++) {
+                const float l = li_band(mu.pk, (float)b * 0.19f);
+                li_ball(70.0f + (float)b * 100.0f, 430.0f - l * l * 360.0f, 28.0f, 0.75f + 0.8f * li_band(mu.soft, (float)b * 0.19f), li_colour[b], part, 0);
+            }
+            break;
+        case LI_RINGS:
+            for (int q = 0; q < 6; q++) {
+                if (li_ring[q].a <= 0) {
+                    continue;
+                }
+                const float* col = li_colour[li_ring[q].colour];
+                for (int j = 0; j <= LI_H; j++) {
+                    const float dy = LI_Y0 + (float)j * LI_DY - 240.0f;
+                    for (int i = 0; i <= LI_W; i++) {
+                        const float dx = LI_X0 + (float)i * LI_DX - 320.0f, d = fabsf(sqrtf(dx * dx + dy * dy) - li_ring[q].r);
+                        const float f = (6200.0f / (d + 26.0f) - 34.0f) * li_ring[q].a;
+                        if (f > 0) {
+                            float* o = li_field[j][i];
+                            o[0] += f * part * col[0], o[1] += f * part * col[1], o[2] += f * part * col[2];
+                        }
+                    }
+                }
+            }
+            li_ball(320, 240, 60.0f, 0.3f + 1.1f * mu.bass, li_colour[5], part, 0);
+            break;
+        default: /* what has a height at every x: bars, mirrored bars, the wave */
+            for (int i = 0; i <= LI_W; i++) {
+                const float x = LI_X0 + (float)i * LI_DX, t = clampf(x * (1.0f / 640.0f), 0, 1);
+                const float l = which == LI_SCOPE ? 0 : li_band(mu.soft, t);
+                const float wave_y = 240.0f + mu.pcm[(int)(t * 100.0f)] * 190.0f;
+                li_palette(which == LI_SCOPE ? 0.5f + 0.5f * sinf(mu.t * 0.12f + t * 1.6f) : t, c);
+                for (int j = 0; j <= LI_H; j++) {
+                    const float y = LI_Y0 + (float)j * LI_DY;
+                    float f, white;
+                    if (which == LI_SCOPE) {
+                        const float d = fabsf(y - wave_y);
+                        f = 6400.0f / (d + 24.0f) - 22.0f, white = 1700.0f / (d + 12.0f) - 34.0f;
+                    } else {
+                        const float reach = which == LI_BARS ? 455.0f - y : fabsf(y - 240.0f), top = (which == LI_BARS ? 340.0f : 190.0f) * l + 8.0f;
+                        const float in = clampf((top - reach) * (1.0f / 70.0f) + 0.5f, 0, 1), d = fabsf(top - reach);
+                        f = 95.0f * in * in * (3.0f - 2.0f * in) * (0.45f + 0.55f * clampf(reach / top, 0, 1)) + 2600.0f / (d + 30.0f) - 26.0f, white = l * 1500.0f / (d + 14.0f) - 40.0f;
+                    }
+                    f = (f < 0 ? 0 : f) * part, white = (white < 0 ? 0 : white) * part;
+                    float* o = li_field[j][i];
+                    o[0] += f * c[0] + white, o[1] += f * c[1] + white, o[2] += f * c[2] + white;
+                }
+            }
+            break;
+    }
+}
+
+void
+rv_lights(const bscene_sink* sink, const float balls[6][3], float music, float invw) {
+    static const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
+    li_age += mu.dt;
+    li_mix = clampf(li_mix + mu.dt * 0.4f, 0, 1);
+    if (li_age > 28.0f && (mu.beat || li_age > 32.0f)) {
+        li_before = li_now;
+        li_now = (li_now + 1 + (int)(rnd() * (float)(LI_COUNT - 1))) % LI_COUNT;
+        li_age = li_mix = 0;
+    }
+    for (int q = 0, made = !mu.beat; q < 6; q++) {
+        if (li_ring[q].a > 0) {
+            li_ring[q].r += 190.0f * mu.dt, li_ring[q].a -= 0.34f * mu.dt;
+        } else if (!made) {
+            li_ring[q].r = 10, li_ring[q].a = 1, li_ring[q].colour = mu.beats % 6, made = 1;
+        }
+    }
+    memset(li_field, 0, sizeof(li_field));
+    const float k = ease(li_mix) * music;
+    if (k > 0) {
+        li_add(li_now, k, balls);
+    }
+    if (music - k > 0.004f) {
+        li_add(li_before, music - k, balls);
+    }
+    for (int b = 0; b < 6 && music < 1; b++) { /* on the way from and to the BIOS's own */
+        li_ball(balls[b][0], balls[b][1], balls[b][2], 1, li_colour[b], 1.0f - music, -20.0f);
+    }
+    bscene_vtx v[2 * (LI_W + 1)];
+    for (int j = 0; j < LI_H; j++) {
+        for (int i = 0; i <= LI_W; i++) {
+            for (int e = 0; e < 2; e++) {
+                const float* f = li_field[j + e][i];
+                uint32_t c = 220u << 24;
+                for (int q = 0; q < 3; q++) {
+                    c |= (uint32_t)clampf(f[q], 0, 160) << (16 - 8 * q);
+                }
+                v[2 * i + e] = (bscene_vtx){LI_X0 + (float)i * LI_DX, LI_Y0 + (float)(j + e) * LI_DY, invw, 0, 0, c, 0};
+            }
+        }
+        sink->strip(sink->user, v, 2 * (LI_W + 1), none);
+    }
 }

@@ -183,6 +183,23 @@ survey_globe(void) {
     say("globe, 60 players: %u tris\n", gfx_triangles());
 }
 
+/* the screensaver with music */
+static void
+survey_lights(void) {
+    static int16_t song[8192] __attribute__((aligned(32)));
+    static const float balls[6][3] = {{100, 100, 30}, {200, 300, 40}, {300, 200, 60}, {400, 100, 30}, {500, 400, 50}, {600, 200, 80}};
+    for (int i = 0; i < 8192; i++) song[i] = (int16_t)(((i * 167) & 16383) - 8192 + (i % 4096 < 1024 ? ((i / 200) & 1 ? 9000 : -9000) : 0));
+    rv_start(1);
+    for (int f = 0; f < 1800; f++) { /* 30 s: the last ones are two at once */
+        rv_step(song + (f * 736) % (8192 - RV_SAMPLES), 44100, 1.0f / 60.0f);
+        gfx_begin_frame(0, 0);
+        if (f >= 1500) cost_mark();
+        rv_lights(gfx_sink(), balls, 1, 1);
+        if (f >= 1500) cost_mark();
+        gfx_end_frame();
+    }
+}
+
 /* a visualizer of the web radio: only its own work, the menu is not drawn */
 static void
 survey_vis(const bios_rom* rom, int which) {
@@ -221,6 +238,7 @@ int main(int argc, char** argv) {
     if (gfx_init(&rom) != 0) return 1;
     if (argv[2][0] == 'v') survey_vis(&rom, atoi(argv[2] + 1)); /* v0, v1...: radio_vis.c's list */
     else if (argv[2][0] == 'g') survey_globe();
+    else if (argv[2][0] == 'l') survey_lights();
     else survey_one(&rom, argv[2][0] - '0', 120);
     return 0;
 }

@@ -19,6 +19,9 @@
 #define BACK_ALPHA 0.6f
 
 static int which, by_itself, loaded;
+static int next = -1;     /* the one that comes when the running one has faded away */
+static float there = 1;   /* the running one's fade */
+static float black;       /* full screen: the ground is black (1) or the BIOS's (0, those on the water) */
 static float age, quiet = PATIENCE, shown; /* shown: 0 the waves, 1 the visualizer */
 static uint64_t last_us;
 
@@ -147,9 +150,27 @@ vs_tick(int full) {
     if (!loaded) {
         load();
     }
+    if (next >= 0) { /* one goes, then the other comes */
+        there -= dt * (1.0f / 0.5f);
+        if (there <= 0) {
+            there = 0;
+            which = next;
+            next = -1;
+            rv_start(which);
+        }
+    } else if (there < 1) {
+        there += dt * (1.0f / 0.7f);
+        there = there > 1 ? 1 : there;
+    }
+    {
+        rv_water w;
+        rv_over_water(&w);
+        const float to = w.over <= 0 && w.sea <= 0 && w.sky <= 0 ? 1.0f : 0;
+        black += (to - black) * (dt * 4.0f > 1 ? 1 : dt * 4.0f);
+    }
     age += dt;
     if (by_itself && hz && age > EVERY) {
-        vs_choose(which + 1);
+        vs_choose(vs_which() + 1);
     }
     rv_step(pcm, hz, dt);
 }
@@ -222,12 +243,15 @@ static void
 wanted(int full, rv_water* w) {
     *w = (rv_water){0, 1, 1, 0};
     if (loaded && (full || shown > 0)) {
-        const float k = full ? 1.0f : shown;
+        const float k = (full ? 1.0f : shown) * there;
         rv_over_water(w);
         w->over *= k;
         w->gather *= k;
         w->sky = 1.0f - k * (1.0f - w->sky);
         w->sea = 1.0f - k * (1.0f - w->sea);
+        if (full) { /* no waves on the black */
+            w->sky *= 1.0f - black, w->sea *= 1.0f - black;
+        }
     }
 }
 
@@ -265,8 +289,9 @@ vs_ground(int full, uint32_t* top, uint32_t* bottom) {
     wanted(full, &w);
     rv_water_colours(*bottom, bscene_background_tint());
     *top = between(*top, *bottom, w.over); /* from above there is no sky */
-    if (full && w.over <= 0 && w.sea <= 0) { /* not one of those with the water */
-        *top = *bottom = 0xFF000000u;
+    if (full) {
+        *top = between(*top, 0xFF000000u, black);
+        *bottom = between(*bottom, 0xFF000000u, black);
     }
 }
 
@@ -275,13 +300,13 @@ vs_draw(int full, const bscene_sink* sink) {
     if (loaded) {
         rv_water w;
         rv_over_water(&w);
-        rv_draw(sink, full ? 1.0f : BACK_DEPTH, full ? 1.0f : (BACK_ALPHA + (1.0f - BACK_ALPHA) * w.sea) * shown);
+        rv_draw(sink, full ? 1.0f : BACK_DEPTH, (full ? 1.0f : (BACK_ALPHA + (1.0f - BACK_ALPHA) * w.sea) * shown) * there);
     }
 }
 
 int
 vs_which(void) {
-    return which;
+    return next >= 0 ? next : which;
 }
 
 void
@@ -289,8 +314,8 @@ vs_choose(int w) {
     if (!loaded) {
         load();
     }
-    which = (w + rv_count()) % rv_count();
-    rv_start(which);
+    next = (w + rv_count()) % rv_count();
+    next = next == which ? -1 : next;
     age = 0;
 }
 
@@ -307,5 +332,19 @@ vs_set_auto(int on) {
 
 void
 vs_save(void) {
-    np_set_visualizer(which | (by_itself ? AUTO : 0));
+    np_set_visualizer(vs_which() | (by_itself ? AUTO : 0));
+}
+
+int
+vs_music(void) {
+    return loaded && shown > 0.5f;
+}
+
+int
+vs_lights(const float balls[6][3], const bscene_sink* sink) {
+    if (!loaded || shown <= 0) {
+        return 0;
+    }
+    rv_lights(sink, balls, shown, 1.0f);
+    return 1;
 }

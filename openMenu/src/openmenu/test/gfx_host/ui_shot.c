@@ -212,7 +212,7 @@ static void vis_strip(void* user, const bscene_vtx* v, int n, bscene_texref t) {
     gfx_sink()->strip(NULL, v, n, t);
 }
 static const bscene_sink vis_sink = {NULL, NULL, NULL, vis_strip, NULL};
-static int back_colour, dark;
+static int back_colour, dark, saver;
 static void frames(int n) {
     while (n--) {
         skip = n > 0; clock_us += 16683;
@@ -239,6 +239,11 @@ static void frames(int n) {
                 bscene_draw_plate(&menu.scene, 40, 70, 186, 192 + BLIST_SIDE_DY, -357, gfx_sink());
                 bcase_draw(&cd_case, &menu.scene, 133, 136 + BLIST_SIDE_DY / 2.0f, 118 * (1 + BLIST_SIDE_CASE_PCT / 100.0f), NULL, NULL, &near_case);
             }
+        }
+        if (saver) {
+            float at[6][3];
+            for (int b = 0; b < 6; b++) { const float a = clock_us * 0.35e-6f + b * 1.9f; at[b][0] = 320 + 270 * sinf(a * (1 + b * 0.13f)), at[b][1] = 240 + 180 * cosf(a * (1.3f - b * 0.09f)), at[b][2] = 40 + 30 * sinf(a * 0.7f + b); }
+            assert(vs_lights(at, gfx_sink()));
         }
         gfx_end_frame();
         gfx_stats gs; gfx_stats_take(&gs); most = gs.vertices > most ? gs.vertices : most;
@@ -279,6 +284,7 @@ int main(int argc, char** argv) {
     press("B"); press("B"); rs.state = RADIO_FAILED; strcpy(rs.note, "Needs HTTPS: not possible here"); frames(130); shot(argv[2], "c_failed");
     if (argc > 3) { /* a third argument: from the ripples to the tunnel and back, for a film (number of the visualizer) */
         rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDA"); frames(argc > 5 ? atoi(argv[5]) : 1660);
+        saver = !strcmp(argc > 4 ? argv[4] : "", "saver");
         for (int i = 0; i < (argc > 6 ? atoi(argv[6]) : 260); i++) { char name[40]; frames(2); snprintf(name, sizeof(name), "flow_%03d", i); shot(argv[2], name); }
         return 0;
     }

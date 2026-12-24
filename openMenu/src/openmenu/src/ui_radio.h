@@ -10,7 +10,7 @@
 
 #include "input.h"
 
-enum { URD_STAY, URD_LEAVE, URD_INTERNET, URD_CD };
+enum { URD_STAY, URD_LEAVE, URD_INTERNET, URD_CD, URD_SAVER };
 
 void urd_open(bmenu* m, int pal);
 int urd_handle(button_t b); /* URD_* */

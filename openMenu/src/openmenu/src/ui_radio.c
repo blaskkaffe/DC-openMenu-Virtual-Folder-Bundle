@@ -51,7 +51,7 @@
 
 /* X: more */
 #define MORE_X 130.0f
-#define MORE_Y 128.0f
+#define MORE_Y 108.0f
 #define MORE_W 380.0f
 #define MORE_ROW_H 31.0f
 #define MORE_Z 0.7f
@@ -89,7 +89,7 @@ static int list_icon = -1;
 static int dial_on, dial_at, dial_wait;
 static float dial_slide; /* pixels the stations still have to move */
 
-enum { MORE_FULL, MORE_VIS, MORE_AUTO, MORE_VOLUME, MORE_LIST, MORE_ROWS };
+enum { MORE_FULL, MORE_VIS, MORE_AUTO, MORE_VOLUME, MORE_LIST, MORE_SAVER, MORE_ROWS };
 static int more_open, more_row;
 
 /* the visualizer over the whole screen */
@@ -441,7 +441,8 @@ handle_vis(button_t b, int busy) {
     }
 }
 
-static void
+/* 1: the screensaver is wanted */
+static int
 handle_more(button_t b) {
     switch (b) {
         case BTN_UP: more_row = more_row ? more_row - 1 : MORE_ROWS - 1; break;
@@ -459,15 +460,19 @@ handle_more(button_t b) {
             } else if (b == BTN_A) {
                 more_open = 0;
                 vs_save();
+                if (more_row == MORE_SAVER) {
+                    sound_sfx(BAUDIO_SFX_CONFIRM);
+                    return 1;
+                }
                 if (more_row == MORE_LIST) {
                     open_list();
                 } else {
                     sound_sfx(BAUDIO_SFX_ENTER);
                     vis_begin();
                 }
-                return;
+                return 0;
             } else {
-                return;
+                return 0;
             }
             break;
         }
@@ -476,10 +481,11 @@ handle_more(button_t b) {
             more_open = 0;
             vs_save();
             sound_sfx(BAUDIO_SFX_CANCEL);
-            return;
-        default: return;
+            return 0;
+        default: return 0;
     }
     sound_sfx(BAUDIO_SFX_CURSOR);
+    return 0;
 }
 
 int
@@ -496,8 +502,7 @@ urd_handle(button_t b) {
         return handle_list(b);
     }
     if (more_open) {
-        handle_more(b);
-        return URD_STAY;
+        return handle_more(b) ? URD_SAVER : URD_STAY;
     }
     const int busy = st.state != RADIO_OFF && st.state != RADIO_FAILED;
     if (vis_on && handle_vis(b, busy)) {
@@ -766,7 +771,7 @@ draw_player(void) {
 /* X: what there is no button for */
 static void
 draw_more(void) {
-    static const char* const names[MORE_ROWS] = {"Full screen", "Visualizer", "Change by itself", "Volume", "Station list"};
+    static const char* const names[MORE_ROWS] = {"Full screen", "Visualizer", "Change by itself", "Volume", "Station list", "Screensaver"};
     const float h = 42.0f + (float)MORE_ROWS * MORE_ROW_H + 40.0f;
     char val[48];
     gfx_set_on_top(GFX_TOP_POPUP);

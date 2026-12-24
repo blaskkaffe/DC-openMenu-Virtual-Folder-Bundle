@@ -38,3 +38,7 @@ typedef struct {
     void (*draw)(int slot, float x, float y, float half, float roll, float invw, float alpha, const bscene_sink* sink);
 } rv_things;
 void rv_set_things(const rv_things* things);
+
+/* The screensaver while music plays (after rv_step): the BIOS's lights, moved by the sound. `balls`: where the BIOS's six are, in pixels, the
+ * third how far in front; `music` 0 only those ... 1 the music's. */
+void rv_lights(const bscene_sink* sink, const float balls[6][3], float music, float invw);

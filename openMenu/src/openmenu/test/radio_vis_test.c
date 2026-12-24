@@ -77,6 +77,16 @@ main(void) {
         bad += wrong != 0;
         wrong = 0;
     }
+    /* the screensaver's lights */
+    rv_start(1);
+    for (int fr = 0; fr < 20000; fr++) {
+        const float balls[6][3] = {{0, 0, 20}, {640, 480, 14}, {320, 240, 90}, {-300, 200, 30}, {900, 100, 30}, {100, 400, 60}};
+        for (int i = 0; i < RV_SAMPLES; i++) pcm[i] = (int16_t)(fr / 900 % 3 ? rand() % 30000 - 15000 : 0);
+        rv_step(pcm, fr / 900 % 5 ? 44100 : 0, 1.0f / 60);
+        rv_lights(&sink, balls, fr % 700 < 100 ? (float)(fr % 700) * 0.01f : 1, 0.3f);
+    }
+    CHECK(!wrong);
+    wrong = 0;
     CHECK(rv_name(-1)[0] == 0 && rv_name(rv_count())[0] == 0);
     printf(bad ? "%d failed\n" : "radio_vis ok\n", bad);
     return bad != 0;

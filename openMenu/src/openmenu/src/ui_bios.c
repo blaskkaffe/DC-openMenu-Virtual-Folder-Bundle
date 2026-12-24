@@ -2059,7 +2059,7 @@ ss_step(int input) {
         case 1:
             if (ss.var0 >= 140) {
                 ss.phase = 2;
-                ss.wait = ss_delay();
+                ss.wait = vs_music() ? 1 : ss_delay(); /* with music the lights come at once */
             } else {
                 ss.var0++;
             }
@@ -2085,6 +2085,13 @@ ss_step(int input) {
     return 0;
 }
 
+/* now, not after ten minutes (the radio's More) */
+static void
+ss_start(void) {
+    ss.phase = 1;
+    ss.var0 = 1;
+}
+
 static void
 ss_draw(void) {
     if (ss.var0 <= 0) {
@@ -2098,6 +2105,17 @@ ss_draw(void) {
     static const uint8_t mix[6][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}, {1, 0, 1}, {1, 1, 1}};
     static bscene_vtx v[SS_COLS + 1][SS_ROWS + 1];
     const float pxu = BSCENE_FOCAL / 312.5f; /* pixels per unit at the grid's depth */
+    { /* with music: the same lights, moved by it (the order of the colours is the visualizers') */
+        static const uint8_t order[6] = {0, 3, 1, 2, 4, 5};
+        float at[6][3];
+        for (int b = 0; b < 6; b++) {
+            const ss_ball* o = &ss.ball[order[b]];
+            at[b][0] = 320.0f + o->pos[0] * pxu, at[b][1] = 240.0f - o->pos[1] * pxu, at[b][2] = o->pos[2] * pxu;
+        }
+        if (vs_lights((const float(*)[3]) at, gfx_sink())) {
+            return;
+        }
+    }
     const int half_w = SS_COLS * 63 / 2, half_h = SS_ROWS * 63 / 2;
     for (int i = 0; i <= SS_COLS; i++) {
         for (int j = 0; j <= SS_ROWS; j++) {
@@ -4276,6 +4294,8 @@ ui_bios_run(const bios_rom* rom) {
             } else if (to == URD_LEAVE) {
                 bmenu_show_main(&menu, ICON_MUSIC);
                 screen = SCREEN_MAIN;
+            } else if (to == URD_SAVER) {
+                ss_start();
             } else if (to == URD_CD) { /* the first stop of the dial */
                 radio_stop();
                 bmenu_show_main(&menu, ICON_MUSIC);
