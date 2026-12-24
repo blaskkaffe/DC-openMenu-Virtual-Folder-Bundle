@@ -283,13 +283,13 @@ int main(int argc, char** argv) {
     press("BUUUUUUUUUUUA"); frames(3); shot(argv[2], "b_favorites");
     press("B"); press("B"); rs.state = RADIO_FAILED; strcpy(rs.note, "Needs HTTPS: not possible here"); frames(130); shot(argv[2], "c_failed");
     if (argc > 3) { /* a third argument: from the ripples to the tunnel and back, for a film (number of the visualizer) */
-        rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDA"); frames(argc > 5 ? atoi(argv[5]) : 1660);
+        rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDDA"); frames(argc > 5 ? atoi(argv[5]) : 1660);
         saver = !strcmp(argc > 4 ? argv[4] : "", "saver");
         for (int i = 0; i < (argc > 6 ? atoi(argv[6]) : 260); i++) { char name[40]; frames(2); snprintf(name, sizeof(name), "flow_%03d", i); shot(argv[2], name); }
         return 0;
     }
     /* the visualizers: each one twice */
-    rs.state = RADIO_PLAYING; frames(2); vs_choose(0); press("XDA"); frames(40); shot(argv[2], "d_visualizer");
+    rs.state = RADIO_PLAYING; frames(2); vs_choose(0); press("XDDA"); frames(40); shot(argv[2], "d_visualizer");
     for (int i = 0; i < rv_count(); i++) {
         char name[40];
         most = 0;
