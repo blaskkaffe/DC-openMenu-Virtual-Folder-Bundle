@@ -82,7 +82,7 @@ static int notice_frames;
 static unsigned frame;
 static int list_icon = -1;
 
-/* the dial: Up goes to it, Left/Right turn it, and the station it rests on for a moment plays. The first stop is the audio CD. */
+/* the dial: Up goes to it, Left/Right turn it, and the station it rests on for a moment plays (when one is playing: else A starts it). The first stop is the audio CD. */
 #define DIAL_CD (-1)
 #define DIAL_REST 40 /* frames */
 #define DIAL_STEP 196.0f /* pixels from a station to the next */
@@ -340,7 +340,6 @@ handle_list(button_t b) {
             }
             return URD_STAY;
         case BTN_A:
-        case BTN_START:
             if (list_open == 1) {
                 if (!rl_count(sel[0])) {
                     sound_sfx(BAUDIO_SFX_ERROR);
@@ -485,11 +484,11 @@ handle_more(button_t b) {
 
 int
 urd_handle(button_t b) {
-    if (b == BTN_START && !list_open) { /* the Internet, from everywhere */
+    if (b == BTN_START) { /* the Internet, from everywhere */
         if (more_open || vis_on) {
             vs_save();
         }
-        more_open = vis_on = 0;
+        more_open = vis_on = list_open = 0;
         sound_sfx(BAUDIO_SFX_ENTER);
         return leave(URD_INTERNET);
     }
@@ -615,7 +614,7 @@ urd_sync(void) {
         notice_frames--;
     }
     dial_slide *= 0.82f;
-    if (dial_wait > 0 && --dial_wait == 0 && (dial_at != station || !playing)) {
+    if (dial_wait > 0 && --dial_wait == 0 && dial_at != station && st.state != RADIO_OFF) { /* stopped: A starts it */
         start(genre, dial_at);
     }
     if (vis_on) {

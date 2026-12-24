@@ -476,10 +476,10 @@ Preview: `bios_preview dc_boot.bin out.ppm 120 <cursor> -13` (`BIOS_PREVIEW_NODI
 ## Web radio
 
 The main menu's Music icon opens it (the Internet has no icon of its own any more: START). It needs Online features; with them off, or with
-Settings > Music button on CD player, the icon opens the BIOS's CD player. X in the radio opens the Internet screen.
+Settings > Music button on CD player, the icon opens the BIOS's CD player. START in the radio opens the Internet screen.
 
 The screen (`ui_radio.c`) is the BIOS's CD player: TRACK the station's number in its genre, TIME how long it has played, the buttons play,
-stop and step; the fifth opens the list (START too): genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in
+stop and step; the fifth opens the list: genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in
 EXTENDED.SYS, `netprefs.c`). The top is a dial: Up goes to it, Left/Right turn it, the station it rests on plays; its first stop is the audio CD (A opens the
 CD player). Y stars the station, X opens More (full screen visualizer, which one, volume, station list), START the Internet, B leaves. It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
 
