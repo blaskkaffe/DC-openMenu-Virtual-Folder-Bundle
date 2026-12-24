@@ -1,4 +1,5 @@
 /* visuals: see visuals.h. */
+#include <math.h>
 #include <string.h>
 
 #include <arch/timer.h>
@@ -21,111 +22,102 @@ static int which, by_itself, loaded;
 static float age, quiet = PATIENCE, shown; /* shown: 0 the waves, 1 the visualizer */
 static uint64_t last_us;
 
-/* The falling things are models of the BIOS: drawn by the menu's own scene code, then moved to where they belong in depth. */
+/* The falling things are models of the BIOS: drawn by the menu's own scene code into here, then as often as they are wanted. */
+#define POSE_VTX 400
+#define POSE_STRIPS 90
+static struct pose {
+    bscene_vtx v[POSE_VTX]; /* from the middle of the thing; invw as a part of its middle's */
+    struct {
+        short n;
+        bscene_texref tex;
+    } s[POSE_STRIPS];
+    int nv, ns;
+    float half; /* pixels */
+} poses[6];
+static struct pose* taking;
 static bscene* things_scene;
-static const bscene_sink* things_out;
-static float things_z, things_alpha;
+
 static void
-thing_corner(bscene_vtx* v) {
-    v->invw *= things_z * (-BSCENE_PANEL_Z);
-    v->argb = (v->argb & 0x00FFFFFFu) | (uint32_t)((float)(v->argb >> 24) * things_alpha) << 24;
-}
-static void
-thing_triangle(void* user, const bscene_vtx v[3], bscene_texref tex) {
-    bscene_vtx t[3] = {v[0], v[1], v[2]};
+take_strip(void* user, const bscene_vtx* v, int n, bscene_texref tex) {
+    struct pose* p = taking;
     (void)user;
-    for (int i = 0; i < 3; i++) {
-        thing_corner(&t[i]);
-    }
-    things_out->triangle(things_out->user, t, tex);
-}
-static void
-thing_strip(void* user, const bscene_vtx* v, int n, bscene_texref tex) {
-    bscene_vtx t[64];
-    (void)user;
-    while (n >= 3) {
-        const int m = n < 64 ? n : 64;
-        for (int i = 0; i < m; i++) {
-            t[i] = v[i];
-            thing_corner(&t[i]);
-        }
-        things_out->strip(things_out->user, t, m, tex);
-        v += m - 2;
-        n -= m - 2;
-    }
-}
-/* The main menu's memory card (the one with a picture on its screen) does not lie around its own middle: it is kept until all of it is there. */
-#define CARD_VTX 480
-#define CARD_STRIPS 96
-static bscene_vtx card_v[CARD_VTX];
-static struct {
-    int n;
-    bscene_texref tex;
-} card_s[CARD_STRIPS];
-static int card_nv, card_ns;
-static void
-card_strip(void* user, const bscene_vtx* v, int n, bscene_texref tex) {
-    (void)user;
-    if (card_nv + n > CARD_VTX || card_ns >= CARD_STRIPS) {
+    if (p->nv + n > POSE_VTX || p->ns >= POSE_STRIPS) {
         return;
     }
-    memcpy(&card_v[card_nv], v, sizeof(*v) * (size_t)n);
-    card_nv += n;
-    card_s[card_ns].n = n;
-    card_s[card_ns++].tex = tex;
+    memcpy(&p->v[p->nv], v, sizeof(*v) * (size_t)n);
+    p->nv += n;
+    p->s[p->ns].n = (short)n;
+    p->s[p->ns++].tex = tex;
 }
 static void
-card_triangle(void* user, const bscene_vtx v[3], bscene_texref tex) {
-    card_strip(user, v, 3, tex);
-}
-static void
-draw_card(float x, float y, float scale, const float rot[3]) {
-    const bscene_sink s = {.triangle = card_triangle, .strip = card_strip};
-    float x0 = 1e6f, x1 = -1e6f, y0 = 1e6f, y1 = -1e6f;
-    card_nv = card_ns = 0;
-    bscene_draw_model(things_scene, 1, 320, 240, scale, rot, &s);
-    for (int i = 0; i < card_nv; i++) {
-        x0 = card_v[i].x < x0 ? card_v[i].x : x0, x1 = card_v[i].x > x1 ? card_v[i].x : x1;
-        y0 = card_v[i].y < y0 ? card_v[i].y : y0, y1 = card_v[i].y > y1 ? card_v[i].y : y1;
-    }
-    for (int i = 0; i < card_nv; i++) {
-        card_v[i].x += x - (x0 + x1) * 0.5f, card_v[i].y += y - (y0 + y1) * 0.5f;
-        thing_corner(&card_v[i]);
-    }
-    const bscene_vtx* v = card_v;
-    for (int i = 0; i < card_ns; i++) {
-        if (things_out->strip) {
-            things_out->strip(things_out->user, v, card_s[i].n, card_s[i].tex);
-        } else {
-            for (int k = 0; k + 2 < card_s[i].n; k++) {
-                things_out->triangle(things_out->user, v + k, card_s[i].tex);
-            }
-        }
-        v += card_s[i].n;
-    }
+take_triangle(void* user, const bscene_vtx v[3], bscene_texref tex) {
+    take_strip(user, v, 3, tex);
 }
 
 static void
-draw_thing(int kind, float x, float y, float half, const float rot[3], float invw, float alpha, const bscene_sink* sink) {
+pose_thing(int slot, int kind, const float rot[3]) {
     static const struct {
         int model;
         float half; /* pixels at scale 1 */
     } m[] = {{17, 39.0f}, {1, 57.0f}, {61, 167.0f}}; /* the File screen's controller, the main menu's memory card, the CD player's disc */
-    const bscene_sink s = {.triangle = thing_triangle, .strip = sink->strip ? thing_strip : NULL};
-    things_out = sink;
-    things_z = invw;
-    things_alpha = alpha;
-    if (kind == RV_CARD) {
-        draw_card(x, y, half / m[kind].half, rot);
-        return;
+    const bscene_sink s = {.triangle = take_triangle, .strip = take_strip};
+    struct pose* p = taking = &poses[slot];
+    p->nv = p->ns = 0;
+    p->half = m[kind].half;
+    bscene_draw_model(things_scene, m[kind].model, 320, 240, 1, rot, &s);
+    float x = 320.0f, y = 240.0f;
+    if (kind == RV_CARD) { /* this model does not lie around its own middle */
+        float x0 = 1e6f, x1 = -1e6f, y0 = 1e6f, y1 = -1e6f;
+        for (int i = 0; i < p->nv; i++) {
+            x0 = p->v[i].x < x0 ? p->v[i].x : x0, x1 = p->v[i].x > x1 ? p->v[i].x : x1;
+            y0 = p->v[i].y < y0 ? p->v[i].y : y0, y1 = p->v[i].y > y1 ? p->v[i].y : y1;
+        }
+        x = (x0 + x1) * 0.5f, y = (y0 + y1) * 0.5f;
     }
-    bscene_draw_model(things_scene, m[kind].model, x, y, half / m[kind].half, rot, &s);
+    for (int i = 0; i < p->nv; i++) {
+        p->v[i].x -= x, p->v[i].y -= y;
+        p->v[i].invw *= -BSCENE_PANEL_Z;
+    }
+}
+
+static void
+draw_thing(int slot, float x, float y, float half, float roll, float invw, float alpha, const bscene_sink* sink) {
+    const struct pose* p = &poses[slot];
+    const float k = half / p->half, c = cosf(roll) * k, s = sinf(roll) * k;
+    const uint32_t a256 = (uint32_t)(alpha * 256.0f);
+    const bscene_vtx* v = p->v;
+    bscene_vtx t[64];
+    for (int i = 0; i < p->ns; i++) {
+        int n = p->s[i].n;
+        while (n >= 3) {
+            const int m = n < 64 ? n : 64;
+            for (int j = 0; j < m; j++) {
+                t[j].x = x + v[j].x * c - v[j].y * s;
+                t[j].y = y + v[j].x * s + v[j].y * c;
+                t[j].invw = v[j].invw * invw;
+                t[j].u = v[j].u, t[j].v = v[j].v;
+                t[j].argb = (v[j].argb & 0x00FFFFFFu) | ((v[j].argb >> 24) * a256 >> 8) << 24;
+                t[j].oargb = v[j].oargb;
+            }
+            if (sink->strip) {
+                sink->strip(sink->user, t, m, p->s[i].tex);
+            } else {
+                for (int j = 0; j + 2 < m; j++) {
+                    sink->triangle(sink->user, t + j, p->s[i].tex);
+                }
+            }
+            v += m - 2;
+            n -= m - 2;
+        }
+        v += 2;
+    }
 }
 
 void
 vs_set_scene(bscene* scene) {
+    static const rv_things things = {pose_thing, draw_thing};
     things_scene = scene;
-    rv_set_things(scene ? draw_thing : NULL);
+    rv_set_things(scene ? &things : NULL);
 }
 
 static void

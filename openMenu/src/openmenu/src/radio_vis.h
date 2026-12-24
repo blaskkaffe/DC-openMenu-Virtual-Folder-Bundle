@@ -22,8 +22,11 @@ void rv_step(const int16_t pcm[RV_SAMPLES], int hz, float dt);
 /* `depth` 1: 1/w between 0.0001 and 0.14, in front of the BIOS's background; less puts all of it farther away. `alpha` 1: as it is. */
 void rv_draw(const bscene_sink* sink, float depth, float alpha);
 
-/* Draws one of the BIOS's own things for the falling ones: its middle at x, y, `half` pixels from there to its side, turned by `rot` (degrees),
- * at the depth `invw`. */
+/* The BIOS's own things for the falling ones. `pose` turns the model of `kind` by `rot` (degrees) and keeps it as number `slot` (0..5); `draw`
+ * puts that one on the screen: its middle at x, y, `half` pixels from there to its side, rolled by `roll` (radians), at the depth `invw`. */
 enum { RV_PAD, RV_CARD, RV_CD };
-typedef void (*rv_thing_fn)(int kind, float x, float y, float half, const float rot[3], float invw, float alpha, const bscene_sink* sink);
-void rv_set_things(rv_thing_fn fn);
+typedef struct {
+    void (*pose)(int slot, int kind, const float rot[3]);
+    void (*draw)(int slot, float x, float y, float half, float roll, float invw, float alpha, const bscene_sink* sink);
+} rv_things;
+void rv_set_things(const rv_things* things);

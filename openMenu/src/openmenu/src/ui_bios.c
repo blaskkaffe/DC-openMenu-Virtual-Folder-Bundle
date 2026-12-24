@@ -56,6 +56,7 @@
 #include "ui_files.h"
 #include <bios_cdplayer.h>
 #include "ui_list.h"
+#include "ui_buttons.h"
 #include "ui_radio.h"
 #include "visuals.h"
 #include "bg_palette.h"
@@ -1519,7 +1520,7 @@ draw_popup(const char* title, const char* hint, int count, int sel, popup_name_f
         uint32_t col = dim && dim(first + i) ? 0xFF707070u : (is_sel ? 0xFFFFFFFFu : 0xFFC0C0C0u);
         gfx_text(line, POPUP_X + 16.0f, y, 0.7f, col, is_sel);
     }
-    gfx_text(hint, POPUP_X + 16.0f, rows_y + (float)rows * GFX_LINE_H + 2.0f, 0.7f, 0xFFA0A0A0u, 0);
+    ub_line(hint, POPUP_X + 16.0f, rows_y + (float)rows * GFX_LINE_H + 2.0f, 0.7f, 0xFFA0A0A0u);
     gfx_set_on_top(GFX_TOP_NONE);
 }
 
@@ -2346,7 +2347,7 @@ draw_sheet(void) {
     }
     gfx_set_shift_y(dy - UIN_SHEET_H);
     /* wider than the screen for 16:9, and on under the bar */
-    gfx_rect(-120.0f, 0.0f, 880.0f, UIN_SHEET_H + 60.0f, SHEET_Z, grey);
+    gfx_rect(-120.0f, 0.0f, 880.0f, UIN_SHEET_H + 100.0f, SHEET_Z, grey);
     gfx_rect(-120.0f, UIN_SHEET_H - 1.0f, 880.0f, 1.0f, SHEET_Z + 0.0001f, 0x30000000u); /* the bar's upper edge */
     net_menu.scene.header_bar_argb = menu.scene.header_bar_argb;
     net_menu.hw_autosort = menu.hw_autosort;

@@ -130,6 +130,8 @@ void gfx_set_aspect(int wide);
  * w x h ARGB4444 picture into video memory and returns its id (-1 if there is no room); free them when
  * the screen that uses them is left. gfx_image() draws one as a rectangle. */
 int gfx_dyn_create(const unsigned short* argb4444, int w, int h);
+/* The same for a compressed picture without holes: 256 blocks of 2 x 2 RGB565 texels, and which block goes where (twiddled). */
+int gfx_dyn_create_vq565(const unsigned short book[1024], const unsigned char* index, int w, int h);
 /* The BIOS's picture of the waves in grey, to be coloured by what it is on: a new picture as from gfx_dyn_create(). */
 int gfx_wave_picture(void);
 void gfx_dyn_free(int id);

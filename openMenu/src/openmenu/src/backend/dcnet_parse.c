@@ -104,6 +104,7 @@ skip_value(const char* p) {
 typedef struct rec {
     char name[DCNOW_NAME_LEN];
     char country[3];
+    char zone[32];
     char game[DCNOW_TITLE_LEN];
     char code[16];
     char id[16];
@@ -158,6 +159,8 @@ rec_key(rec_t* r, const char* key, const char* p, int depth, const char** end) {
         dst = r->id, cap = sizeof(r->id);
     } else if (!strcmp(key, "country")) {
         dst = r->country, cap = sizeof(r->country);
+    } else if (!strcmp(key, "timeZone") || !strcmp(key, "timezone")) {
+        dst = r->zone, cap = sizeof(r->zone);
     }
     if (dst && *p == '"') {
         *end = str_read(p, dst, cap);
@@ -229,6 +232,7 @@ users_cb(const rec_t* r, void* a) {
     memset(e, 0, sizeof(*e));
     snprintf(e->name, sizeof(e->name), "%s", r->name);
     snprintf(e->country, sizeof(e->country), "%s", r->country);
+    snprintf(e->zone, sizeof(e->zone), "%s", r->zone);
     snprintf(e->network, sizeof(e->network), "DCNET");
 }
 

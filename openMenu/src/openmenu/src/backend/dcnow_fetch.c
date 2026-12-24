@@ -269,6 +269,8 @@ json_user(const char* p, dcnow_player_t* out, int* online, int default_online) {
             p = json_string(p, out->network, sizeof(out->network));
         } else if (strcmp(key, "country") == 0 && *p == '"') {
             p = json_string(p, out->country, sizeof(out->country));
+        } else if ((strcmp(key, "timezone") == 0 || strcmp(key, "timeZone") == 0) && *p == '"') {
+            p = json_string(p, out->zone, sizeof(out->zone));
         } else if ((strcmp(key, "current_game_display") == 0 || strcmp(key, "game") == 0) && *p == '"') {
             p = json_string(p, out->title, sizeof(out->title));
         } else if (strcmp(key, "current_game") == 0 && *p == '"') {

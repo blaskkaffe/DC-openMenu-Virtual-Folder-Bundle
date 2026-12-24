@@ -37,9 +37,11 @@
 #include "gfx.h"
 #include "input.h"
 #include "launch.h"
+#include "globe.h"
 #include "netprefs.h"
 #include "online.h"
 #include "sound.h"
+#include "ui_buttons.h"
 #include "ui_internet.h"
 #include "ui_settings.h"
 
@@ -53,11 +55,12 @@
 /* The panel: from where the rows start to the right edge of the rows' area, down to just above the buttons */
 /* The sheet the main menu's grey bar pulls down with it (ui_bios.c slides it): tabs at its top, a dark window for the page, a line with the
  * connection lamp under it, and below UIN_SHEET_H the bar itself. */
-#define PANE_X 32.0f
-#define PANE_Y 44.0f
-#define PANE_W 576.0f
-#define PANE_H 338.0f
-#define TABS_Y 9.0f
+/* all of it in the part of the picture every TV shows */
+#define PANE_X 52.0f
+#define PANE_Y 60.0f
+#define PANE_W 536.0f
+#define PANE_H 288.0f
+#define TABS_Y 26.0f
 #define TABS_H 29.0f
 #define TAB_W (PANE_W / (float)PAGES)
 #define PANE_CHARS 46 /* a line of text is cut at 512 px */
@@ -67,11 +70,11 @@
 #define ROW_H 26.0f
 #define HEAD_Y (PANE_Y + 10.0f)
 #define LIST_Y (PANE_Y + 40.0f)
-#define ROWS 10 /* LIST_Y + 10 rows ends above the footer line */
+#define ROWS 9 /* they end just above the panel's edge */
 
 /* A popup in the middle of the screen, as the keyboard's: coloured border, dark fill. The lists draw inside it. */
 #define POP_W 520.0f
-#define POP_H 330.0f
+#define POP_H 304.0f
 #define POP_CY (PANE_Y + PANE_H / 2.0f) /* popups are in the middle of the window */
 
 /* Where the buttons of the popup on the screen are (set when they are drawn): what a click on one does is what its button does. */
@@ -81,11 +84,11 @@ static struct {
 } pbtn[4];
 static int npbtn;
 
-#define ITEM_H 52.0f /* events and news: two lines per item */
+#define ITEM_H 48.0f /* events and news: two lines per item */
 #define ITEM_ROWS 5
-#define POPUP_ROWS 10 /* rows of a list in a popup */
+#define POPUP_ROWS 9 /* rows of a list in a popup */
 #define POPUP_ROW_H 24.0f
-#define STATUS_Y (PANE_Y + PANE_H + 5.0f) /* the connection status, between the window and the bar */
+#define STATUS_Y (PANE_Y + PANE_H + 7.0f) /* the connection and the buttons, between the window and the bar */
 #define CHAR_W 11 /* the BIOS font's advance */
 
 enum { PAGE_ONLINE, PAGE_PLAY, PAGE_EVENTS, PAGE_CHAT, PAGE_SETTINGS };
@@ -132,7 +135,32 @@ static uint64_t last_players_fetch, last_events_fetch, last_news_fetch;
 static char notice[64];
 static int notice_frames;
 
-static bpage orows; /* the Online page's four rows: the BIOS Settings screen's own bars, pills and 3D icons */
+/* the Online page: the globe on the left, four rows beside it; or the players' names in the rows' place */
+#define GLOBE_X 160.0f
+#define GLOBE_Y 180.0f
+#define GLOBE_R 106.0f
+#define GLOBE_Z 0.42f
+#define ON_X 284.0f
+#define ON_Y 66.0f
+#define ON_W 304.0f
+#define ON_H 50.0f
+#define ON_STEP 62.0f
+#define ON_VALUE_X 398.0f
+#define PL_X 252.0f /* the players' panel */
+#define PL_W 336.0f
+#define PL_LIST_Y (PANE_Y + 34.0f)
+#define PL_ROW_H 25.0f
+#define PL_ROWS 10
+
+/* where each player's light is */
+enum { AT_NOWHERE, AT_COUNTRY, AT_ZONE };
+static struct {
+    float lat, lon;
+    const char* country; /* its name, NULL unknown */
+    unsigned char known; /* AT_* */
+    unsigned char same;  /* how many are at this place: the first of them has the light, the others 0 */
+} spot[DCNOW_PLAYER_MAX];
+static float ball_lat = 24.0f, ball_lon = -38.0f; /* what is towards the eye */
 static int say_on, say_dead; /* the chat bar has its oval button this frame, and it cannot be used now */
 static float say_cx, say_cy;
 static void key_oval(float cx, float cy, float sx, float sy, int lit, uint32_t col);
@@ -439,7 +467,7 @@ list_rows(int l) {
 /* How many rows of a list fit on its page */
 static int
 list_visible(int l) {
-    return l == LIST_EVENTS || l == LIST_NEWS ? ITEM_ROWS : l == LIST_PLAYERS || l == LIST_OGAMES || l == LIST_BOARD ? POPUP_ROWS : ROWS;
+    return l == LIST_EVENTS || l == LIST_NEWS ? ITEM_ROWS : l == LIST_PLAYERS ? PL_ROWS : l == LIST_OGAMES || l == LIST_BOARD ? POPUP_ROWS : ROWS;
 }
 
 static void
@@ -529,7 +557,6 @@ uin_open(bmenu* m) {
     for (int i = 0; i < KEYS_MAX; i++) {
         bvm_create(&m->vm, 0x3f, ID_KEY(i), PRIO);
     }
-    bpage_open_rows(&orows, m, 1);
     anim = 0;
     probed = 0;
     notice_frames = 0;
@@ -1436,7 +1463,7 @@ uin_hover(float x, float y) {
     }
     if (page == PAGE_ONLINE && view[PAGE_ONLINE] == ON_MENU) { /* the four rows: the one under the pointer is the selected one */
         for (int r = 0; r < ON_ROWS; r++) {
-            if (x >= 36.0f && x <= 624.0f && y >= bpage_rows_y_px(r) - 34.0f && y < bpage_rows_y_px(r) + 34.0f) {
+            if (x >= ON_X && x < ON_X + ON_W && y >= ON_Y + (float)r * ON_STEP && y < ON_Y + (float)r * ON_STEP + ON_H) {
                 if (sel[LIST_ONLINE] != r) {
                     sel[LIST_ONLINE] = r;
                     sound_sfx(BAUDIO_SFX_CURSOR);
@@ -1451,6 +1478,14 @@ uin_hover(float x, float y) {
         return;
     }
     /* a list: the row under the pointer (the popups' lists and the lists of the other pages, which sit in their own panes) */
+    if (l == LIST_PLAYERS) {
+        const int row = (int)((y - PL_LIST_Y) / PL_ROW_H);
+        if (x >= PL_X && x < PL_X + PL_W && y >= PL_LIST_Y && row < PL_ROWS && top[l] + row < list_rows(l) && sel[l] != top[l] + row) {
+            sel[l] = top[l] + row;
+            sound_sfx(BAUDIO_SFX_CURSOR);
+        }
+        return;
+    }
     const int popup = page == PAGE_ONLINE;
     const float lx = popup ? 320.0f - POP_W / 2.0f + 8.0f : PANE_X, rx = popup ? 320.0f + POP_W / 2.0f - 8.0f : PANE_X + PANE_W;
     const float y0 = popup ? POP_CY - POP_H / 2.0f + 40.0f : LIST_Y, h = popup ? POPUP_ROW_H : ROW_H;
@@ -1472,6 +1507,10 @@ button_t
 uin_click(float x, float y, button_t b) {
     if (ed.active || b != BTN_A) {
         return b;
+    }
+    const char key = ub_line_at(x, y);
+    if (key) {
+        return key == 'A' ? BTN_A : key == 'B' ? BTN_B : key == 'X' ? BTN_X : BTN_Y;
     }
     for (int i = 0; i < npbtn; i++) {
         if (x >= pbtn[i].x0 && x <= pbtn[i].x1 && y >= pbtn[i].y0 && y <= pbtn[i].y1) {
@@ -1499,12 +1538,46 @@ place(bvm_obj* o, float x, float y, float z) {
     o->pos_tw[0].step = o->pos_tw[1].step = o->pos_tw[2].step = 0;
 }
 
-/* The icon of an Online row: the same models as the main menu's (controller, clock, globe) and a person, at the BIOS icons' size */
+/* The place of every player that is in the list: the city of the time zone, else the middle of the country, else somewhere. */
 static void
-online_icon(void* user, int index, bpage_row* out) {
-    static const int icon[ON_ROWS] = {BPAGE_ICON_GLOBE, BPAGE_ICON_MAIN_PAD, BPAGE_ICON_MAIN_CLOCK, BPAGE_ICON_PODIUM};
-    (void)user;
-    out->icon = icon[index < 0 || index >= ON_ROWS ? 0 : index];
+place_players(void) {
+    for (int i = 0; i < nplayers; i++) {
+        const char* name = NULL;
+        float lat = 0, lon = 0;
+        const int country = globe_country(players[i].country, &lat, &lon, &name);
+        const int zone = globe_zone(players[i].zone, &lat, &lon);
+        spot[i].known = zone ? AT_ZONE : country ? AT_COUNTRY : AT_NOWHERE;
+        if (!zone && !country) {
+            globe_somewhere(players[i].name, &lat, &lon);
+        }
+        spot[i].lat = lat, spot[i].lon = lon, spot[i].country = name, spot[i].same = 1;
+        for (int k = 0; k < i; k++) {
+            if (spot[k].same && spot[k].known == spot[i].known && spot[k].lat == lat && spot[k].lon == lon) {
+                spot[k].same += spot[k].same < 255;
+                spot[i].same = 0;
+                break;
+            }
+        }
+    }
+}
+
+/* The globe turns slowly on its own, or to the selected player. */
+static void
+turn_globe(void) {
+    if (page != PAGE_ONLINE) {
+        return;
+    }
+    float to = 24.0f;
+    if (view[PAGE_ONLINE] == ON_PLAYERS && sel[LIST_PLAYERS] < nplayers) {
+        float d = spot[sel[LIST_PLAYERS]].lon - ball_lon;
+        d += d > 180.0f ? -360.0f : d < -180.0f ? 360.0f : 0;
+        ball_lon += d * 0.09f;
+        to = spot[sel[LIST_PLAYERS]].lat * 0.65f;
+    } else {
+        ball_lon += 0.07f;
+    }
+    ball_lon += ball_lon > 180.0f ? -360.0f : ball_lon < -180.0f ? 360.0f : 0;
+    ball_lat += (to - ball_lat) * 0.09f;
 }
 
 void
@@ -1570,6 +1643,7 @@ uin_sync(void) {
     if (pstat.generation != players_gen && pstat.list_valid) {
         players_gen = pstat.generation;
         nplayers = dcnow_fetch_copy(players, DCNOW_PLAYER_MAX);
+        place_players();
         build_games();
         games_built = anim;
     }
@@ -1639,9 +1713,7 @@ uin_sync(void) {
         clamp_list(l);
     }
 
-    bpage_rows_show(&orows, page == PAGE_ONLINE && view[PAGE_ONLINE] == ON_MENU && !ed.active);
-    orows.cursor = sel[LIST_ONLINE];
-    bpage_sync(&orows, online_icon, NULL);
+    turn_globe();
 }
 
 /* ---- drawing --------------------------------------------------------------------------------------------------------- */
@@ -1684,32 +1756,42 @@ draw_tabs(void) {
     }
 }
 
-static void
+/* The line under the window: the lamp and one word on the left, the buttons on the right. A longer story (what the connection is doing, why it
+ * failed) has the line to itself while it goes on, a failure's in turns with the buttons. Returns 1 when there is place for the buttons. */
+static int
 draw_status(void) {
     char line[64];
+    const char* word;
+    line[0] = '\0';
     switch (conn.state) {
-        case DCNOW_CONN_ONLINE: snprintf(line, sizeof(line), "Online"); break;
+        case DCNOW_CONN_ONLINE: word = "Online"; break;
         case DCNOW_CONN_CONNECTING:
-            snprintf(line, sizeof(line), "%s", conn.count > 0 ? conn.lines[conn.count - 1] : "Connecting...");
+            word = "Connecting";
+            if (conn.count > 0) {
+                snprintf(line, sizeof(line), "%s", conn.lines[conn.count - 1]);
+            }
             break;
-        case DCNOW_CONN_COOLDOWN: snprintf(line, sizeof(line), "Wait %d s before calling again", conn.cooldown_seconds); break;
+        case DCNOW_CONN_COOLDOWN:
+            word = "Wait";
+            snprintf(line, sizeof(line), "Wait %d s before calling again", conn.cooldown_seconds);
+            break;
         case DCNOW_CONN_FAILED:
             /* the engine's failure lines are "Connection failed.", the reason, and advice when there is any: show the reason */
-            snprintf(line, sizeof(line), "%s  (Settings)", conn.count > 1 ? conn.lines[1] : conn.count > 0 ? conn.lines[0] : "Connection failed");
+            word = "Failed";
+            if (anim % 480 < 280) {
+                snprintf(line, sizeof(line), "%s  (Settings)", conn.count > 1 ? conn.lines[1] : conn.count > 0 ? conn.lines[0] : "Connection failed");
+            }
             break;
-        default:
-            snprintf(line, sizeof(line), "%s", !probed ? "Looking for an adapter..." : "Not connected");
-            break;
+        default: word = !probed ? "Looking..." : "Offline"; break;
     }
     /* on the sheet's grey: a lamp and the text in the clock's colour, no shade */
     const uint32_t lamp = conn.state == DCNOW_CONN_ONLINE ? 0xFF30B040u : conn.state == DCNOW_CONN_FAILED ? 0xFFD03028u
                           : conn.state == DCNOW_CONN_CONNECTING ? (anim & 16 ? 0xFFF0B020u : 0xFF907840u) : 0xFF787878u;
-    gfx_rrect(PANE_X + 4.0f, STATUS_Y + 8.0f, 12.0f, 12.0f, 6.0f, TAB_Z, 0x60000000u);
-    gfx_rrect(PANE_X + 5.0f, STATUS_Y + 9.0f, 10.0f, 10.0f, 5.0f, TAB_Z + 0.0001f, lamp);
-    gfx_text(line, PANE_X + 24.0f, STATUS_Y, TEXT_Z, ink(1), 0);
-    if (strlen(line) <= 36) {
-        gfx_text("START: close", PANE_X + PANE_W - 12.0f * CHAR_W, STATUS_Y, TEXT_Z, ink(0), 0);
-    }
+    const int buttons = !line[0] && notice_frames <= 0;
+    gfx_rrect(PANE_X, STATUS_Y + 8.0f, 12.0f, 12.0f, 6.0f, TAB_Z, 0x60000000u);
+    gfx_rrect(PANE_X + 1.0f, STATUS_Y + 9.0f, 10.0f, 10.0f, 5.0f, TAB_Z + 0.0001f, lamp);
+    gfx_text(notice_frames > 0 ? notice : line[0] ? line : word, PANE_X + 20.0f, STATUS_Y, TEXT_Z, ink(1), 0);
+    return buttons;
 }
 
 /* What the player fetch is doing or why it failed (its last status line), for the empty lists: "Loading..." alone hides where
@@ -1717,7 +1799,7 @@ draw_status(void) {
 static const char*
 fetch_note(char* out, size_t size) {
     if (pstat.state == DCNOW_FETCH_FAILED && pstat.count > 0) {
-        snprintf(out, size, "%s  A: retry", pstat.lines[pstat.count - 1]);
+        snprintf(out, size, "%s  (A: retry)", pstat.lines[pstat.count - 1]);
         return out;
     }
     if (pstat.state == DCNOW_FETCH_RUNNING && pstat.count > 0) {
@@ -1745,33 +1827,90 @@ static float lay_x = PANE_X + PAD, lay_head = HEAD_Y, lay_list = LIST_Y, lay_rig
 static void
 draw_players(void) {
     char line[64];
-    int online = conn.state == DCNOW_CONN_ONLINE;
-    float x = lay_x;
-    if (pstat.list_valid) {
-        snprintf(line, sizeof(line), "Players online: %d", pstat.online_total);
-    } else {
-        snprintf(line, sizeof(line), "Players online%s", pstat.state == DCNOW_FETCH_RUNNING ? ": loading" : pstat.state == DCNOW_FETCH_FAILED ? ": failed" : "");
-    }
-    gfx_text(line, x, lay_head, TEXT_Z, WHITE, 1);
-
+    const int online = conn.state == DCNOW_CONN_ONLINE;
+    const float x = PL_X + 12.0f, right = PL_X + PL_W - 12.0f;
+    gfx_pane(PL_X, PANE_Y, PL_W, PANE_H, PANE_Z, WINDOW_ARGB);
+    gfx_text(pstat.state == DCNOW_FETCH_RUNNING && !pstat.list_valid ? "Players: loading" : pstat.state == DCNOW_FETCH_FAILED && !pstat.list_valid ? "Players: failed" : "Players", x,
+             PANE_Y + 6.0f, TEXT_Z, WHITE, 1);
     if (nplayers == 0) {
         char note[DCNOW_STATUS_WIDTH + 16];
-        text_cut(!online ? "Connect to see who is online" : pstat.list_valid ? "Nobody is online" : fetch_note(note, sizeof(note)), 44, x, lay_list, GREY);
+        text_cut(!online ? "Connect to see who is online" : pstat.list_valid ? "Nobody is online" : fetch_note(note, sizeof(note)), 28, x, PL_LIST_Y, GREY);
+        return;
     }
-    for (int r = 0; r < lay_rows && top[LIST_PLAYERS] + r < nplayers; r++) {
-        int i = top[LIST_PLAYERS] + r;
-        float y = lay_list + (float)r * lay_row_h;
-        int is_sel = i == sel[LIST_PLAYERS];
+    snprintf(line, sizeof(line), "%d/%d", sel[LIST_PLAYERS] + 1, pstat.online_total > nplayers ? pstat.online_total : nplayers);
+    gfx_text(line, right - (float)gfx_text_width(line), PANE_Y + 6.0f, TEXT_Z, GREY, 1);
+    for (int r = 0; r < PL_ROWS && top[LIST_PLAYERS] + r < nplayers; r++) {
+        const int i = top[LIST_PLAYERS] + r, is_sel = i == sel[LIST_PLAYERS];
+        const float y = PL_LIST_Y + (float)r * PL_ROW_H;
         if (is_sel) {
-            row_bar(x, LAY_W, y);
+            gfx_rect(PL_X + 6.0f, y, PL_W - 12.0f, PL_ROW_H, 0.45f, 0x40FFFFFFu);
         }
         if (np_player_starred(players[i].name)) {
-            gfx_text("*", x, y, TEXT_Z, YELLOW, 1);
+            gfx_text("*", x - 3.0f, y, TEXT_Z, YELLOW, 1);
         }
-        text_cut(players[i].name, 11, x + STAR_W, y, is_sel ? YELLOW : WHITE);
-        text_cut(players[i].title[0] ? players[i].title : "in the lobby", 21, x + 145.0f + STAR_W, y, players[i].title[0] ? GREY : DIM);
-        text_cut(players[i].network, 6, x + 410.0f, y, DIM);
+        text_cut(players[i].name, 11, x + 9.0f, y, is_sel ? YELLOW : WHITE);
+        text_cut(players[i].title[0] ? players[i].title : "in the lobby", 16, x + 132.0f, y, players[i].title[0] ? (is_sel ? WHITE : GREY) : DIM);
     }
+    if (nplayers > PL_ROWS) { /* where in the list this is */
+        const float h = (float)PL_ROWS * PL_ROW_H, bar = h * (float)PL_ROWS / (float)nplayers < 14.0f ? 14.0f : h * (float)PL_ROWS / (float)nplayers;
+        gfx_rect(right + 5.0f, PL_LIST_Y, 3.0f, h, 0.45f, 0x30FFFFFFu);
+        gfx_rect(right + 5.0f, PL_LIST_Y + (h - bar) * (float)top[LIST_PLAYERS] / (float)(nplayers - PL_ROWS), 3.0f, bar, 0.46f, 0xC0FFFFFFu);
+    }
+}
+
+/* The globe and a light for every player: strong where a place is known, pale for those somewhere. `sel_player` -1: none is chosen;
+ * `in_games`: only those who play. */
+static void
+draw_globe(float cx, float cy, float rad, int sel_player, int in_games) {
+    const bscene_sink* sink = gfx_sink();
+    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
+    const int online = conn.state == DCNOW_CONN_ONLINE;
+    /* its shade on the ground */
+    for (int k = 0; k < 2; k++) {
+        const float w = rad * (k ? 0.95f : 0.6f), h = rad * (k ? 0.10f : 0.06f), y = cy + rad * 1.10f;
+        bscene_vtx v[14];
+        for (int i = 0; i < 14; i++) {
+            const float a = (float)((i + 1) / 2) * (3.14159265f / 7.0f) * (i & 1 ? 1.0f : -1.0f);
+            v[i] = (bscene_vtx){cx + cosf(a) * w, y + sinf(a) * h, 0.0030f + 0.0001f * (float)k, 0, 0, 0x28202030u, 0};
+        }
+        sink->strip(sink->user, v, 14, none);
+    }
+    globe_draw(sink, cx, cy, rad, ball_lat, ball_lon, GLOBE_Z, online ? 1.0f : 0.55f);
+    for (int i = 0; online && i < nplayers; i++) {
+        float x, y;
+        const int chosen = i == sel_player;
+        if ((!spot[i].same && !chosen) || (in_games && !players[i].title[0])) {
+            continue;
+        }
+        const float up = globe_point(cx, cy, rad, ball_lat, ball_lon, spot[i].lat, spot[i].lon, &x, &y);
+        if (up < 0.06f) {
+            continue;
+        }
+        const float in = up > 0.3f ? 1.0f : up * (1.0f / 0.3f); /* fades at the rim */
+        const float more = spot[i].same > 6 ? 6.0f : (float)spot[i].same;
+        const int star = np_player_starred(players[i].name) && (anim & 32);
+        const uint32_t glow = spot[i].known ? 0xFF9E10u : 0xD0DCFFu, core = star ? 0xFFFFFFu : spot[i].known ? 0xFFFFC0u : 0xF0F4FFu;
+        const float a = (spot[i].known ? 1.0f : 0.35f) * in, b = (spot[i].known ? 1.0f : 0.6f) * in;
+        const float z = GLOBE_Z + 0.002f + (float)i * 0.00001f + (chosen ? 0.01f : 0);
+        globe_light(sink, x, y, (spot[i].known ? 9.0f : 7.0f) + more + (chosen ? 4.0f : 0) + (star ? 3.0f : 0), z, (uint32_t)(a * 255.0f) << 24 | glow, (uint32_t)(b * 255.0f) << 24 | core);
+        if (chosen) { /* a ring around it */
+            bscene_vtx v[34];
+            const float r0 = 13.0f + 1.5f * sinf((float)anim * 0.09f);
+            for (int k = 0; k < 34; k++) {
+                const float ang = (float)(k / 2) * (3.14159265f / 8.0f), q = k & 1 ? r0 + 1.0f : r0 - 1.0f;
+                v[k] = (bscene_vtx){x + cosf(ang) * q, y + sinf(ang) * q, z + 0.001f, 0, 0, 0xF0FFFFFFu, 0};
+            }
+            sink->strip(sink->user, v, 34, none);
+        }
+    }
+}
+
+static void
+under_globe(const char* text, float cx, float y, int strong) {
+    char line[24];
+    const int n = (int)strlen(text);
+    snprintf(line, sizeof(line), "%.*s%s", n > 18 ? 16 : 18, text, n > 18 ? ".." : "");
+    gfx_text(line, cx - (float)gfx_text_width(line) / 2.0f, y, TEXT_Z, ink(strong), 0);
 }
 
 typedef const char* (*row_text_fn)(int index, char* out, size_t size, uint32_t* colour);
@@ -2096,7 +2235,7 @@ draw_test(void) {
 #define CHAT_HEAD_Y (PANE_Y + 36.0f)
 #define CHAT_LIST_Y (PANE_Y + 68.0f)
 #define CHAT_LINE_H 25.0f
-#define CHAT_LINES 9
+#define CHAT_LINES 7
 #define CHAT_BAR_Y (PANE_Y + PANE_H - 36.0f) /* the chat fills the panel: no hint line under it */
 #define CHAT_BAR_H 26.0f
 
@@ -2521,12 +2660,11 @@ draw_editor(void) {
         }
     }
     gfx_text("Left/Right: part   Up/Down: +-1   X/Y: +-16", x, LIST_Y + 110.0f, TEXT_Z, DIM, 1);
-    gfx_text("A: save   B: cancel", x, PANE_Y + PANE_H - 31.0f, TEXT_Z, DIM, 1);
 }
 
 /* ---- the Online page: four rows, each opens a popup ------------------------------------------------------------------ */
 
-static const char* const online_names[ON_ROWS] = {"Players", "Games", "Next event", "Leaderboards"};
+static const char* const online_names[ON_ROWS] = {"Players", "Games", "Next event", "Boards"};
 
 /* The short value at the end of a row */
 static void
@@ -2541,7 +2679,7 @@ online_value(int i, char* out, size_t size) {
         }
     } else if (i == ON_GAMES - 1) {
         if (pstat.list_valid) {
-            snprintf(out, size, "%d being played", nogames);
+            snprintf(out, size, "%d played now", nogames);
         } else {
             snprintf(out, size, "%s", !online ? "not connected" : "loading...");
         }
@@ -2549,12 +2687,12 @@ online_value(int i, char* out, size_t size) {
         if (nev_rows > 0) {
             char rel[24];
             event_phase_text(ev_minutes[0], rel, sizeof(rel));
-            snprintf(out, size, "%s", rel);
+            snprintf(out, size, "%s", ev_phase[0] == EVP_CURRENT ? "on now" : rel);
         } else {
             snprintf(out, size, "%s", !online ? "not connected" : estat.state == EVENTS_RUNNING ? "loading..." : "none coming");
         }
     } else {
-        snprintf(out, size, "%d boards", lb_source_count());
+        snprintf(out, size, lb_source_count() == 1 ? "%d board" : "%d boards", lb_source_count());
     }
 }
 
@@ -2672,17 +2810,59 @@ draw_next_event(void) {
     }
 }
 
-/* The text of the four rows: the bars, pills and icons are objects of the scene (bpage rows mode), placed as the BIOS Settings screen has
- * them. The name is centred between the icon and the pill, the value starts 10 px inside the pill, both centred on the row's height. */
+/* The globe and the four rows beside it. */
 static void
 draw_online_menu(void) {
+    const int online = conn.state == DCNOW_CONN_ONLINE;
+    char line[40];
+    draw_globe(GLOBE_X, GLOBE_Y, GLOBE_R, -1, sel[LIST_ONLINE] == ON_GAMES - 1);
+    if (online && pstat.list_valid) {
+        int in_games = 0;
+        for (int i = 0; i < nplayers; i++) {
+            in_games += players[i].title[0] != '\0';
+        }
+        const int n = sel[LIST_ONLINE] == ON_GAMES - 1 ? in_games : pstat.online_total;
+        snprintf(line, sizeof(line), "%d %s", n, sel[LIST_ONLINE] == ON_GAMES - 1 ? "in games" : n == 1 ? "player" : "players");
+    } else {
+        snprintf(line, sizeof(line), "%s", online ? "looking..." : "not connected");
+    }
+    under_globe(line, GLOBE_X, GLOBE_Y + 128.0f, 1);
     for (int r = 0; r < ON_ROWS; r++) {
-        char val[40];
-        float cy = bpage_rows_y_px(r);
-        float lw = (float)gfx_text_width(online_names[r]);
-        gfx_text(online_names[r], BPAGE_ROWS_LABEL_CX_PX - lw / 2.0f, cy - 12.0f, TEXT_Z, WHITE, 1);
-        online_value(r, val, sizeof(val));
-        text_cut(val, 30, BPAGE_ROWS_VALUE_X_PX, cy - 12.0f, WHITE);
+        const float y = ON_Y + (float)r * ON_STEP;
+        const int is_sel = r == sel[LIST_ONLINE];
+        gfx_rrect(ON_X, y, ON_W, ON_H, 14.0f, 0.0030f, 0xFF67658Eu);
+        gfx_rrect(ON_VALUE_X, y + 5.0f, ON_X + ON_W - 6.0f - ON_VALUE_X, ON_H - 10.0f, 7.0f, 0.0031f, is_sel ? 0xFFA88F7Du : 0xFF946999u);
+        gfx_text(online_names[r], (ON_X + ON_VALUE_X - (float)gfx_text_width(online_names[r])) / 2.0f, y + 12.0f, TEXT_Z, WHITE, 1);
+        online_value(r, line, sizeof(line));
+        text_cut(line, 16, ON_VALUE_X + 10.0f, y + 12.0f, is_sel ? YELLOW : WHITE);
+    }
+}
+
+/* The players' names; the globe turns to the chosen one and says where that is. */
+static void
+draw_players_page(void) {
+    const int i = sel[LIST_PLAYERS], one = i < nplayers;
+    const float cx = 144.0f, cy = PANE_Y + 100.0f, rad = 88.0f;
+    draw_globe(cx, cy, rad, one ? i : -1, 0);
+    draw_players();
+    if (one) {
+        char where[48];
+        const char* city = strrchr(players[i].zone, '/');
+        under_globe(players[i].name, cx, cy + 112.0f, 1);
+        if (spot[i].known == AT_ZONE && city) {
+            snprintf(where, sizeof(where), "near %s", city + 1);
+        } else if (spot[i].known) {
+            snprintf(where, sizeof(where), "%s", spot[i].country);
+        } else {
+            snprintf(where, sizeof(where), "place unknown");
+        }
+        for (char* p = where; *p; p++) {
+            *p = *p == '_' ? ' ' : *p;
+        }
+        under_globe(where, cx, cy + 137.0f, 0);
+        if (players[i].network[0]) {
+            under_globe(players[i].network, cx, cy + 162.0f, 0);
+        }
     }
 }
 
@@ -2807,8 +2987,7 @@ static void
 draw_online(void) {
     switch (view[PAGE_ONLINE]) {
         case ON_PLAYERS:
-            draw_popup_frame(NULL, "Refresh|Star|Close");
-            draw_players();
+            draw_players_page();
             break;
         case ON_GAMES:
             draw_popup_frame(NULL, "Join|Star|Close");
@@ -2887,53 +3066,48 @@ draw_page(void) {
     }
 }
 
+/* What the buttons do here, on the right of the line under the window */
 static void
 draw_footer(void) {
     const char* text = NULL;
     char line[96];
-    if (ed.active || page == PAGE_CHAT || (page == PAGE_ONLINE && view[page] != ON_MENU)) { /* the chat page has its own bar down to the panel's edge, a popup its own hint */
-        return;
-    }
-    if (notice_frames > 0) {
-        text = notice;
-    } else if (conn.state == DCNOW_CONN_FAILED && conn.count > 2) {
-        text = conn.lines[2]; /* the advice that goes with the reason */
-    } else if (detail) {
-        text = page == PAGE_EVENTS && view[page] == VIEW_A ? "Up/Down: scroll  Y: star  B: back" : "Up/Down: scroll  B: back";
-    } else if (page == PAGE_ONLINE) {
-        if (view[page] != ON_MENU) {
-            return; /* a popup has its own hint */
+    if (ed.active) {
+        if (ed.is_address) {
+            text = "A: Save  B: Cancel";
         }
-        return; /* the help box says what the row is */
-    } else if (page == PAGE_CHAT && view[page] == VIEW_A) {
-        text = chat_st[DC99_CHAT_IRC].state == DC99_CHAT_ON ? "A: say  Y: login  X: KosNet  Up: back" : "A: join  Y: login  X: KosNet";
-    } else if (page == PAGE_CHAT) {
-        text = "Up/Down: scroll back  X: IRC";
+    } else if (detail) {
+        text = page == PAGE_EVENTS && view[page] == VIEW_A ? "Y: Star  B: Back" : "B: Back";
+    } else if (page == PAGE_ONLINE) {
+        text = view[page] == ON_MENU ? "A: Open  B: Back" : view[page] == ON_PLAYERS ? "A: Refresh  Y: Star  B: Back" : NULL; /* a popup has its own */
+    } else if (page == PAGE_CHAT) { /* A is in the bar */
+        text = view[page] == VIEW_A ? "Y: Login  X: KosNet  B: Back" : "Y: Login  X: IRC  B: Back";
     } else if (page == PAGE_PLAY && sel[LIST_PLAY] < ngames) {
         const game_row* g = &games[sel[LIST_PLAY]];
         struct db_item* meta = NULL;
-        if (g->browser) {
-            text = "A: start the browser";
-        } else if (have_meta && !db_get_meta(g->item->product, &meta) && meta && db_item_connections(meta)) { /* what META.DAT says about its connections */
+        text = g->browser ? "A: Start  B: Back" : "A: Start  Y: Star  B: Back";
+        if (!g->browser && have_meta && !db_get_meta(g->item->product, &meta) && meta && db_item_connections(meta)) { /* what META.DAT says about its connections */
             static const char* const how[4] = {"modem", "BBA", "W5500", "serial"};
             const unsigned c = db_item_connections(meta);
-            size_t at = (size_t)snprintf(line, sizeof(line), "Connects by:");
+            size_t at = 0;
+            line[0] = '\0';
             for (int k = 0; k < 4 && at < sizeof(line); k++) {
                 if (c & (1u << k)) {
-                    at += (size_t)snprintf(line + at, sizeof(line) - at, " %s", how[k]);
+                    at += (size_t)snprintf(line + at, sizeof(line) - at, "%s%s", at ? " " : "", how[k]);
                 }
             }
-            text = line;
-        } else {
-            text = "A: start  Y: star";
+            gfx_text(line, PANE_X + PANE_W - PAD - (float)gfx_text_width(line), HEAD_Y, TEXT_Z, DIM, 1);
         }
     } else if (page == PAGE_EVENTS) {
-        text = view[page] == VIEW_A ? (nev_rows > 0 ? "A: open  Y: star  X: news" : "X: news") : (nnews > 0 ? "A: read  X: events" : "X: events");
+        text = view[page] == VIEW_A ? (nev_rows > 0 ? "A: Open  Y: Star  X: News  B: Back" : "X: News  B: Back") : (nnews > 0 ? "A: Read  X: Events  B: Back" : "X: Events  B: Back");
     } else if (page == PAGE_SETTINGS) {
-        text = view[page] == VIEW_A ? "A: change or open" : view[page] == VIEW_SET_ISP ? "A: change  B: back" : view[page] == VIEW_SET_WIFI ? "A: join  Y: search again  B: back" : "A: run again  B: back";
+        text = view[page] == VIEW_SET_WIFI ? "A: Join  Y: Search  B: Back" : view[page] == VIEW_SET_TEST ? "A: Run again  B: Back" : "A: Change  B: Back";
+    } else {
+        text = "B: Back";
     }
-    if (text) {
-        text_cut(text, PANE_CHARS, PANE_X + PAD, PANE_Y + PANE_H - 31.0f, DIM);
+    ub_line_forget();
+    const int room = draw_status();
+    if (text && room) {
+        ub_line(text, PANE_X + PANE_W - 2.0f - ub_line_width(text), STATUS_Y, TEXT_Z, ink(0));
     }
 }
 
@@ -2941,11 +3115,10 @@ void
 uin_draw(void) {
     npbtn = 0; /* the popups that are drawn set their buttons again */
     const bscene_sink* sink = gfx_sink();
-    if (!(page == PAGE_ONLINE && view[PAGE_ONLINE] == ON_MENU && !ed.active)) { /* the Online rows are bars of their own */
+    if (ed.active || page != PAGE_ONLINE) { /* the Online page has the globe */
         gfx_pane(PANE_X, PANE_Y, PANE_W, PANE_H, PANE_Z, WINDOW_ARGB);
     }
     draw_tabs();
-    draw_status();
     say_on = 0;
     kb_slot = 0;
     panel_on = 0;

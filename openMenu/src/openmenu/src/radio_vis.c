@@ -947,36 +947,44 @@ galaxy_step(void) {
     }
     turn_by(0.1f, 0.3f, 0);
 }
-/* The things in it: the BIOS's controller, memory card and CD; without a drawer for them (a test) all are cubes. */
-static rv_thing_fn thing;
+/* The things in it: the BIOS's controller, memory card and CD; without a drawer for them (a test) all are cubes. Turning a model is the
+ * expensive part: there are two poses of each kind, three of the six turned a step further in a frame, and things of a kind share them, each
+ * rolled its own way on the screen. */
+static const rv_things* thing;
 void
-rv_set_things(rv_thing_fn fn) {
-    thing = fn;
+rv_set_things(const rv_things* t) {
+    thing = t;
 }
-#define GA_THINGS 18
+#define GA_THINGS 14
 static void
 d_things(void) {
+    static unsigned turn_no;
+    static int posed; /* poses made since the start */
+    for (int k = 0; k < (posed < 6 ? 6 : 3); k++) {
+        const int slot = (int)(turn_no++ % 6), kind = slot % 3;
+        const float w = mu.t + (float)slot * 2.1f;
+        float rot[3] = {24.0f * sinf(w * 0.7f), 42.0f * sinf(w * 1.1f), 0}; /* the controller and the card have no back: they swing */
+        if (kind == RV_CD) {
+            rot[0] = 25.0f * sinf(w * 0.5f), rot[1] = fmodf(w * 70.0f, 360.0f);
+        }
+        thing->pose(slot, kind, rot);
+        posed += posed < 6;
+    }
     cam_orbit(2.7f, spin, 0.5f + sinf(mu.t * 0.13f) * 0.25f);
     for (int i = -1; i < GA_THINGS; i++) {
         v3 p = {0, 0, 0};
-        float size = 0.30f + mu.bass * 0.12f + mu.glow * 0.05f; /* the CD in the middle */
-        float rot[3] = {18.0f * sinf(mu.t * 0.5f), mu.t * 50.0f, 0};
-        int kind = RV_CD;
+        float size = 0.30f + mu.bass * 0.12f + mu.glow * 0.05f, roll_by = 0; /* the CD in the middle */
+        int slot = RV_CD;
         if (i >= 0) {
             const float l = mu.lv[i & 15], r = 0.25f + star3[i].r * (1.0f + push) + l * 0.25f, z = sinf(star3[i].a) * r;
+            slot = i % 6;
             p = (v3){cosf(star3[i].a) * r, z * star3[i].tilt, z};
-            size = (i % 3 == RV_CARD ? 0.17f : 0.15f) + l * 0.08f;
-            kind = i % 3;
-            if (kind == RV_CD) {
-                rot[0] = star3[i].tilt * 70.0f, rot[1] = star3[i].spin * (180.0f / PI);
-            } else { /* they have no back: they swing from side to side */
-                rot[0] = 24.0f * sinf(mu.t * 0.7f + (float)i * 1.7f), rot[1] = 42.0f * sinf(star3[i].spin), rot[2] = 28.0f * sinf(mu.t * 0.45f + (float)i * 2.3f);
-            }
+            size = (slot % 3 == RV_CARD ? 0.17f : 0.15f) + l * 0.08f;
+            roll_by = slot % 3 == RV_CD ? star3[i].spin : 0.6f * sinf(mu.t * 0.45f + (float)i * 2.3f);
         }
-        rot[1] -= 360.0f * (float)(int)(rot[1] * (1.0f / 360.0f));
         bscene_vtx at;
         if (project(p, &at) && at.x > -120.0f && at.x < 760.0f && at.y > -120.0f && at.y < 600.0f) {
-            thing(kind, at.x, at.y, size * FOCAL * at.invw * (1.0f / DEPTH), rot, at.invw * out_depth, (float)out_alpha * (1.0f / 256.0f), out);
+            thing->draw(slot, at.x, at.y, size * FOCAL * at.invw * (1.0f / DEPTH), roll_by, at.invw * out_depth, (float)out_alpha * (1.0f / 256.0f), out);
         }
     }
 }

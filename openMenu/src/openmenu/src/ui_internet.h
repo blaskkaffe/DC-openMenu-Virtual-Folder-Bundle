@@ -7,7 +7,7 @@
 
 #include "input.h"
 
-#define UIN_SHEET_H 418.0f /* pixels of the sheet above the bar */
+#define UIN_SHEET_H 386.0f /* pixels of the sheet above the bar */
 
 /* `m`: a menu of its own for this screen's objects (all others in it are removed) */
 void uin_open(bmenu* m);

@@ -286,10 +286,19 @@ The screen is a sheet behind the main menu's grey bar. START on the main menu (o
 click on the bar) pushes it up again (`sheet_open`, `sheet_step`, `draw_sheet` in `ui_bios.c`; `gfx_set_shift_y`). Its objects are in a menu of
 their own (`net_menu`), the main menu stays as it is under it. With Online features off START only says so.
 
-On the sheet, from the top: five tabs (Online, Play, Events, Chat, Settings: Left/Right), a dark window of ten rows with a hint line at its
-foot, a line with the connection lamp (green online, amber connecting, red failed, grey off) and the state or the reason, then the bar with
-the logo and the clock. X switches between the two lists of a tab (events / news, IRC / KosNet). The Online tab is four rows as in the BIOS
-settings, each opens a popup. Pictures without a console: `test/gfx_host/net_shot.sh`. The pages:
+On the sheet, from the top: five tabs (Online, Play, Events, Chat, Settings: Left/Right), a dark window of nine rows, a line with the connection
+lamp (green online, amber connecting, red failed, grey off) and one word on the left and the buttons as ovals on the right (a longer story takes
+the whole line for a while), then the bar with the logo and the clock. All of it is at least 24 px from the top, 40 from the bottom and 52 from
+the sides (the logo and the clock keep the BIOS's own places). X switches between the two lists of a tab (events / news, IRC / KosNet).
+
+The Online tab is the globe (`globe.c`) with four rows beside it. Every player is a light: strong at the city of the time zone (DCNET sends one,
+`geoloc.timeZone`) or else in the middle of the country, pale and somewhere on land (from the name, so always the same place) when neither is
+known; players at one place share a light. Row Games shows only those who play. Players opens the names beside a smaller globe that turns to the
+chosen one; starred ones blink. The globe is 320 flat faces (an icosahedron) with one 512x512 VQ picture of 66 KB, painted for exactly those
+faces so that nothing is bent at the poles; coasts, countries and time zones are made by `openMenu/tools/gen_globe.py` into `globe_data.inc`.
+Cost: 1.4 ms with 60 players (`sh4_cost` screen g).
+
+Button hints are flat ovals in the buttons' colours with the word beside them, everywhere (`ui_buttons.c`: `ub_line("A: Open  B: Back", ...)`). Pictures without a console: `test/gfx_host/net_shot.sh`. The pages:
 
 - **Players**: only the players online (name, the game they are in, network). A refreshes the list.
 - **Games**: the games on the card that have online play (META.DAT `network`) or are being played online now, one row per game
@@ -471,7 +480,8 @@ Settings > Music button on CD player, the icon opens the BIOS's CD player. X in 
 
 The screen (`ui_radio.c`) is the BIOS's CD player: TRACK the station's number in its genre, TIME how long it has played, the buttons play,
 stop and step; the fifth opens the list (START too): genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in
-EXTENDED.SYS, `netprefs.c`). Y on the player fills the screen with a visualizer. It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
+EXTENDED.SYS, `netprefs.c`). The top is a dial: Up goes to it, Left/Right turn it, the station it rests on plays; its first stop is the audio CD (A opens the
+CD player). Y stars the station, X opens More (full screen visualizer, which one, volume, station list), START the Internet, B leaves. It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
 
 - Stations: `backend/radio_stations.inc`, about 3200 plain http MP3 streams collected by enfilade for his dcplaya
   (https://github.com/enfilade99/dcplaya, `tools/gen_radio_stations.py` makes the file). Own ones: `RADIO.M3U` in `OPENMENU` on the serial SD card
@@ -480,11 +490,11 @@ EXTENDED.SYS, `netprefs.c`). Y on the player fills the screen with a visualizer.
   `tools/sh4_cost`'s model) and writes 16 bit sound into the last two channels' ring of 0.7 s (`backend/aica_pair.c`, which bgm.c uses as well: one
   of the two plays). It starts with 2.5 s received, connects again by itself, and stops cleanly instead of repeating when the network is late.
 - `backend/radio_proto.c`: redirects, M3U and PLS answers, chunked bodies, the song titles (`Icy-MetaData`).
-- Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 29 of them, the ones dcplaya has: enfilade's 3D set (tunnel, city, halo,
+- Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 32 of them; 29 are the ones dcplaya has: enfilade's 3D set (tunnel, city, halo,
   pulse, ridges, galaxy, helix) and his 18 flat ones, and Benjamin Gerard's and Vincent Penne's landscape (fftvlr), pipe (hyperpipe), objects
   (lpo) and flight (fime). Written anew after them, not copied: dcplaya's draw through its own library and load models; Objects and Flight use
   shapes made here. Left/Right the next one, X lets them change every 40 s, A play/stop, L/R stations, Up/Down volume, START the list over the
-  picture, B or Y back; the choice is kept (`np_visualizer`). The texts go away after 4 s and come back with a button or a new song.
+  picture, B back; the choice is kept (`np_visualizer`). The texts go away after 4 s and come back with a button or a new song.
   Their surface is the BIOS's own picture of the waves (GBIX 7, read from the ROM at run time, `gfx_wave_picture`), in grey so that each
   visualizer's colours tint it, mirrored at the edges and drifting slowly; on the flat ones it lies still behind all bars as behind windows.
   Behind the menu (`visuals.c`, `draw_background` in `ui_bios.c`): while the radio or BGM.ADP plays, the chosen one takes the place of the waves
@@ -494,6 +504,10 @@ EXTENDED.SYS, `netprefs.c`). Y on the player fills the screen with a visualizer.
   `backend/heard.c` (filled by `radio.c`, and by `bgm.c` through `adpcm.h`) gives the sound at the chip's place in the ring, not at the decoder's (0.7 s ahead). 1024 samples, one FFT a frame, bands of equal
   width in octaves; the scale follows the loudest of the last seconds. CPU a frame with everything, in `tools/sh4_cost` (`run.sh ... "v0 v1"`):
   0.6-1.2 ms for the flat ones, 1.6-3.7 ms for the 3D ones, 5 ms for Landscape.
+- Ripples (30) are rings on the BIOS's own waves, which stay behind it (`rv_waves`, `vs_draw_waves`). Ripples and tunnel (31, the default, in the
+  water's colours; 32 in colours) are the same rings: after 20 s, on a beat, the water stands up around the eye and is the tunnel, and lies down
+  again. 3.1 ms. Falling things (6) are the BIOS's controller, memory card and CD: turning a model costs 1.5 ms, so there are six poses, three
+  turned per frame, that the 15 things share (`vs_set_scene`, about 9 ms).
 - Not possible: https stations, AAC, Ogg. The screen says which.
 - Tests: `test/radio_test.c` and `test/radio_vis_test.c` (CI), `test/radio_play_test.sh` (the real player with real sockets against `test/radio_server.py`, a simulated sound
   chip, compared with the MP3 sample by sample), `test/gfx_host/ui_shot.c` (pictures of the screen).

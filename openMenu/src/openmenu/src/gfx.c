@@ -2564,6 +2564,33 @@ gfx_dyn_create(const unsigned short* argb4444, int w, int h) {
 }
 
 int
+gfx_dyn_create_vq565(const unsigned short book[1024], const unsigned char* index, int w, int h) {
+    const size_t n = (size_t)(w / 2) * (size_t)(h / 2), size = (2048 + n + 31) & ~(size_t)31;
+    for (int i = 0; i < DYN_MAX; i++) {
+        if (dyn_tex[i].valid) {
+            continue;
+        }
+        unsigned char* staging = memalign(32, size);
+        pvr_ptr_t ptr = staging ? pvr_mem_malloc(size) : NULL;
+        if (!ptr) {
+            free(staging);
+            return -1;
+        }
+        memcpy(staging, book, 2048);
+        memcpy(staging + 2048, index, n);
+        gfx_txr_load(staging, ptr, size);
+        free(staging);
+        dyn_tex[i].ptr = ptr;
+        dyn_tex[i].w = w;
+        dyn_tex[i].h = h;
+        dyn_tex[i].fmt = PVR_TXRFMT_RGB565 | PVR_TXRFMT_VQ_ENABLE | PVR_TXRFMT_TWIDDLED;
+        dyn_tex[i].valid = 1;
+        return i;
+    }
+    return -1;
+}
+
+int
 gfx_wave_picture(void) {
     enum { N = 64 };
     bios_texture t;

@@ -18,6 +18,7 @@
 typedef struct dcnow_player {
     char name[DCNOW_NAME_LEN];
     char country[3];
+    char zone[32];   /* the time zone, "Europe/Stockholm", empty when not said */
     char title[DCNOW_TITLE_LEN];
     char code[16];
     char network[8]; /* "DCNow!", "DCNET", ... */

@@ -17,7 +17,7 @@ int main(void) {
     int n = 0, total = 0;
 
     CHECK(dcnet_parse_users(users, p, &n, 8, &total) == 0 && n == 2 && total == 2);
-    CHECK(!strcmp(p[0].name, "flycast1") && !strcmp(p[0].country, "US") && !strcmp(p[0].network, "DCNET"));
+    CHECK(!strcmp(p[0].name, "flycast1") && !strcmp(p[0].country, "US") && !strcmp(p[0].zone, "America/Chicago") && !strcmp(p[0].network, "DCNET"));
     CHECK(!strcmp(p[1].name, "Anna?") && !strcmp(p[1].country, "SE")); /* é is not ASCII */
     /* the cap: counted but not stored */
     n = 0; total = 0;

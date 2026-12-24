@@ -31,6 +31,7 @@ uint8_t *sf_dcnow_vmu = zero, *sf_dcnow_refresh = zero;
 static const char* const who[] = {"blaskkaffe", "SonicFan99", "Ryo_H", "mrneo240", "PSO_Rico", "DCdave", "ulala5", "Gum", "BeatJSR", "vyse", "aika_", "Zelkin", "taxi_axel", "ChuChuRob"};
 static const char* const what[] = {"Phantasy Star Online Ver.2", "Quake III Arena", "Chu Chu Rocket!", "", "Phantasy Star Online Ver.2", "Toy Racer", "Starlancer", "", "Quake III Arena", "4x4 Evolution", "Phantasy Star Online Ver.2", "Bomberman Online", "Toy Racer", "Chu Chu Rocket!"};
 static const char* const card[] = {"4x4 Evolution", "Alien Front Online", "Bomberman Online", "Chu Chu Rocket!", "Daytona USA 2001", "Dreamkey 3.0", "Outtrigger", "Phantasy Star Online Ver.2", "Planet Ring", "Planetweb 3.0", "Quake III Arena", "Starlancer", "Toy Racer", "Unreal Tournament", "Worms World Party"};
+static const char* const where_at[][2] = {{"SE", "Europe/Stockholm"}, {"US", ""}, {"JP", "Asia/Tokyo"}, {"US", "America/Chicago"}, {"BR", "America/Sao_Paulo"}, {"GB", ""}, {"", ""}, {"DE", "Europe/Berlin"}, {"", ""}, {"US", "America/New_York"}, {"FR", ""}, {"US", "America/Los_Angeles"}, {"", ""}, {"AU", "Australia/Sydney"}};
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
 static gd_item items[N(card)];
 
@@ -59,7 +60,7 @@ const char* netsel_setting_name(int s) { return "Auto"; }
 
 void dcnow_fetch_start(void) {}
 void dcnow_fetch_poll(dcnow_fetch_status_t* o) { memset(o, 0, sizeof(*o)); if (cs.state == DCNOW_CONN_ONLINE) o->list_valid = 1, o->generation = 1, o->state = DCNOW_FETCH_DONE, o->online_total = o->player_count = N(who); }
-int dcnow_fetch_copy(dcnow_player_t* o, int max) { for (int i = 0; i < N(who); i++) { memset(&o[i], 0, sizeof(o[i])); strcpy(o[i].name, who[i]); strcpy(o[i].title, what[i]); strcpy(o[i].network, i % 3 ? "DCNow!" : "DCNET"); } return N(who); }
+int dcnow_fetch_copy(dcnow_player_t* o, int max) { for (int i = 0; i < N(who); i++) { memset(&o[i], 0, sizeof(o[i])); strcpy(o[i].name, who[i]); strcpy(o[i].title, what[i]); strcpy(o[i].network, i % 3 ? "DCNow!" : "DCNET"); strcpy(o[i].country, where_at[i][0]); strcpy(o[i].zone, where_at[i][1]); } return N(who); }
 int dcnow_fetch_copy_games(dcnet_game_t* o, int max) { return 0; }
 
 void events_fetch_start(void) {}
@@ -133,7 +134,7 @@ static void net_frames(int n, float down) { /* down: 0..1 */
             gfx_set_on_top(GFX_TOP_POPUP);
         }
         gfx_set_shift_y(dy - UIN_SHEET_H);
-        gfx_rect(-120, 0, 880, UIN_SHEET_H + 60, 0.0027f, dark ? 0xFF000000u | bg_palette_bar_dark() : 0xFFB4B1B4u);
+        gfx_rect(-120, 0, 880, UIN_SHEET_H + 100, 0.0027f, dark ? 0xFF000000u | bg_palette_bar_dark() : 0xFFB4B1B4u);
         gfx_rect(-120, UIN_SHEET_H - 1, 880, 1, 0.0028f, 0x30000000u);
         uin_draw();
         gfx_set_shift_y(dy);
@@ -175,7 +176,11 @@ int main(int argc, char** argv) {
         for (int i = 0; i <= 26; i++) { const float r = 1 - i / 26.0f; char name[40]; net_frames(1, 1 - r * r * r); snprintf(name, sizeof(name), "slide_%02d", i); shot(argv[2], name); }
     }
     net_frames(30, 1); shot(argv[2], "n3_online");
-    net_press("A"); net_frames(2, 1); shot(argv[2], "n4_players");
+    net_press("D"); net_frames(2, 1); shot(argv[2], "n3_games"); net_press("U");
+    net_press("A"); net_frames(120, 1); shot(argv[2], "n4_players");
+    net_press("DDDDDDDDDDDD"); net_frames(120, 1); shot(argv[2], "n4_players_scrolled");
+    net_press("BDA"); net_frames(2, 1); shot(argv[2], "n4_games");
+    
     net_press("BR"); net_frames(2, 1); shot(argv[2], "n5_play");
     net_press("DDDDDDDDDDDDD"); net_frames(2, 1); shot(argv[2], "n5_play_scrolled");
     net_press("R"); net_frames(2, 1); shot(argv[2], "n6_events");

@@ -11,6 +11,8 @@
 #include <bios_rom.h>
 #include <bios_models.h>
 #include <radio_vis.h>
+#include "globe.h"
+#include "visuals.h"
 void say(const char*, ...); void cost_mark(void); int hx_open(const char*, int); int hx_read(int, void*, int);
 extern unsigned char host_font[0x100000]; extern unsigned long prim_calls, prim_bytes;
 static void
@@ -159,9 +161,34 @@ survey_one(const bios_rom* rom, int sc, int frames) {
     say("%s: %u tris %u vtx %u hdr\n", sc_name[sc], (unsigned)(tris / measured), vertices / measured, headers / measured);
 }
 
+/* what visuals.c wants besides the falling things' drawer */
+int heard_now(int16_t* o, int n) { return 0; }
+int np_visualizer(void) { return 0; }
+void np_set_visualizer(int v) {}
+
+/* the Internet screen's globe with 60 players on it */
+static void
+survey_globe(void) {
+    for (int f = 0; f < 210; f++) {
+        if (f >= 90) cost_mark();
+        gfx_begin_frame(0xFFB4B1B4u, 0xFFB4B1B4u);
+        globe_draw(gfx_sink(), 160, 180, 106, 24, (float)f * 0.3f, 0.42f, 1);
+        for (int i = 0; i < 60; i++) {
+            float x, y;
+            if (globe_point(160, 180, 106, 24, (float)f * 0.3f, (float)(i * 37 % 120 - 60), (float)(i * 71 % 360 - 180), &x, &y) > 0.06f) globe_light(gfx_sink(), x, y, 10, 0.43f, 0xFFFF9E10u, 0xFFFFFFC0u);
+        }
+        gfx_end_frame();
+        if (f >= 90) cost_mark();
+    }
+    say("globe, 60 players: %u tris\n", gfx_triangles());
+}
+
 /* a visualizer of the web radio: only its own work, the menu is not drawn */
 static void
-survey_vis(int which) {
+survey_vis(const bios_rom* rom, int which) {
+    static bmenu menu;
+    bmenu_init(&menu, rom, NULL);
+    vs_set_scene(&menu.scene);
     static int16_t song[8192] __attribute__((aligned(32)));
     unsigned s = 1, tris = 0;
     int low = 0;
@@ -191,7 +218,8 @@ int main(int argc, char** argv) {
     static bios_rom rom; if (bios_rom_init(&rom, data, n) != 0) { say("no rom %d\n", n); return 1; }
     memcpy(host_font, data + 0x100020, sizeof(host_font) - 0x20);
     if (gfx_init(&rom) != 0) return 1;
-    if (argv[2][0] == 'v') survey_vis(atoi(argv[2] + 1)); /* v0, v1...: radio_vis.c's list */
+    if (argv[2][0] == 'v') survey_vis(&rom, atoi(argv[2] + 1)); /* v0, v1...: radio_vis.c's list */
+    else if (argv[2][0] == 'g') survey_globe();
     else survey_one(&rom, argv[2][0] - '0', 120);
     return 0;
 }

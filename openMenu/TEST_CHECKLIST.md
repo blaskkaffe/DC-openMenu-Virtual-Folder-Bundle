@@ -337,3 +337,14 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] The main menu under it is as it was after closing (icons, captions, clock)
 - [ ] Popups, the keyboard and the chat are inside the window; dark mode is readable
 - [ ] 16:9: the sheet reaches both sides
+
+## New look: radio dial, ovals, globe (branch new-look)
+- [ ] All button ovals are fully on the TV's picture (radio player, station list, Internet)
+- [ ] Radio: Up goes to the dial (yellow frame), Left/Right turn it, the station starts after a moment; Audio CD as its first stop, A opens the CD player
+- [ ] X: More; full screen, another visualizer, volume and the station list from there
+- [ ] Y stars a station; START opens the Internet
+- [ ] Visualizer 31 / 32: ripples and tunnel turn into each other smoothly, behind the menu and full screen
+- [ ] Visualizer 6: controllers, memory cards and CDs; does the menu stay at 60 fps with it?
+- [ ] Internet, Online: the globe with lights; does it turn smoothly?
+- [ ] Players: the globe turns to the chosen one; are the places right? How many are pale (place unknown)? =>
+- [ ] The reason of a failed connection can be read (it takes turns with the buttons)
