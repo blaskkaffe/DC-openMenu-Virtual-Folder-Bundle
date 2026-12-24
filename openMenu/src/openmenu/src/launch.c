@@ -31,6 +31,7 @@
 #include "launch.h"
 #include "online.h"
 #include "sound.h"
+#include "vmu_art.h"
 #include "vm2/vm2_api.h"
 
 /* VM2 and friends: the memory cards that switch to a game's own card when they are told its ID (openMenu 1.7.1's
@@ -173,6 +174,7 @@ select_image(const gd_item* disc) {
 /* The network is let go and the game's music file closed; the disc in the drive can change after this. */
 static void
 leave_disc(void) {
+    vmu_art_release();  /* the plain VMU icon, not a frozen animation frame */
     radio_shutdown();
     bgm_shutdown();
     online_shutdown(); /* as the main branch: the modem or adapter is let go before the image changes */

@@ -199,6 +199,12 @@ int bfs_hit_rects(bfs* fs, float out[][5], int max);
 /* Where controller port `port` (0..3) is drawn on the card grid: its centre on the 640x480 picture. Returns 0 when the grid
  * with the controller is not showing (another screen, a popup over it, a screen transition). */
 int bfs_pad_px(bfs* fs, int port, float* x, float* y);
+/* The model index of whatever icon the card-grid cursor rests on (a card's VMU
+ * model, or the empty-socket model), for mirroring it on the VMU LCD. Returns 0
+ * when the cursor is on BACK or a controller, or when the grid is not the active
+ * view (a file browser, zoom, popup or format flow is up) -- the caller then
+ * shows the idle animation instead. */
+uint16_t bfs_cursor_model(const bfs* fs);
 /* The slot (0 A1, 1 A2, 2 B1 ... 7 D2) whose card carries the small SD card mark of the Serial VMU, -1 for none. The mark is drawn by
  * bfs_draw() with the card: it moves, fades and goes under popups with it. */
 void bfs_set_serial_slot(bfs* fs, int slot);

@@ -1441,7 +1441,6 @@ dcnow_net_shutdown(void) {
     dcnow_fetch_abort(); /* first: it may be waiting for the Pi or the web, and the rest of the shutdown waits for it */
     dcnow_conn_poll(&snap);
     if (dialup_link() && (snap.state == DCNOW_CONN_ONLINE || snap.state == DCNOW_CONN_CONNECTING)) {
-        dcnow_vmu_hanging_up();
         if (hangup_hook != NULL) {
             hangup_hook();
         }

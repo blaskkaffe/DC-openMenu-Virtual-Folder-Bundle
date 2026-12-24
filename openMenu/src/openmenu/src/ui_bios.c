@@ -54,6 +54,7 @@
 #include <backend/gd_list.h>
 
 #include "ui_files.h"
+#include "vmu_art.h"
 #include <bios_cdplayer.h>
 #include "ui_list.h"
 #include "ui_buttons.h"
@@ -4423,6 +4424,29 @@ ui_bios_run(const bios_rom* rom) {
         if (!online_started && fade_step >= FADE_STEPS) {
             online_started = 1;
             online_boot();
+        }
+        /* Idle VMU art: mirror the icon the cursor rests on (main menu, Settings
+         * page, File screen); the swirl whenever none is focused or a popup is up.
+         * vmu_art_tick() runs inside online_tick(), after dcnow_vmu_tick(). */
+        {
+            int vmodel = 0; /* 0 = the swirl */
+            if (!recent_open && !settings_popup && !about_open && !viewer_open && !win_open() && !svmu_active()) {
+                if (screen == SCREEN_MAIN) {
+                    vmodel = bmenu_icon_model(&menu, menu.selected);
+                } else if (screen == SCREEN_SETTINGS) {
+                    if (!page.back_selected) {
+                        int ic = uis_icon(page.cursor);
+                        vmodel = bpage_icon_model(ic >= 0 ? ic : BPAGE_ICON_DIGIT(page.cursor % 10));
+                    }
+                } else if (screen == SCREEN_FILE) {
+                    vmodel = uif_cursor_model();
+                }
+            }
+            if (vmodel) {
+                vmu_art_set_model(vmodel);
+            } else {
+                vmu_art_set_waves();
+            }
         }
         /* the online engine: a game the DreamPi's phone page asked for starts only on the plain main menu or game list */
         online_tick((screen == SCREEN_MAIN || screen == SCREEN_GAMES) && !recent_open && !settings_popup && !about_open &&

@@ -8,7 +8,9 @@
 
 #include "bios_models.h"
 
-static const char* const names[BMODEL_COUNT] = {"phone", "globe", "case_white", "case_pal", "case_dark", "podium"};
+static const char* const names[BMODEL_COUNT] = {"phone", "globe", "case_white", "case_pal", "case_dark", "podium", "case_clear_white", "case_clear_black",
+                                                "case_white_double", "case_pal_double", "case_dark_double", "case_clear_white_double",
+                                                "case_clear_black_double"};
 
 int
 main(int argc, char** argv) {

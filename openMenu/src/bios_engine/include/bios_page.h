@@ -95,6 +95,10 @@ int bpage_nav(bpage* p, int dir);
 /* Is the pixel on the BACK marker (bottom left)? */
 int bpage_back_at_px(float x, float y);
 
+/* The model index of a Settings row icon (BPAGE_ICON_*): the ROM model, or a
+ * BMODEL_* id for the built-in icons. For mirroring the selected row on the VMU. */
+uint16_t bpage_icon_model(int icon);
+
 /* Row shown in slot `slot`, -1 if the slot is empty. */
 int bpage_row_in_slot(const bpage* p, int slot);
 

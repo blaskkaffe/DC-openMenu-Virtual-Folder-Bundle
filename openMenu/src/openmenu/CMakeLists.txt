@@ -40,6 +40,8 @@ set(OPENMENU_SOURCES
         src/globe.c
         src/ui_settings.c
         src/video.c
+        src/vmu_art.c
+        src/vmu_carousel.c
         src/vmu_files.c
         src/online.c
         src/backend/aica_pair.c
@@ -123,7 +125,9 @@ target_include_directories(openmenu
 target_link_options(openmenu PRIVATE
         "-Wl,--wrap=flashrom_info,--wrap=flashrom_read,--wrap=flashrom_write,--wrap=flashrom_delete"
         "-Wl,--wrap=flashrom_get_block,--wrap=flashrom_get_syscfg,--wrap=flashrom_get_region"
-        "-Wl,--wrap=flashrom_get_ispcfg,--wrap=flashrom_get_pw_ispcfg")
+        "-Wl,--wrap=flashrom_get_ispcfg,--wrap=flashrom_get_pw_ispcfg"
+        # vmu_art.c: the memory cards wait for a picture that is on its way to their screen
+        "-Wl,--wrap=vmu_block_read,--wrap=vmu_draw_lcd,--wrap=vmu_beep_raw")
 target_link_libraries(openmenu
         PRIVATE
         bios_engine

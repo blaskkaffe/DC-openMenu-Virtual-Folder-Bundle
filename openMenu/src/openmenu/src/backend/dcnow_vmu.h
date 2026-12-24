@@ -1,20 +1,25 @@
 /*
  * File: dcnow_vmu.h
  * Project: openmenu
- * Dreamcast Now! on the VMU LCD: the indicator icons and the player screen.
+ * Dreamcast Now! on the VMU LCD: the indicator icons and the player counts.
  */
 
 #pragma once
 
+#include <stdbool.h>
+
 /* Once per frame from the main loop. Cheap unless something changed. */
 void dcnow_vmu_tick(void);
 
-/* Redraws the current screen on every LCD, for a VMU that was just plugged in. */
-void dcnow_vmu_redraw(void);
+/* True while the VMU is to show the player counts (the setting is on, the link up and a list read): vmu_art.c's cards. */
+bool dcnow_vmu_screen_active(void);
 
-/* Paints the hang-up screen at once, for a teardown that runs before the
- * next tick. */
-void dcnow_vmu_hanging_up(void);
+/* Live player stats for the carousel's online cards. */
+int dcnow_vmu_online_total(void);   /* total players online */
+int dcnow_vmu_game_count(void);     /* games with at least one player */
+/* The i-th busiest game: writes its code into `code` (<= cap) and returns its
+ * player count, or -1 if there is no such game. */
+int dcnow_vmu_game(int i, char* code, int cap);
 
-/* Hands the LCD back to the library and repaints the icon, before a launch. */
+/* Leaves the offline icon on the VMU before a launch (after vmu_art_release()). */
 void dcnow_vmu_release(void);

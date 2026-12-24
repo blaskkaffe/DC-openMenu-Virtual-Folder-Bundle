@@ -94,6 +94,23 @@ bmenu_set_icon_model(bmenu* m, int icon, uint16_t model, float scale, float dx, 
     }
 }
 
+/* The ROM (or BMODEL) model index currently drawn for main menu icon `icon`:
+ * the override set by bmenu_set_icon_model (e.g. the globe on the Music icon
+ * while the Internet is on), else the model the icon's script put in the live
+ * scene. 0 when the icon is not active. Used to mirror the selected icon on
+ * the VMU LCD. */
+uint16_t
+bmenu_icon_model(bmenu* m, int icon) {
+    if (icon < 0 || icon >= BMENU_ICONS) {
+        return 0;
+    }
+    if (m->icon_model[icon].model) {
+        return m->icon_model[icon].model;
+    }
+    bvm_obj* o = bvm_find(&m->vm, (uint16_t)BMENU_ID_ICON(icon));
+    return (o && o->active) ? o->model : 0;
+}
+
 /* The icons with another model: both layers of the icon take it, without the script's motion; it turns about its vertical axis while selected. */
 static void
 apply_icon_models(bmenu* m) {

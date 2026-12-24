@@ -2949,6 +2949,20 @@ draw_serial_mark(bfs* fs, const bscene_sink* sink, const bvm_obj* o) {
     sd_icon_draw(sink, cx + hw - SD_ICON_W - SD_ICON_INSET_X, cy + hh - SD_ICON_H - SD_ICON_INSET_Y, iw + 0.00004f, alpha);
 }
 
+uint16_t
+bfs_cursor_model(const bfs* fs) {
+    /* g_state == 2 is the interactive card grid (same gate as bfs_pad_selected).
+     * g_cursor 0..7 is a card slot, 8 is BACK, GRID_PAD0.. is a controller. */
+    if (fs->g_state != 2 || fs->g_cursor < 0 || fs->g_cursor >= 8) {
+        return 0;
+    }
+    int st = fs->card[fs->g_cursor].status;
+    if (st == BFS_CARD_READY || st == BFS_CARD_UNFORMATTED || st == BFS_CARD_READING) {
+        return (uint16_t)MODEL_CARD(fs->g_cursor);
+    }
+    return (uint16_t)MODEL_SOCKET;
+}
+
 int
 bfs_pad_px(bfs* fs, int port, float* x, float* y) {
     if (port < 0 || port > 3 || fs->fly != 0 || fs->layer != 0 || fs->g_state != 2) {

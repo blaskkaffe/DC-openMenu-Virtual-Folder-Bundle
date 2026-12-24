@@ -25,6 +25,7 @@
 #include "backend/events_fetch.h"
 #include "online.h"
 #include "vmu_lcd_utils.h"
+#include "vmu_art.h"
 
 void
 online_apply_prefs(void) {
@@ -72,7 +73,7 @@ vmu_lcd_check_insertions(void) {
             bool now_valid = dev && dev->valid;
             if (seeded && now_valid && !prev_valid[idx] && (dev->info.functions & MAPLE_FUNC_LCD)) {
                 if (savefile_lcd_owned()) {
-                    dcnow_vmu_redraw();
+                    vmu_art_redraw(); /* the carousel owns the LCD: repaint the new VMU */
                 } else {
                     vmu_draw_lcd_auto(dev, (void*)savefile_lcd_logo());
                 }
@@ -273,6 +274,7 @@ online_tick(int menu_idle) {
     (void)menu_idle;
     online_games_tick();
     dcnow_vmu_tick();
+    vmu_art_tick(); /* the idle VMU art; yields to the DCNow screen and to saves */
     online_time_sync_tick();
     notice_tick();
 }
