@@ -4128,6 +4128,24 @@ show_hangup(void) {
     }
 }
 
+/* What the VMU shows: the main menu's icon the cursor is on, and in a menu that menu's icon, whatever is selected or open there. */
+static int
+vmu_icon(void) {
+    static const uint8_t icon_model[] = {[ICON_PLAY] = 4, [ICON_FILE] = 1, [ICON_MUSIC] = 2, [ICON_SETTINGS] = 3}; /* ROM models */
+
+    switch (screen) {
+        case SCREEN_GAMES: return icon_model[ICON_PLAY];
+        case SCREEN_FILE: return icon_model[ICON_FILE];
+        case SCREEN_MUSIC:
+        case SCREEN_RADIO: return icon_model[ICON_MUSIC];
+        case SCREEN_SETTINGS:
+        case SCREEN_DATETIME: return icon_model[ICON_SETTINGS];
+        case SCREEN_INTERNET: return BMODEL_GLOBE; /* it has no icon in the main menu */
+        case SCREEN_MAIN: break;
+    }
+    return icon_model[menu.selected & 3];
+}
+
 int
 ui_bios_run(const bios_rom* rom) {
     g_rom = rom;
@@ -4425,29 +4443,7 @@ ui_bios_run(const bios_rom* rom) {
             online_started = 1;
             online_boot();
         }
-        /* Idle VMU art: mirror the icon the cursor rests on (main menu, Settings
-         * page, File screen); the swirl whenever none is focused or a popup is up.
-         * vmu_art_tick() runs inside online_tick(), after dcnow_vmu_tick(). */
-        {
-            int vmodel = 0; /* 0 = the swirl */
-            if (!recent_open && !settings_popup && !about_open && !viewer_open && !win_open() && !svmu_active()) {
-                if (screen == SCREEN_MAIN) {
-                    vmodel = bmenu_icon_model(&menu, menu.selected);
-                } else if (screen == SCREEN_SETTINGS) {
-                    if (!page.back_selected) {
-                        int ic = uis_icon(page.cursor);
-                        vmodel = bpage_icon_model(ic >= 0 ? ic : BPAGE_ICON_DIGIT(page.cursor % 10));
-                    }
-                } else if (screen == SCREEN_FILE) {
-                    vmodel = uif_cursor_model();
-                }
-            }
-            if (vmodel) {
-                vmu_art_set_model(vmodel);
-            } else {
-                vmu_art_set_waves();
-            }
-        }
+        vmu_art_set_model(vmu_icon()); /* sent by vmu_art_tick(), inside online_tick() */
         /* the online engine: a game the DreamPi's phone page asked for starts only on the plain main menu or game list */
         online_tick((screen == SCREEN_MAIN || screen == SCREEN_GAMES) && !recent_open && !settings_popup && !about_open &&
                     !viewer_open && !options_open && !viewmenu_open && !svmu_active() && !win_open());

@@ -3,9 +3,9 @@
  *
  * While no save owns the LCD, this owns it (and shows the player counts of the
  * Dreamcast Now! VMU setting as cards in between) and animates:
- *   - the swirl while no icon is focused, or
- *   - a gently spinning dithered render of the icon the cursor rests on, on the
- *     main menu, the Settings page and the File screen.
+ *   - a gently spinning dithered render of the main menu's icon the cursor is
+ *     on, or of the menu that is open (vmu_icon() in ui_bios.c says which), or
+ *   - the swirl when there is no picture of that model.
  *
  * Frames are baked 48x32 1bpp bitmaps (tools/vmu-icons/gen_vmu_icons.py) in the
  * console's native LCD packing. Updating the LCD does not touch VMU flash; it

@@ -2,14 +2,12 @@
 
 Animated art for the VMU LCD while the menu runs:
 
-- **Idle / default** — a dithered, animated loop of the BIOS cloud/water
-  background ("the waves").
-- **A menu icon is focused** — a gently spinning, dithered render of that
-  icon's BIOS 3D model, on the **main menu**, the **Settings page** and the
-  **File screen** (the card the cursor rests on). Whenever nothing is focused
-  (the game list, a popup, the CD player, the Internet screen) it shows the
-  the base screen. The base screen (nothing focused, and at boot) is the
-  **Dreamcast swirl logo** by default — the BIOS header swirl drawn flat and
+- **Main menu** — a gently spinning, dithered render of the 3D model of the
+  icon the cursor is on.
+- **Inside a menu** — that menu's icon the whole time, whatever is selected
+  there; the Internet sheet, which has no icon, shows the globe.
+- **Base screen**, when a model has no picture — the **Dreamcast swirl logo**
+  by default: the BIOS header swirl drawn flat and
   solid (a spiral turns into a tangle in 3D at 48x32), large, on the plain
   gradient, with a gentle in-plane rock. `--idle gradient` makes it the plain
   gradient alone; `--idle waves` restores the animated water. Icons render in
@@ -98,11 +96,11 @@ Useful switches:
 | `--only 1,2,4,17,...` | the ones used | bake these ROM model numbers instead, or `all` |
 | `--builtin DIR` | none | openMenu's own models as OBJ |
 
-By default it bakes the ROM models the three screens can show (`USED` in the
-script). `--only all` bakes every one, which adds about 80 KB to the program.
+By default it bakes the four models of the main menu (`USED` in the script).
+`--only all` bakes every one, which adds about 155 KB to the program.
 Frames of the same angle are stored once (the wag passes most angles twice).
 
-openMenu's own models (globe, phone, podium, CD case) come from OBJ files too:
+The globe is openMenu's own model and comes from an OBJ file too:
 
 ```
 cd openMenu/src
@@ -127,7 +125,3 @@ upside-down, the 180° rotation in `pack_lcd()` is the one knob to flip.
 `VMU_ART_STEP` in `vmu_art.c` sets the animation rate: `60 / STEP` fps. Default
 `10` ≈ 6 fps (calm, in line with the DCNow VMU screen). Lower it for smoother
 motion, raise it for less Maple traffic / battery.
-
-## Known limitations
-
-- On the game list, in popups, the radio and the Internet sheet the swirl shows.

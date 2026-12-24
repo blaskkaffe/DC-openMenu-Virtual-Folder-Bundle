@@ -28,8 +28,6 @@
 #include <crayon_savefile/peripheral.h>
 #include <openmenu_savefile.h>
 
-#include <bios_page.h>
-
 #include "backend/dcnow_vmu.h"
 #include "vmu_art.h"
 #include "vmu_carousel.h"
@@ -87,15 +85,7 @@ vmu_art_init(void) {
 }
 
 void vmu_art_set_waves(void) { req_model = 0; }
-
-/* The clock of the Settings rows is an empty ring at this size (its hands get lost): the main menu's alarm clock stands for it. */
-#define MODEL_SETTINGS_CLOCK (43 + BPAGE_ICON_BIOS(1))
-#define MODEL_ALARM_CLOCK    3
-
-void
-vmu_art_set_model(int model) {
-    req_model = model == MODEL_SETTINGS_CLOCK ? MODEL_ALARM_CLOCK : model;
-}
+void vmu_art_set_model(int model) { req_model = model; }
 
 /* ---- cards ---- */
 static bool

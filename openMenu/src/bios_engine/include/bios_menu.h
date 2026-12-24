@@ -69,11 +69,6 @@ void bmenu_prewarm_screens(bmenu* m, const bscene_sink* sink, bmenu_page_row_fn 
 
 void bmenu_set_icon_model(bmenu* m, int icon, uint16_t model, float scale, float dx, float dy, float dz);
 
-/* The model index currently shown for main menu icon `icon` (override or the
- * live scene model), 0 if the icon is not active. For mirroring the selected
- * icon on the VMU LCD. */
-uint16_t bmenu_icon_model(bmenu* m, int icon);
-
 void bmenu_init(bmenu* m, const bios_rom* rom, const bvm_host* host);
 void bmenu_free(bmenu* m);
 

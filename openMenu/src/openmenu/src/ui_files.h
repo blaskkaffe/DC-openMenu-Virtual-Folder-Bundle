@@ -16,9 +16,6 @@ void uif_set_pal(int pal); /* PAL console: the BACK arrow colour; call after uif
  * (a page of files, a page of icons). */
 int uif_handle(button_t b);
 
-/* The BIOS model index of the card/socket the grid cursor rests on, 0 when the
- * cursor is elsewhere or a sub-view is open. For mirroring it on the VMU LCD. */
-int uif_cursor_model(void);
 /* One 60 Hz step of the screen, after bmenu_update(). Returns 1 once the screen has been left. */
 int uif_step(void);
 

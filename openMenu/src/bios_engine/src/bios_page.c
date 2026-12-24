@@ -103,17 +103,6 @@ icon_model(int icon, uint16_t* model, uint16_t* motion, float* scale) {
     *scale = 0.9375f;
 }
 
-/* The model index of a Settings row icon (BPAGE_ICON_*), for mirroring the
- * selected row on the VMU LCD. Returns the ROM model (or a BMODEL_* id for the
- * built-in ones), matching what the row draws. */
-uint16_t
-bpage_icon_model(int icon) {
-    uint16_t model, motion;
-    float scale;
-    icon_model(icon, &model, &motion, &scale);
-    return model;
-}
-
 /* Models whose origin is not their centre: how far (world units, at scale 1) the picture has to move to sit on the row's middle and at the
  * icon column. It moves with the scale, so a shrinking icon shrinks about its own middle. */
 static float

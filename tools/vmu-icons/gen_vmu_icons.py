@@ -548,13 +548,12 @@ def build_idle(args, frames, bg_bits):
         return [(z, z)]
     return swirl
 
-# The models the menu can show on the VMU: the main menu's icons, the Settings rows' (digits
-# included; their clock, 44, is shown as the alarm clock, 3), the File screen's cards and empty socket. The rest would only make the program bigger.
-USED = [1, 2, 3, 4, 5, 16, 17] + list(range(21, 31)) + [43, 45, 46, 61] + list(range(62, 70))
-# openMenu's own models (bios_models.h, BMODEL_BASE + n), as bios_engine/tools/bmodel_obj writes them
-BUILTIN = {0x100: 'phone', 0x101: 'globe', 0x102: 'case_white', 0x105: 'podium'}
-# their materials that are drawn dark: the land of the globe, the picture on the case
-DARK = {'globe': ['mat1'], 'case_white': ['front_art']}
+# The ROM models the menu shows on the VMU: the main menu's File, Music, Settings and Play icons.
+USED = [1, 2, 3, 4]
+# openMenu's own models (bios_models.h, BMODEL_BASE + n), as bios_engine/tools/bmodel_obj writes them: the Internet sheet
+BUILTIN = {0x101: 'globe'}
+# their materials that are drawn dark: the land of the globe
+DARK = {'globe': ['mat1']}
 
 # ===========================================================================
 #  C emitters
@@ -747,7 +746,7 @@ def main():
     elif args.only:
         want = set(int(x) for x in args.only.split(','))
     if args.builtin is None:
-        print('  no --builtin folder: the globe, phone, podium and case rows show the swirl')
+        print('  no --builtin folder: the Internet sheet shows the swirl')
     model_files = sorted(glob.glob(os.path.join(args.decomp, 'models', 'model*.obj')),
                          key=lambda p: int(re.search(r'(\d+)', os.path.basename(p)).group(1)))
     jobs = [(int(re.search(r'(\d+)', os.path.basename(p)).group(1)), p) for p in model_files]

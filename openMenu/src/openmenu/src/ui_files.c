@@ -408,11 +408,6 @@ uif_handle(button_t b) {
 }
 
 int
-uif_cursor_model(void) {
-    return bfs_cursor_model(&fs);
-}
-
-int
 uif_step(void) {
     if (!left && bfs_update(&fs)) {
         left = 1;
