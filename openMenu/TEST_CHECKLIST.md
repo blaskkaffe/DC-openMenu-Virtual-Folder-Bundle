@@ -356,3 +356,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Internet, Online: the globe with lights; does it turn smoothly?
 - [ ] Players: the globe turns to the chosen one; are the places right? How many are pale (place unknown)? =>
 - [ ] The reason of a failed connection can be read (it takes turns with the buttons)
+
+### CD cases (new models, 2026-12-24)
+- [ ] Every kind of case, on the list and turned round in Y: cover, spine and back complete, edges straight, nothing flickers (white, black, clear, PAL)
+- [ ] A game with two discs or more (the thick case): the cover stays there while it turns

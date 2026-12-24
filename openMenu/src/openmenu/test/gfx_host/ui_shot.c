@@ -5,7 +5,7 @@
  *   cd openMenu/src
  *   gcc -O2 -w -DBIOS_FONT_ROM=host_font -DGFX_REGION_BYTE=host_region -include openmenu/test/gfx_host/host_font.h -o ui_shot \
  *       openmenu/test/gfx_host/ui_shot.c openmenu/src/gfx.c openmenu/src/bg_palette.c openmenu/src/ui_radio.c openmenu/src/ui_buttons.c openmenu/src/radio_vis.c openmenu/src/visuals.c openmenu/src/netprefs.c openmenu/src/backend/radio_list.c \
- *       bios_engine/src/[a-z]*.c bios_engine/src/case_models/[a-z]*.c bios_rom/src/[a-z]*.c -Iopenmenu/test/gfx_host/kos -I../external/uthash/include \
+ *       bios_engine/src/[a-z]*.c bios_rom/src/[a-z]*.c -Iopenmenu/test/gfx_host/kos -I../external/uthash/include \
  *       -Ibios_engine/include -Ibios_rom/include -Iopenmenu_shared/include -Iopenmenu/src -Iopenmenu/src/backend -lm
  *   ./ui_shot dc_boot.bin <folder>       writes <folder>/radio_*.ppm
  */
@@ -63,7 +63,8 @@ static size_t vram_n = 32;
 static pvr_poly_cxt_t cxts[4096];
 static int cxt_n;
 #define DEPTH 48
-typedef struct { float z; float c[4]; } frag;
+typedef struct { float z; float c[4]; float key; } frag;
+static int by_triangle; /* sorted a triangle at a time by its farthest corner, with a depth test, as Flycast's default renderer does; else each pixel, as the console */
 static frag (*frags)[DEPTH];
 static uint8_t* frag_n;
 static float back[640 * 480][3];
@@ -128,7 +129,7 @@ static void tri(const pvr_poly_cxt_t* c, const pvr_vertex_t* v) {
         const int at = y * 640 + x;
         if (list_now == PVR_LIST_OP_POLY) { memcpy(back[at], k + 1, 12); continue; }
         if (k[0] <= 0 || frag_n[at] >= DEPTH) continue;
-        frag* f = &frags[at][frag_n[at]++]; f->z = z; memcpy(f->c, k, 16);
+        frag* f = &frags[at][frag_n[at]++]; f->z = z; memcpy(f->c, k, 16); f->key = by_triangle ? fminf(a->z, fminf(b->z, d->z)) : z;
     }
 }
 int pvr_prim(const void* data, size_t size) {
@@ -156,9 +157,9 @@ static void shot(const char* dir, const char* name) {
     FILE* o = fopen(path, "wb");
     fprintf(o, "P6 640 480 255\n");
     for (int i = 0; i < 640 * 480; i++) {
-        for (int a = 1; a < frag_n[i]; a++) { frag t = frags[i][a]; int b = a; for (; b > 0 && frags[i][b - 1].z > t.z; b--) frags[i][b] = frags[i][b - 1]; frags[i][b] = t; }
-        float* c = back[i];
-        for (int a = 0; a < frag_n[i]; a++) for (int k = 0; k < 3; k++) c[k] = c[k] * (1 - frags[i][a].c[0]) + frags[i][a].c[k + 1] * frags[i][a].c[0];
+        for (int a = 1; a < frag_n[i]; a++) { frag t = frags[i][a]; int b = a; for (; b > 0 && frags[i][b - 1].key > t.key; b--) frags[i][b] = frags[i][b - 1]; frags[i][b] = t; }
+        float* c = back[i], z = 0;
+        for (int a = 0; a < frag_n[i]; a++) if (!by_triangle || (frags[i][a].z >= z && ((z = frags[i][a].z), 1))) for (int k = 0; k < 3; k++) c[k] = c[k] * (1 - frags[i][a].c[0]) + frags[i][a].c[k + 1] * frags[i][a].c[0];
         for (int k = 0; k < 3; k++) fputc((int)(fminf(1, fmaxf(0, c[k])) * 255 + .5f), o);
     }
     fclose(o);

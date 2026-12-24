@@ -335,17 +335,21 @@ Settings > Connection connects or hangs up. The empty player list shows what the
 
 `src/bios_engine/src/bios_models.c` builds its models in code (no ROM data), ids from `BMODEL_BASE` (0x100):
 `BMODEL_PHONE` (classic telephone in the music note colour, plain white dial disc), `BMODEL_GLOBE` (low poly
-earth, green land raised over blue sea, small stand), and the three cases, which are not procedural: `BMODEL_CASE_WHITE`
-and `BMODEL_CASE_DARK` (CD jewel cases) and `BMODEL_CASE_PAL` (the blue PAL Dreamcast case) are built from the exported models in
-`src/bios_engine/src/case_models/` (triangle strips in millimetres, light baked into the vertex colours; 54, 54 and 144 triangles).
+earth, green land raised over blue sea, small stand), and the CD cases: white, dark, clear with a white or a black tray (`build_jewel`), the blue PAL one
+(`build_pal`) and the double ones (`build_double_case`). Each case is one closed box with a single skin: cover, back, spine labels and hinge are parts of
+its faces, beside each other in a frame (`cface`), nothing on top of another and nothing inside. Do not stack layers a fraction of a millimetre apart again:
+the cases were made like that until 2026-12-24 (tray, label, clear shell), and the depth sort lost the covers of the double cases and frayed the edges of the
+PAL and clear ones. The engine test checks that every edge belongs to two triangles and that nothing overlaps. The larger half transparent copy
+(`draw_both` in `bios_case.c`) lies 10 mm behind: only a rim of it shows. `test/gfx_host/case_shot.sh` draws all ten from twelve sides, sorted per pixel (the
+console) and per triangle (Flycast's default): both must look the same.
 The Play screen shows the PAL case for a game with a PAL serial, the white one for any other game and the dark one for an
 entry with no serial. Use the id as `bvm_obj.model` and also as its `texlist`; the scene draws them like ROM models.
 
 The jewel cases have two texture slots: slot 0 (`BMODEL_TEX_FRONT`) is the front picture (box art, UV 0..1,
 top-left origin), slot 1 (`BMODEL_TEX_BACK`) the back. In the app `gfx_model_bind_front(product)` puts the box
-art of a game on the front; the rear label is plain until something is placed there. The spine label and the ribs of the exported
-models are flat colours (the average of their sample pictures).
-Triangle counts (budget about 330, the ROM icons have 208 to 486): phone 228, globe 320 (icosphere, 1280 with -DGLOBE_SUBDIV=3), cases 88 and 80.
+art of a game on the front; slot 1 has the back (BACK.DAT, or a plain one), slot 3 the
+spine label, slot 4 the PAL hinge bar or the clear cases' inner label, slot 2 the ribs (8 of 2.3 mm in a repeat; finer ones flickered on the list).
+Triangle counts (budget about 330, the ROM icons have 208 to 486): phone 228, globe 320 (icosphere, 1280 with -DGLOBE_SUBDIV=3), cases 40 (white), 48 (clear), 68 (PAL), 76 (double), with 40 to 80 corners to turn.
 `models/*.obj` are the same models exported with `tools/bmodel_obj` (materials `front_art`, `back_art`).
 Preview: `BIOS_PREVIEW_ROT="22,-25,0" bios_preview dc_boot.bin out.ppm 5 <0..3> -10`.
 

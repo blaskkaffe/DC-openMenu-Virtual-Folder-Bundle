@@ -6,8 +6,6 @@
 #include "bios_models.h"
 
 #include "bios_rom.h"
-#include "case_models/dc_model.h"
-
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +17,6 @@
 
 #define STRIP_IGNORE_LIGHT 0x01
 #define STRIP_IGNORE_SPECULAR 0x02
-#define STRIP_INNER 0x80 /* inside the case (the tray): left out of the semi-transparent second copy */
 #define STRIP_DOUBLE_SIDED 0x10
 
 typedef struct {
@@ -527,343 +524,259 @@ build_globe(builder* b) {
     }
 }
 
-/* The jewel cases: the models made for the menu (case_models/, generated: triangle strips in millimetres, the light baked into the vertex colours),
- * 125 mm tall, scaled to BMODEL_CASE_HEIGHT. The front and rear labels are the picture slots (texture 0 and 1); the spine label and the ribs are plain
- * colours (the average of their pictures). Parts are drawn opaque first, then the clear ones. Every polygon of one colour in a part is one poly. */
-static uint32_t
-mul_argb(uint32_t c, uint32_t t) {
-    uint32_t r = 0;
-    for (int sh = 0; sh < 32; sh += 8) {
-        r |= ((((c >> sh) & 255u) * ((t >> sh) & 255u) + 127u) / 255u) << sh;
-    }
-    return r;
-}
+/* ---- the CD cases ----
+ * Each is one closed box with a single skin: the cover, the back, the spine labels and the hinge are parts of its faces, beside each other, never
+ * on top of each other, and nothing is inside. From any side a pixel then has one face of the case on it, so there is nothing to sort: the PVR
+ * sorts the pixels of the translucent list by depth, and layers a fraction of a millimetre apart (as these models had: tray, label, clear
+ * shell) came out in the wrong order here and there. Faces share their corners, with no corner in the middle of another face's edge, so no
+ * pixel is left open between them. Clear plastic is the colour it has over what is behind it, and lets a little of the background through.
+ * In millimetres, 125 tall (BMODEL_CASE_HEIGHT), x to the right, y up, the cover faces +z. */
+#define CASE_S (BMODEL_CASE_HEIGHT / 125.0f)
+#define CASE_X 71.0f
+#define CASE_Y 62.5f
+#define RIB_MM 18.2f /* one repeat of the ribs' picture: 8 ribs of 2.3 mm (on the list a real, finer rib is less than a pixel: it flickered) */
 
-/* The label quads of the cases are 120 mm tall (the pictures have a 1:1 pixel ratio: front 120 x 120, back about 139 x 120, spine 7 / 15.5 x 120):
- * the model's labels are moved to those sizes. The front of the NTSC cases is the 120 mm square at the right edge; the hinge side
- * beside it is a plain quad (below). */
-/* where the NTSC cases' 120 mm front cover starts: 14.5 mm in from the hinge edge, as on the real jewel cases (the clear
- * front spine beside it shows the inner label) */
-#define NTSC_FRONT_X0 -56.5f
-#define NTSC_FRONT_X1 69.6f /* the front cover reaches the right edge of the lid (inside its rim), as on the real cases */
-
-static float
-remap_f(float v, float o0, float o1, float n0, float n1) {
-    return o1 > o0 ? n0 + (v - o0) / (o1 - o0) * (n1 - n0) : v;
-}
-
+/* A strip of an even number of corners in the plane facing `out`; corners in mm. */
 static void
-fit_label(dc_vertex_t v[4], const char* name, int pal) {
-    float x0 = v[0].x, x1 = v[0].x, z0 = v[0].z, z1 = v[0].z;
-    for (int i = 1; i < 4; i++) {
-        x0 = v[i].x < x0 ? v[i].x : x0;
-        x1 = v[i].x > x1 ? v[i].x : x1;
-        z0 = v[i].z < z0 ? v[i].z : z0;
-        z1 = v[i].z > z1 ? v[i].z : z1;
-    }
-    for (int i = 0; i < 4; i++) {
-        const float hh = strstr(name, "label_rear") ? 59.5f : 60.0f; /* Sega's guidelines: front inlay 120 x 120 mm, back inlay 119 mm tall */
-        v[i].y = v[i].y > 0.0f ? hh : -hh;
-        if (strstr(name, "label_front")) {
-            v[i].x = remap_f(v[i].x, x0, x1, pal ? -53.0f : NTSC_FRONT_X0, pal ? 67.0f : NTSC_FRONT_X1);
-        } else if (strstr(name, "label_spine")) {
-            v[i].z = remap_f(v[i].z, z0, z1, pal ? -8.5f : -3.77f, pal ? 7.0f : 3.27f);
-            v[i].u = 1.0f - v[i].u; /* the spine labels read the other way round (turned 180 degrees) */
-            v[i].v = 1.0f - v[i].v;
-            if (pal) {
-                v[i].x = -71.03f; /* on the outside of the side wall, from the back edge to where the hinge's curve starts (it covered the front band) */
+cstrip(builder* b, int poly, const v3* p, const float (*uv)[2], int n, v3 out) {
+    const v3 nn = norm(out);
+    const int swap = dot(cross(sub(p[1], p[0]), sub(p[2], p[0])), out) < 0.0f; /* so that every triangle goes on the strip of the one before */
+    for (int t = 0; t + 2 < n; t++) {
+        const int at[3] = {t + (t & 1), t + 1 - (t & 1), t + 2};
+        v3 q[3];
+        const v3 nr[3] = {nn, nn, nn};
+        float w[3][2];
+        for (int k = 0; k < 3; k++) {
+            const int i = swap ? at[k] ^ 1 : at[k];
+            q[k] = mul(p[i], CASE_S);
+            if (uv) {
+                w[k][0] = uv[i][0], w[k][1] = uv[i][1];
             }
         }
+        tri(b, poly, q, nr, uv ? w : NULL, out);
     }
 }
 
-/* The PAL case's hinge bar: the blue pill and the carrier it belongs to made one flat box, as wide as the pill (8 mm), over the whole
- * height of the front's hinge side; its front is a picture (BMODEL_TEX_PILL) with the lighter rounded pill and the swirl. */
+/* A flat face or a part of one with a picture in it: `o` its corners from the top left, clockwise as seen; the picture is in by `in` (left, top,
+ * right, bottom), with the corners' `uv`, and the frame around it has the poly `rim`. */
 static void
-build_pal_bar(builder* b, float S) {
-    const float x0 = -66.0f, x1 = -58.0f, yt = 61.5f, yb = -61.5f, zb = 8.5f, zf = 8.9f;
-    const v3 A = v3m(x0 * S, yt * S, zf * S), B = v3m(x1 * S, yt * S, zf * S), C = v3m(x1 * S, yb * S, zf * S), D = v3m(x0 * S, yb * S, zf * S);
-    static const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    { /* the carrier: a plain lit face of the same blue as the hinge sections beside it (the picture above it is clear except the pill and its text) */
-        int c0 = poly_new(b, -1, 0xFF2A4D9Cu, 0);
-        const float zc = zf - 0.15f;
-        quad(b, c0, v3m(x0 * S, yt * S, zc * S), v3m(x1 * S, yt * S, zc * S), v3m(x1 * S, yb * S, zc * S), v3m(x0 * S, yb * S, zc * S), NULL, v3m(0, 0, 1));
-    }
-    int p = poly_new(b, BMODEL_TEX_PILL, 0xFFFFFFFFu, STRIP_IGNORE_SPECULAR); /* lit like the menu's icons, but no shine: it is the same blue as the sections beside it */
-    quad(b, p, A, B, C, D, uv, v3m(0, 0, 1));
-    int q = poly_new(b, -1, 0xFF2A4D9Cu, 0);
-    const v3 A0 = v3m(x0 * S, yt * S, zb * S), B0 = v3m(x1 * S, yt * S, zb * S), C0 = v3m(x1 * S, yb * S, zb * S), D0 = v3m(x0 * S, yb * S, zb * S);
-    quad(b, q, A0, A, D, D0, NULL, v3m(-1, 0, 0));
-    quad(b, q, B, B0, C0, C, NULL, v3m(1, 0, 0));
-    quad(b, q, A0, B0, B, A, NULL, v3m(0, 1, 0));
-    quad(b, q, D, C, C0, D0, NULL, v3m(0, -1, 0));
+cface(builder* b, int pic, int rim, const v3 o[4], const float in[4], const float uv[4][2], v3 out) {
+    const v3 right = norm(sub(o[1], o[0])), down = norm(sub(o[3], o[0]));
+    const v3 i[4] = {add(add(o[0], mul(right, in[0])), mul(down, in[1])), add(add(o[1], mul(right, -in[2])), mul(down, in[1])),
+                     add(add(o[2], mul(right, -in[2])), mul(down, -in[3])), add(add(o[3], mul(right, in[0])), mul(down, -in[3]))};
+    const v3 ps[4] = {i[0], i[3], i[1], i[2]};
+    const float us[4][2] = {{uv[0][0], uv[0][1]}, {uv[3][0], uv[3][1]}, {uv[1][0], uv[1][1]}, {uv[2][0], uv[2][1]}};
+    cstrip(b, pic, ps, us, 4, out);
+    const v3 ring[10] = {o[0], i[0], o[1], i[1], o[2], i[2], o[3], i[3], o[0], i[0]};
+    cstrip(b, rim, ring, NULL, 10, out);
 }
 
-/* The PAL case's inside: the blue tray fills the space between the front and rear labels (and shows beside the hinge bar), so the clear shell
- * is not see-through. A box slightly inside the shell; the faces at the top, bottom and right edges are a little darker, as seen at a slant. */
 static void
-build_tray(builder* b, float S, float x0, float x1, float yt, float yb, float zf, float zr, uint32_t blue, float front_x1) {
-    int f = poly_new(b, -1, blue, STRIP_INNER), e = poly_new(b, -1, blue, STRIP_INNER); /* lit */
-    const v3 A = v3m(x0 * S, yt * S, zf * S), B = v3m(x1 * S, yt * S, zf * S), C = v3m(x1 * S, yb * S, zf * S), D = v3m(x0 * S, yb * S, zf * S);
-    const v3 A0 = v3m(x0 * S, yt * S, zr * S), B0 = v3m(x1 * S, yt * S, zr * S), C0 = v3m(x1 * S, yb * S, zr * S), D0 = v3m(x0 * S, yb * S, zr * S);
-    if (front_x1 > x0) { /* the front face only where the cover does not hide it (a big face behind the cover can cut through it in the
-                          * per-triangle sort) */
-        const v3 Bf = v3m(front_x1 * S, yt * S, zf * S), Cf = v3m(front_x1 * S, yb * S, zf * S);
-        quad(b, f, A, Bf, Cf, D, NULL, v3m(0, 0, 1));
+cquad(builder* b, int poly, const v3 o[4], const float (*uv)[2], v3 out) {
+    const v3 ps[4] = {o[0], o[3], o[1], o[2]};
+    float us[4][2];
+    if (uv) {
+        for (int k = 0; k < 2; k++) {
+            us[0][k] = uv[0][k], us[1][k] = uv[3][k], us[2][k] = uv[1][k], us[3][k] = uv[2][k];
+        }
     }
-    (void)C;
-    quad(b, e, A0, B0, B, A, NULL, v3m(0, 1, 0));
-    quad(b, e, D, C, C0, D0, NULL, v3m(0, -1, 0));
-    quad(b, e, B, B0, C0, C, NULL, v3m(1, 0, 0));
+    cstrip(b, poly, ps, uv ? (const float(*)[2])us : NULL, 4, out);
 }
 
-#define RIB_MM 9.1f
+/* The top (y > 0) or the bottom between two chains of corners (x, z) with rising x, the front one and the back one; `ribs`: the depth, for
+ * the ribs' picture, 0 without. */
+static void
+ccap(builder* b, int poly, const float (*f)[2], int nf, const float (*k)[2], int nk, float y, float ribs) {
+    int i = 0, j = 0;
+    const v3 up = v3m(0, y, 0), nr[3] = {norm(up), norm(up), norm(up)};
+    while (i + 1 < nf || j + 1 < nk) {
+        const int front = j + 1 >= nk || (i + 1 < nf && f[i + 1][0] <= k[j + 1][0]);
+        const float* c[3] = {f[i], k[j], front ? f[i + 1] : k[j + 1]};
+        v3 q[3];
+        float uv[3][2];
+        for (int n = 0; n < 3; n++) {
+            q[n] = v3m(c[n][0] * CASE_S, y * CASE_S, c[n][1] * CASE_S);
+            uv[n][0] = c[n][0] / RIB_MM;
+            uv[n][1] = 0.5f + (ribs > 0.0f ? c[n][1] / (ribs - 1.6f) * 0.5f : 0.0f); /* 0.8 mm at each side are plain */
+        }
+        tri(b, poly, q, nr, ribs > 0.0f ? uv : NULL, up);
+        front ? i++ : j++;
+    }
+}
 
-/* The double CD case (two to four discs, the "fat box"): 142 x 125 x 24 mm. Its top and bottom edges are dark grey and ribbed over the
- * whole depth (blue and plain for PAL); the front, back and both sides are clear. Under the front the cover (the whole width: no hinge
- * strip), under the back the back cover, and on each side two spine labels, one per half, with a dark gap between the halves. */
-#define DOUBLE_HZ 12.0f   /* half the depth */
-#define DOUBLE_SPINE0 1.0f  /* a spine label from here (the gap's edge) ... */
-#define DOUBLE_SPINE1 11.0f /* ... to here, on each half (10 mm: the spine pictures of the double kinds are made for that) */
+/* Equal corners once: fewer to turn, and the triangles find each other for strips. */
+static void
+case_merge(builder* b) {
+    int* to = (int*)malloc((size_t)(b->nverts > 0 ? b->nverts : 1) * sizeof(int));
+    if (!to) {
+        return;
+    }
+    int n = 0;
+    for (int i = 0; i < b->nverts; i++) {
+        const nj_vertex v = b->verts[i];
+        int j = 0;
+        while (j < n && (memcmp(&b->verts[j].pos, &v.pos, sizeof(v.pos)) || memcmp(&b->verts[j].nrm, &v.nrm, sizeof(v.nrm)))) {
+            j++;
+        }
+        if (j == n) {
+            b->verts[n++] = v;
+        }
+        to[i] = j;
+    }
+    for (int p = 0; p < b->npolys; p++) {
+        for (int c = 0; c < b->polys[p].ntris * 3; c++) {
+            b->polys[p].corners[c].idx = (uint16_t)to[b->polys[p].corners[c].idx];
+        }
+    }
+    b->nverts = n;
+    free(to);
+}
+
+static const float uv_full[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+static const float uv_spine[4][2] = {{1, 1}, {0, 1}, {0, 0}, {1, 0}}; /* the spine labels read upwards */
+
+#define FLAT STRIP_IGNORE_LIGHT
+
+/* the cover's, the back's and the spine labels' polys */
+static void
+case_labels(builder* b, int* front, int* back, int* spine) {
+    *front = poly_new(b, BMODEL_TEX_FRONT, 0xFFD4D4D4u, FLAT);
+    *back = poly_new(b, BMODEL_TEX_BACK, 0xFFEAEAEAu, FLAT);
+    *spine = poly_new(b, BMODEL_TEX_SPINE, 0xFFB4B4B4u, FLAT);
+}
+
+/* The jewel cases of Japan and America, 10.4 mm deep: white or dark with a ribbed hinge side, or clear with the inner label's picture there. */
+typedef struct {
+    uint32_t top, bottom, front, right, back; /* the plastic, by side: the light is in the colours */
+    uint32_t hinge, spine;                    /* the front beside the cover; round the spine label */
+    int ribs;
+} jewel_look;
+static const jewel_look jewel_looks[4] = {
+    {0xFFA3B1B9u, 0xFF687076u, 0xFF9DA9B2u, 0xFF687076u, 0xFF687076u, 0xFFC5C5C0u, 0xFFA8A8A4u, 1}, /* white */
+    {0xFFA3B1B9u, 0xFF687076u, 0xFF9DA9B2u, 0xFF687076u, 0xFF687076u, 0xFF323234u, 0xFF232325u, 1}, /* dark */
+    {0xD8E2E4E4u, 0xD8B2B8BCu, 0xD8D6DADCu, 0xD8BCC2C6u, 0xD8BCC2C6u, 0xFFEEEEEAu, 0xFFEEEEEAu, 0}, /* clear, white tray */
+    {0xD84E5258u, 0xD82A2D31u, 0xD8404449u, 0xD8303438u, 0xD8303438u, 0xFF0E0E10u, 0xFF0E0E10u, 0}, /* clear, black tray */
+};
+#define JEWEL_Z 5.2f
+#define JEWEL_COVER -56.5f /* the cover starts 14.5 mm in from the hinge edge, as on the real ones */
+
+static void
+build_jewel(builder* b, const jewel_look* k) {
+    const float X = CASE_X, Y = CASE_Y, Z = JEWEL_Z, C = JEWEL_COVER;
+    int front, back, spine;
+    case_labels(b, &front, &back, &spine);
+    if (k->spine == 0xFFEEEEEAu) { /* white paper beside the white inner label */
+        b->polys[spine].diffuse = 0xFFEAEAEAu;
+    }
+    const int rim = poly_new(b, -1, k->front, FLAT), rear = poly_new(b, -1, k->back, FLAT), side = poly_new(b, -1, k->right, FLAT), edge = poly_new(b, -1, k->spine, FLAT);
+    const int top = poly_new(b, k->ribs ? BMODEL_TEX_RIBS : -1, k->top, FLAT), bottom = poly_new(b, k->ribs ? BMODEL_TEX_RIBS : -1, k->bottom, FLAT);
+    const v3 fo = v3m(0, 0, 1), bo = v3m(0, 0, -1), lo = v3m(-1, 0, 0), ro = v3m(1, 0, 0);
+    /* the front: the hinge side, then the 120 mm cover in its rim */
+    const v3 hq[4] = {{-X, Y, Z}, {C, Y, Z}, {C, -Y, Z}, {-X, -Y, Z}};
+    if (k->ribs) {
+        const int h = poly_new(b, BMODEL_TEX_RIBS, k->hinge, FLAT);
+        const float u = Y / RIB_MM, v = 0.8f / (C + X - 1.6f) * 0.5f;
+        const float uv[4][2] = {{u, 0.25f - v}, {u, 0.75f + v}, {-u, 0.75f + v}, {-u, 0.25f - v}};
+        cquad(b, h, hq, uv, fo);
+    } else {
+        const int h = poly_new(b, BMODEL_TEX_PILL, 0xFFFFFFFFu, FLAT);
+        static const float in[4] = {0.6f, 1.7f, 0.3f, 1.7f};
+        cface(b, h, edge, hq, in, uv_full, fo);
+    }
+    const v3 cq[4] = {{C, Y, Z}, {X, Y, Z}, {X, -Y, Z}, {C, -Y, Z}};
+    static const float cin[4] = {0.3f, 2.5f, 1.4f, 2.5f};
+    cface(b, front, rim, cq, cin, uv_full, fo);
+    const v3 bq[4] = {{X, Y, -Z}, {-X, Y, -Z}, {-X, -Y, -Z}, {X, -Y, -Z}};
+    static const float bin[4] = {1.0f, 3.0f, 1.0f, 3.0f}; /* the back inlay is 119 mm tall */
+    cface(b, back, rear, bq, bin, uv_full, bo);
+    const v3 sq[4] = {{-X, Y, -Z}, {-X, Y, Z}, {-X, -Y, Z}, {-X, -Y, -Z}};
+    static const float sin_[4] = {1.4f, 2.5f, 1.9f, 2.5f};
+    cface(b, spine, edge, sq, sin_, uv_spine, lo);
+    const v3 rq[4] = {{X, Y, Z}, {X, Y, -Z}, {X, -Y, -Z}, {X, -Y, Z}};
+    cquad(b, side, rq, NULL, ro);
+    const float cf[3][2] = {{-X, Z}, {C, Z}, {X, Z}}, cb[2][2] = {{-X, -Z}, {X, -Z}};
+    ccap(b, top, cf, 3, cb, 2, Y, k->ribs ? 2 * Z : 0);
+    ccap(b, bottom, cf, 3, cb, 2, -Y, k->ribs ? 2 * Z : 0);
+}
+
+/* The blue PAL case, 17 mm deep, round at its right edge and a little at the hinge. The hinge side has the bar with the pill and the word
+ * (a picture on the case's own blue). Lit like the menu's icons. */
+#define PAL_BLUE 0xFF2A4D9Cu  /* the solid parts; gfx.c's pill_texture has it as its ground */
+#define PAL_CLEAR 0xF04E70B0u /* the clear shell with the blue tray behind it */
+static void
+build_pal(builder* b) {
+    const float X = CASE_X, Y = CASE_Y, Z = 8.5f;
+    int front, back, spine;
+    case_labels(b, &front, &back, &spine);
+    const int blue = poly_new(b, -1, PAL_BLUE, 0), clear = poly_new(b, -1, PAL_CLEAR, 0);
+    const int bar = poly_new(b, BMODEL_TEX_PILL, 0xFFFFFFFFu, STRIP_IGNORE_SPECULAR);
+    static const float f[8][2] = {{-71.0f, 7.0f}, {-69.5f, 8.5f}, {-66.0f, 8.5f}, {-58.0f, 8.5f}, {-53.0f, 8.5f}, {68.0f, 8.5f}, {70.1213f, 7.6213f}, {71.0f, 5.5f}};
+    static const float k[4][2] = {{-71.0f, -8.5f}, {68.0f, -8.5f}, {70.1213f, -7.6213f}, {71.0f, -5.5f}};
+    for (int i = 0; i < 7; i++) {
+        const v3 q[4] = {{f[i][0], Y, f[i][1]}, {f[i + 1][0], Y, f[i + 1][1]}, {f[i + 1][0], -Y, f[i + 1][1]}, {f[i][0], -Y, f[i][1]}};
+        const v3 out = v3m(f[i][1] - f[i + 1][1], 0, f[i + 1][0] - f[i][0]);
+        if (i == 4) {
+            static const float in[4] = {0.4f, 2.5f, 1.0f, 2.5f};
+            cface(b, front, clear, q, in, uv_full, out);
+        } else {
+            cquad(b, i == 2 ? bar : i < 4 ? blue : clear, q, i == 2 ? uv_full : NULL, out);
+        }
+    }
+    const v3 rq[4] = {{X, Y, 5.5f}, {X, Y, -5.5f}, {X, -Y, -5.5f}, {X, -Y, 5.5f}};
+    cquad(b, clear, rq, NULL, v3m(1, 0, 0));
+    for (int i = 0; i < 3; i++) { /* from the round edge to the back, seen from behind */
+        const v3 q[4] = {{k[i + 1][0], Y, k[i + 1][1]}, {k[i][0], Y, k[i][1]}, {k[i][0], -Y, k[i][1]}, {k[i + 1][0], -Y, k[i + 1][1]}};
+        const v3 out = v3m(k[i + 1][1] - k[i][1], 0, k[i][0] - k[i + 1][0]);
+        if (i == 0) {
+            static const float in[4] = {0.6f, 3.0f, 0.6f, 3.0f};
+            cface(b, back, clear, q, in, uv_full, out);
+        } else {
+            cquad(b, clear, q, NULL, out);
+        }
+    }
+    const v3 sq[4] = {{-X, Y, -Z}, {-X, Y, 7.0f}, {-X, -Y, 7.0f}, {-X, -Y, -Z}};
+    static const float sin_[4] = {0.3f, 2.5f, 0.3f, 2.5f};
+    cface(b, spine, blue, sq, sin_, uv_spine, v3m(-1, 0, 0));
+    ccap(b, clear, f, 8, k, 4, Y, 0);
+    ccap(b, clear, f, 8, k, 4, -Y, 0);
+}
+
+/* The double CD case (two to four discs, the "fat box"): 142 x 125 x 24 mm. Its top and bottom are dark grey and ribbed (blue and plain for PAL),
+ * the cover and the back have the whole width (no hinge strip), and each side has two spine labels, one per half, with a dark gap between. */
 static void
 build_double_case(builder* b, int pal) {
-    const float S = BMODEL_CASE_HEIGHT / 125.0f;
-    const float X = 71.0f, Y = 62.5f, Z = DOUBLE_HZ;
-    const uint32_t frame = pal ? 0xFF2A4D9Cu : 0xFF3C3E42u;
-    /* the inside, dark, behind the clear sides (so they are not see-through) */
-    {
-        int in = poly_new(b, -1, frame, STRIP_INNER | STRIP_IGNORE_LIGHT);
-        const float xi = X - 0.6f, zi = Z - 0.5f;
-        quad(b, in, v3m(-xi * S, Y * S, -zi * S), v3m(-xi * S, Y * S, zi * S), v3m(-xi * S, -Y * S, zi * S), v3m(-xi * S, -Y * S, -zi * S), NULL, v3m(-1, 0, 0));
-        quad(b, in, v3m(xi * S, Y * S, zi * S), v3m(xi * S, Y * S, -zi * S), v3m(xi * S, -Y * S, -zi * S), v3m(xi * S, -Y * S, zi * S), NULL, v3m(1, 0, 0));
-    }
-    /* the top and bottom edges */
-    {
-        int e = poly_new(b, pal ? -1 : BMODEL_TEX_RIBS, frame, 0);
-        const float u0 = -X / RIB_MM, u1 = X / RIB_MM;
-        const float v0 = 0.25f - 0.8f / (2 * Z - 1.6f) * 0.5f, v1 = 0.75f + 0.8f / (2 * Z - 1.6f) * 0.5f;
-        const float uvt[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
-        quad(b, e, v3m(-X * S, Y * S, -Z * S), v3m(X * S, Y * S, -Z * S), v3m(X * S, Y * S, Z * S), v3m(-X * S, Y * S, Z * S), pal ? NULL : uvt, v3m(0, 1, 0));
-        quad(b, e, v3m(-X * S, -Y * S, -Z * S), v3m(X * S, -Y * S, -Z * S), v3m(X * S, -Y * S, Z * S), v3m(-X * S, -Y * S, Z * S), pal ? NULL : uvt, v3m(0, -1, 0));
-        /* the gap between the halves: a dark band round the sides */
-        int g = poly_new(b, -1, 0xFF18191Bu, STRIP_IGNORE_LIGHT);
-        const float gz = DOUBLE_SPINE0 - 0.2f, xg = X - 0.3f;
-        quad(b, g, v3m(-xg * S, Y * S, -gz * S), v3m(-xg * S, Y * S, gz * S), v3m(-xg * S, -Y * S, gz * S), v3m(-xg * S, -Y * S, -gz * S), NULL, v3m(-1, 0, 0));
-        quad(b, g, v3m(xg * S, Y * S, gz * S), v3m(xg * S, Y * S, -gz * S), v3m(xg * S, -Y * S, -gz * S), v3m(xg * S, -Y * S, gz * S), NULL, v3m(1, 0, 0));
-    }
-    /* the labels: the cover, the back cover, the spines */
-    {
-        static const float uvf[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-        int f = poly_new(b, BMODEL_TEX_FRONT, 0xFFD4D4D4u, STRIP_IGNORE_LIGHT);
-        const float fx = 69.6f, fy = 60.0f, fz = Z - 0.4f;
-        quad(b, f, v3m(-fx * S, fy * S, fz * S), v3m(fx * S, fy * S, fz * S), v3m(fx * S, -fy * S, fz * S), v3m(-fx * S, -fy * S, fz * S), uvf, v3m(0, 0, 1));
-        int r = poly_new(b, BMODEL_TEX_BACK, 0xFFEAEAEAu, STRIP_IGNORE_LIGHT);
-        const float ry = 59.5f;
-        quad(b, r, v3m(fx * S, ry * S, -fz * S), v3m(-fx * S, ry * S, -fz * S), v3m(-fx * S, -ry * S, -fz * S), v3m(fx * S, -ry * S, -fz * S), uvf, v3m(0, 0, -1));
-        int sp = poly_new(b, BMODEL_TEX_SPINE, 0xFFB4B4B4u, STRIP_IGNORE_LIGHT);
-        const float sx = X - 0.4f, sy = 60.0f;
-        for (int half = 0; half < 2; half++) {
-            const float z0 = half ? DOUBLE_SPINE0 : -DOUBLE_SPINE1, z1 = half ? DOUBLE_SPINE1 : -DOUBLE_SPINE0;
-            /* as the single case's: on the left side u runs from 1 at the back edge to 0 at the front, v from 1 at the top; on the right
-             * side the other way across, so it reads the same from outside */
-            const float ul[4][2] = {{1, 1}, {0, 1}, {0, 0}, {1, 0}};
-            const float ur[4][2] = {{1, 1}, {0, 1}, {0, 0}, {1, 0}};
-            quad(b, sp, v3m(-sx * S, sy * S, z0 * S), v3m(-sx * S, sy * S, z1 * S), v3m(-sx * S, -sy * S, z1 * S), v3m(-sx * S, -sy * S, z0 * S), ul,
-                 v3m(-1, 0, 0));
-            quad(b, sp, v3m(sx * S, sy * S, z1 * S), v3m(sx * S, sy * S, z0 * S), v3m(sx * S, -sy * S, z0 * S), v3m(sx * S, -sy * S, z1 * S), ur,
-                 v3m(1, 0, 0));
-        }
-    }
-    /* the clear shell: front, back and sides */
-    {
-        int c = poly_new(b, -1, 0x40C4CCD4u, STRIP_IGNORE_LIGHT);
-        quad(b, c, v3m(-X * S, Y * S, Z * S), v3m(X * S, Y * S, Z * S), v3m(X * S, -Y * S, Z * S), v3m(-X * S, -Y * S, Z * S), NULL, v3m(0, 0, 1));
-        quad(b, c, v3m(X * S, Y * S, -Z * S), v3m(-X * S, Y * S, -Z * S), v3m(-X * S, -Y * S, -Z * S), v3m(X * S, -Y * S, -Z * S), NULL, v3m(0, 0, -1));
-        quad(b, c, v3m(-X * S, Y * S, -Z * S), v3m(-X * S, Y * S, Z * S), v3m(-X * S, -Y * S, Z * S), v3m(-X * S, -Y * S, -Z * S), NULL, v3m(-1, 0, 0));
-        quad(b, c, v3m(X * S, Y * S, Z * S), v3m(X * S, Y * S, -Z * S), v3m(X * S, -Y * S, -Z * S), v3m(X * S, -Y * S, Z * S), NULL, v3m(1, 0, 0));
-    }
-}
-
-static void
-build_case(builder* b, const dc_model_t* m, uint32_t spine_tint, int clear) {
-    const float S = BMODEL_CASE_HEIGHT / 125.0f;
-    const int ntsc = m != &dc_model_dreamcast_pal_case_blue;
-    const int ribbed = ntsc && !clear; /* the white and dark grey NTSC cases; the clear ones (1 white tray, 2 black) have no ribs */
-    if (!ntsc) {
-        build_tray(b, S, -69.6f, 66.8f, 61.0f, -61.0f, 6.0f, -7.8f, 0xFF2A4D9Cu, -52.0f); /* its front well behind the cover's (8.0): small on the list's card, nearer let it cut through the art */
-    } else if (clear) {
-        /* the clear cases: the tray (white or black) inside, behind the front cover, seen through the clear edges */
-        build_tray(b, S, NTSC_FRONT_X0, 69.5f, 60.8f, -60.8f, 3.0f, -4.0f, clear == 2 ? 0xFF141416u : 0xFFE6E6E2u, NTSC_FRONT_X0);
-    }
-    for (int pass = 0; pass < 2; pass++) {
-        for (int pi = 0; pi < m->nparts; pi++) {
-            const dc_part_t* part = &m->parts[pi];
-            if (part->translucent != pass) {
-                continue;
-            }
-            if (clear && !strcmp(part->name, "ribs_front_strip")) {
-                continue; /* clear plastic: no ribs */
-            }
-            if (!strcmp(part->name, "hinge_pill")) {
-                build_pal_bar(b, S); /* the pill and the carrier: one flat box */
-                continue;
-            }
-            dc_vertex_t lab[4];
-            const dc_vertex_t* part_verts = part->verts;
-            if (strstr(part->name, "label_") && part->nstrips == 1 && part->strip_len[0] == 4) {
-                memcpy(lab, part->verts, sizeof(lab));
-                fit_label(lab, part->name, !ntsc);
-                part_verts = lab;
-                if (ntsc && strstr(part->name, "label_front")) {
-                    const float zf = lab[0].z;
-                    if (ribbed) { /* the hinge side beside the front: plain, the case's colour */
-                        const uint32_t fill = m == &dc_model_cd_case_white ? 0xFFD8D8D8u : 0xFF2E2E2Eu;
-                        int hp = poly_new(b, -1, fill, STRIP_IGNORE_LIGHT);
-                        quad(b, hp, v3m(-70.5f * S, 60.0f * S, zf * S), v3m(NTSC_FRONT_X0 * S, 60.0f * S, zf * S),
-                             v3m(NTSC_FRONT_X0 * S, -60.0f * S, zf * S), v3m(-70.5f * S, -60.0f * S, zf * S), NULL, v3m(0, 0, 1));
-                    } else {
-                        /* the clear cases: the inner label right behind the clear front spine, touching the front cover's edge as
-                         * the real ones do (white with the colour logo, or black with a dark grey one; the picture is made by gfx,
-                         * BMODEL_TEX_PILL) */
-                        static const float huv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-                        int hp = poly_new(b, BMODEL_TEX_PILL, 0xFFFFFFFFu, STRIP_IGNORE_LIGHT);
-                        const float zb = zf - 0.05f, wy = 60.8f;
-                        quad(b, hp, v3m(-70.4f * S, wy * S, zb * S), v3m(NTSC_FRONT_X0 * S, wy * S, zb * S),
-                             v3m(NTSC_FRONT_X0 * S, -wy * S, zb * S), v3m(-70.4f * S, -wy * S, zb * S), huv, v3m(0, 0, 1));
-                        const uint32_t wc = clear == 2 ? 0xFF0E0E10u : 0xFFEEEEEAu;
-                        int w = poly_new(b, -1, wc, STRIP_IGNORE_LIGHT);
-                        /* seen from the spine side: the label wraps round the hinge edge inside the clear shell, from the back to the
-                         * front, so the case is not see-through beside the spine label (behind it at x -71.03) */
-                        const float sx = -70.8f, sz0 = -5.0f, sz1 = 5.2f;
-                        quad(b, w, v3m(sx * S, wy * S, sz0 * S), v3m(sx * S, wy * S, sz1 * S), v3m(sx * S, -wy * S, sz1 * S),
-                             v3m(sx * S, -wy * S, sz0 * S), NULL, v3m(-1, 0, 0));
-                    }
-                }
-            }
-            int tex = -1;
-            uint32_t tint = 0xFFFFFFFFu;
-            if (part->texture >= 0) {
-                const char* f = m->tex[part->texture].file;
-                if (strstr(f, "label_front")) {
-                    tex = BMODEL_TEX_FRONT;
-                } else if (strstr(f, "label_rear")) {
-                    tex = BMODEL_TEX_BACK;
-                } else if (strstr(f, "spine")) {
-                    tex = BMODEL_TEX_SPINE; /* the spine label of the case's region, with the BIOS's Dreamcast logo (made by gfx) */
-                    (void)spine_tint;
-                } else {
-                    tint = 0x24414141u; /* the ribs: faint dark lines, as their average */
-                }
-            }
-            int ntri = 0;
-            for (int st = 0; st < part->nstrips; st++) {
-                ntri += part->strip_len[st] - 2;
-            }
-            const int first = b->npolys;
-            const dc_vertex_t* src = part_verts;
-            for (int st = 0; st < part->nstrips; st++) {
-                const int n = part->strip_len[st];
-                /* the NTSC cases' ribs: the outer top and bottom edges and the hinge strip (white or black, the spine's) carry the ribbed
-                 * texture, its u running across the ribs (one repeat of the picture is RIB_MM wide) */
-                int rib_axis = -1; /* 0: u from x, 1: u from y */
-                if (ribbed && !strcmp(part->name, "case_shell") && st <= 1) {
-                    rib_axis = 0; /* the top and bottom edges only: the right side stays smooth */
-                } else if (ribbed && !strcmp(part->name, "hinge_strip") && (st == 0 || st == 2)) {
-                    rib_axis = st == 0 ? 0 : 1;
-                }
-                const int stex = rib_axis >= 0 ? BMODEL_TEX_RIBS : tex;
-                /* across the ribbed band: 0.8 mm at each side stay plain (the texture's rows 0..3 and 12..15 are plain, the ribs in between) */
-                int cax = -1;
-                float cmin = 0.0f, cext = 0.0f;
-                if (rib_axis >= 0) {
-                    float mn[3] = {1e9f, 1e9f, 1e9f}, mxv[3] = {-1e9f, -1e9f, -1e9f};
-                    for (int i = 0; i < n; i++) {
-                        const float c3[3] = {src[i].x, src[i].y, src[i].z};
-                        for (int k = 0; k < 3; k++) {
-                            mn[k] = c3[k] < mn[k] ? c3[k] : mn[k];
-                            mxv[k] = c3[k] > mxv[k] ? c3[k] : mxv[k];
-                        }
-                    }
-                    for (int k = 0; k < 3; k++) {
-                        if (k != rib_axis && mxv[k] - mn[k] > cext) {
-                            cext = mxv[k] - mn[k];
-                            cmin = mn[k];
-                            cax = k;
-                        }
-                    }
-                    if (cext < 1.7f) {
-                        cax = -1;
-                    }
-                }
-                uint32_t srcc = src[0].argb;
-                if (!ntsc && (srcc >> 24) == 0xFFu && ((srcc >> 16) & 0xFF) < 0x40 && (srcc & 0xFF) > 0x40) {
-                    /* the PAL case's opaque blues (the curved hinge sections and the like): the case's blue, shaded as the original was */
-                    srcc = srcc == 0xFF1E48ADu ? 0xFF4268B4u : 0xFF2A4D9Cu; /* the pill's blue and the case's: flat, the light shades them */
-                }
-                uint32_t col = tex == BMODEL_TEX_BACK ? 0xFFEAEAEAu /* the back is white paper */ : mul_argb(srcc, rib_axis >= 0 ? 0xFFFFFFFFu : tint);
-                if (clear && (!strcmp(part->name, "case_shell") || !strcmp(part->name, "hinge_strip")) && tex < 0) {
-                    col = 0x40C4CCD4u; /* clear plastic */
-                }
-                int g = first;
-                while (g < b->npolys && (b->polys[g].diffuse != col || b->polys[g].tex != stex)) {
-                    g++;
-                }
-                if (g == b->npolys) {
-                    if (b->npolys >= MAX_POLYS) {
-                        b->err = 1;
-                        return;
-                    }
-                    bpoly* np = &b->polys[b->npolys++];
-                    np->tex = stex;
-                    np->diffuse = col;
-                    np->flags = (!ntsc && !strcmp(part->name, "hinge_strip")) ? 0 : STRIP_IGNORE_LIGHT; /* the PAL hinge sections are lit; one-sided: a back face (the rear label seen from the front) must not take part in the PVR's per-triangle sort */
-                    np->ntris = 0;
-                    np->corners = (nj_corner*)calloc((size_t)ntri * 3, sizeof(nj_corner));
-                    if (!np->corners) {
-                        b->err = 1;
-                        return;
-                    }
-                }
-                bpoly* bp = &b->polys[g];
-                for (int t = 0; t + 2 < n; t++) {
-                    if (b->nverts + 3 > MAX_VERTS) {
-                        b->err = 1;
-                        return;
-                    }
-                    /* a strip alternates its winding: odd triangles are turned so all of them face the same way */
-                    const int ord[3] = {(t & 1) ? 1 : 0, (t & 1) ? 0 : 1, 2};
-                    v3 p[3];
-                    for (int k = 0; k < 3; k++) {
-                        const dc_vertex_t* sv = &src[t + ord[k]];
-                        p[k] = v3m(sv->x * S, sv->y * S, sv->z * S);
-                    }
-                    const v3 fn = norm(cross(sub(p[1], p[0]), sub(p[2], p[0])));
-                    for (int k = 0; k < 3; k++) {
-                        const dc_vertex_t* sv = &src[t + ord[k]];
-                        nj_vertex* v = &b->verts[b->nverts];
-                        memset(v, 0, sizeof(*v));
-                        v->pos = p[k];
-                        v->nrm = fn;
-                        v->valid = v->has_nrm = 1;
-                        nj_corner* c = &bp->corners[bp->ntris * 3 + k];
-                        c->idx = (uint16_t)b->nverts++;
-                        c->u = rib_axis < 0 ? sv->u : (rib_axis == 0 ? sv->x : sv->y) / RIB_MM;
-                        if (rib_axis < 0) {
-                            c->v = sv->v;
-                        } else if (cax < 0) {
-                            c->v = 0.5f;
-                        } else {
-                            const float cc = cax == 0 ? sv->x : (cax == 1 ? sv->y : sv->z);
-                            c->v = 0.25f + ((cc - cmin) - 0.8f) / (cext - 1.6f) * 0.5f;
-                        }
-                    }
-                    bp->ntris++;
-                }
-                src += n;
+    const float X = CASE_X, Y = CASE_Y, Z = 12.0f, G = 0.8f; /* half the depth, half the gap */
+    int front, back, spine;
+    case_labels(b, &front, &back, &spine);
+    const int end = poly_new(b, pal ? -1 : BMODEL_TEX_RIBS, pal ? PAL_CLEAR : 0xFF55585Eu, 0);
+    const int rim = poly_new(b, -1, pal ? PAL_CLEAR : 0xF05E6167u, pal ? 0 : FLAT), gap = poly_new(b, -1, 0xFF18191Bu, FLAT);
+    const v3 fq[4] = {{-X, Y, Z}, {X, Y, Z}, {X, -Y, Z}, {-X, -Y, Z}}, bq[4] = {{X, Y, -Z}, {-X, Y, -Z}, {-X, -Y, -Z}, {X, -Y, -Z}};
+    static const float fin[4] = {1.4f, 2.5f, 1.4f, 2.5f}, bin[4] = {1.4f, 3.0f, 1.4f, 3.0f};
+    cface(b, front, rim, fq, fin, uv_full, v3m(0, 0, 1));
+    cface(b, back, rim, bq, bin, uv_full, v3m(0, 0, -1));
+    const float z[4] = {-Z, -G, G, Z};
+    for (int s = -1; s <= 1; s += 2) {
+        for (int i = 0; i < 3; i++) { /* from the left as seen: from the back on the left side, from the front on the right one */
+            const float z0 = s < 0 ? z[i] : z[3 - i], z1 = s < 0 ? z[i + 1] : z[2 - i], x = X * (float)s;
+            const v3 q[4] = {{x, Y, z0}, {x, Y, z1}, {x, -Y, z1}, {x, -Y, z0}}, out = v3m((float)s, 0, 0);
+            if (i == 1) {
+                cquad(b, gap, q, NULL, out);
+            } else { /* labels of 10 mm (the spine pictures of the double kinds are made for that) */
+                const float in[4] = {i ? 0.2f : 1.0f, 2.5f, i ? 1.0f : 0.2f, 2.5f};
+                cface(b, spine, rim, q, in, uv_spine, out);
             }
         }
+        const float y = Y * (float)s;
+        v3 p[8];
+        float uv[8][2];
+        for (int i = 0; i < 8; i++) {
+            p[i] = v3m(i & 1 ? X : -X, y, z[i >> 1]);
+            uv[i][0] = p[i].x / RIB_MM, uv[i][1] = 0.5f + p[i].z / (2 * Z - 1.6f) * 0.5f;
+        }
+        cstrip(b, end, p, pal ? NULL : (const float(*)[2])uv, 8, v3m(0, (float)s, 0));
     }
 }
+#undef FLAT
 
 int
 bmodel_build(int id, nj_object* out) {
@@ -884,14 +797,17 @@ bmodel_build(int id, nj_object* out) {
         case BMODEL_CASE_CLEAR_BLACK_DOUBLE: build_double_case(&b, bmodel_case_single(id) == BMODEL_CASE_PAL); break;
         case BMODEL_GLOBE: build_globe(&b); break;
         case BMODEL_PODIUM: build_podium(&b); break;
-        case BMODEL_CASE_WHITE: build_case(&b, &dc_model_cd_case_white, 0xFF292D31u, 0); break;
-        case BMODEL_CASE_DARK: build_case(&b, &dc_model_cd_case_darkgray, 0xFF292D31u, 0); break;
-        case BMODEL_CASE_CLEAR_WHITE: build_case(&b, &dc_model_cd_case_white, 0xFF292D31u, 1); break;
-        case BMODEL_CASE_CLEAR_BLACK: build_case(&b, &dc_model_cd_case_white, 0xFF292D31u, 2); break;
-        case BMODEL_CASE_PAL: build_case(&b, &dc_model_dreamcast_pal_case_blue, 0xFF20419Bu, 0); break;
+        case BMODEL_CASE_WHITE: build_jewel(&b, &jewel_looks[0]); break;
+        case BMODEL_CASE_DARK: build_jewel(&b, &jewel_looks[1]); break;
+        case BMODEL_CASE_CLEAR_WHITE: build_jewel(&b, &jewel_looks[2]); break;
+        case BMODEL_CASE_CLEAR_BLACK: build_jewel(&b, &jewel_looks[3]); break;
+        case BMODEL_CASE_PAL: build_pal(&b); break;
         default:
             builder_free(&b);
             return -1;
+    }
+    if (id != BMODEL_PHONE && id != BMODEL_GLOBE && id != BMODEL_PODIUM) {
+        case_merge(&b);
     }
     return builder_finish(&b, out);
 }

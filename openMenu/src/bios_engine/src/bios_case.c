@@ -71,8 +71,16 @@ bcase_step(bcase* c) {
 }
 
 #define GHOST_SCALE 1.009f /* the second copy: larger by one or two pixels at the most */
-#define GHOST_BACK (BMODEL_CASE_HEIGHT / 125.0f * 0.8f) /* it sits this far (in model mm, times the scale) behind, so its larger front stays behind the first one's */
+#define GHOST_BACK (BMODEL_CASE_HEIGHT / 125.0f * 10.0f) /* it sits this far (10 mm of the model, times the scale) behind: a rim round the case, never in front of it or through it */
 #define GHOST_ALPHA -0.62f /* and semi-transparent (a constant alpha offset) */
+
+/* like the menu's icons: a second, a little larger and semi-transparent copy behind the first, then the case */
+static void
+draw_both(bscene* s, int model, float cx, float cy, float scale, const float rot[3], const bscene_sink* sink) {
+    const float back = GHOST_BACK * scale, far = (back - BSCENE_PANEL_Z) / -BSCENE_PANEL_Z; /* farther away: larger and farther out by that much, to look the same */
+    bscene_draw_model_alpha(s, model, 320.0f + (cx - 320.0f) * far, 240.0f + (cy - 240.0f) * far, scale * GHOST_SCALE * far, rot, GHOST_ALPHA, back, sink);
+    bscene_draw_model(s, model, cx, cy, scale, rot, sink);
+}
 
 static void
 draw_item(const bcase* c, const bcase_item* it, bscene* s, float cx, float cy, float size_px, bcase_bind_fn bind, void* user,
@@ -98,9 +106,7 @@ draw_item(const bcase* c, const bcase_item* it, bscene* s, float cx, float cy, f
         bind(user, it->tag);
     }
     float scale = size_px * (-BSCENE_PANEL_Z / 4000.0f) / BMODEL_CASE_HEIGHT;
-    /* like the menu's icons: a second, a little larger and semi-transparent copy behind the first */
-    bscene_draw_model_alpha(s, it->model, cx, cy + it->y, scale * GHOST_SCALE, rot, GHOST_ALPHA, GHOST_BACK * scale, sink);
-    bscene_draw_model(s, it->model, cx, cy + it->y, scale, rot, sink);
+    draw_both(s, it->model, cx, cy + it->y, scale, rot, sink);
 }
 
 void
@@ -121,6 +127,5 @@ bcase_draw_posed(const bcase* c, bscene* s, float cx, float cy, float size_px, c
     }
     float r[3] = {rot[0], rot[1], rot[2]};
     float scale = size_px * (-BSCENE_PANEL_Z / 4000.0f) / BMODEL_CASE_HEIGHT;
-    bscene_draw_model_alpha(s, it->model, cx, cy, scale * GHOST_SCALE, r, GHOST_ALPHA, GHOST_BACK * scale, sink);
-    bscene_draw_model(s, it->model, cx, cy, scale, r, sink);
+    draw_both(s, it->model, cx, cy, scale, r, sink);
 }

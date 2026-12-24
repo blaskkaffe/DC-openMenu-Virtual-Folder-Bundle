@@ -1125,6 +1125,46 @@ test_models(const bios_rom* rom) {
         CHECK(total <= 330); /* budget: about what the main screen icons use (234 to 486 triangles) */
         if (bmodel_case_single(id) == BMODEL_CASE_WHITE || bmodel_case_single(id) == BMODEL_CASE_PAL || bmodel_case_single(id) == BMODEL_CASE_DARK || bmodel_case_single(id) == BMODEL_CASE_CLEAR_WHITE || bmodel_case_single(id) == BMODEL_CASE_CLEAR_BLACK) {
             CHECK(front_tris == 2 && back_tris == 2); /* one picture slot on the front, one on the back */
+            /* a closed skin: every edge belongs to two triangles, once in each direction, so there are no gaps, no corner in the middle of an edge and
+             * nothing inside; and nothing lies on top of another face (a line through the case meets it twice) */
+            int open_edges = 0, layers = 0;
+            nj_vec3 tv[200][3];
+            int nt = 0;
+            for (int p = 0; p < m->npolys; p++) {
+                for (int t = 0; t < m->polys[p].ntris && nt < 200; t++, nt++) {
+                    for (int k = 0; k < 3; k++) {
+                        tv[nt][k] = m->verts[m->polys[p].corners[t * 3 + k].idx].pos;
+                    }
+                }
+            }
+            for (int t = 0; t < nt; t++) {
+                for (int k = 0; k < 3; k++) {
+                    int there = 0;
+                    for (int q = 0; q < nt; q++) {
+                        for (int j = 0; j < 3; j++) {
+                            there += !memcmp(&tv[t][k], &tv[q][(j + 1) % 3], sizeof(nj_vec3)) && !memcmp(&tv[t][(k + 1) % 3], &tv[q][j], sizeof(nj_vec3));
+                        }
+                    }
+                    open_edges += there != 1;
+                }
+            }
+            for (int y = -45; y <= 45; y++) {
+                for (int x = -52; x <= 52; x++) {
+                    const float px = (float)x * 0.1003f + 0.0137f, py = (float)y * 0.1007f + 0.0291f;
+                    int hits = 0;
+                    for (int t = 0; t < nt; t++) {
+                        int in = 0;
+                        for (int k = 0; k < 3; k++) {
+                            const nj_vec3 a = tv[t][k], b = tv[t][(k + 1) % 3];
+                            in += (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x) > 0.0f ? 1 : -1;
+                        }
+                        hits += in == 3 || in == -3;
+                    }
+                    layers += hits != 2;
+                }
+            }
+            CHECK(open_edges == 0);
+            CHECK(layers == 0);
         } else {
             CHECK(front_tris == 0 && back_tris == 0);
         }

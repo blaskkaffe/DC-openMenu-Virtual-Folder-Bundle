@@ -1015,15 +1015,6 @@ pack4444_dither_rgb(const uint8_t* rgb, int x, int y) {
     return (unsigned short)out;
 }
 
-/* pack4444_dither with an alpha (0..1). */
-static unsigned short
-pack4444_dither_a(float r, float g, float b, float a, int x, int y) {
-    const unsigned short c = pack4444_dither(r, g, b, x, y);
-    unsigned al = (unsigned)(a * 15.0f + 0.5f);
-    al = al > 15u ? 15u : al;
-    return (unsigned short)((c & 0x0FFFu) | al << 12);
-}
-
 /* The cases' fronts and backs for a game without box art, from the BIOS's own disc picture (it has the stacked Dreamcast logo with the
  * word under the swirl): the front is the disc's blue (PAL) or red (NTSC) with the logo in white, the back is white with the logo in its
  * own colours. 128 x 128, the logo's width is `frac` of the picture. */
@@ -1182,7 +1173,7 @@ pill_texture(void) {
     const float pt = (61.5f - 25.5f) * ppm_y;
     for (int y = 0; y < H; y++) {
         for (int x = 0; x < W; x++) {
-            float r = 47, g = 86, b = 175; float cov = 0.0f; /* the pill: the bar's blue a little lighter; the rest of the picture is clear (the bar's face under it is plain) */
+            float r = 47, g = 86, b = 175; float cov = 0.0f; /* the pill: the bar's blue a little lighter */
             const float fx = (float)x + 0.5f, fy = (float)y + 0.5f;
             {
                 /* the pill: the menu's "1-4 Players" banner turned to read upwards: a rectangle 7.25 x 51 mm whose top right and bottom left corners
@@ -1218,10 +1209,13 @@ pill_texture(void) {
             if (a > cov) {
                 cov = a;
             }
-            px[y * W + x] = pack4444_dither_a(r, g, b, cov, x, y);
+            /* on the case's own blue (bios_models.c, PAL_BLUE), as the plain faces beside it have it: 5, 6 and 5 bits, or its colour would be another one */
+            r = 0x2A + (r - 0x2A) * cov, g = 0x4D + (g - 0x4D) * cov, b = 0x9C + (b - 0x9C) * cov;
+            px[y * W + x] = (unsigned short)((unsigned)(r * 31.0f / 255.0f + 0.5f) << 11 | (unsigned)(g * 63.0f / 255.0f + 0.5f) << 5 | (unsigned)(b * 31.0f / 255.0f + 0.5f));
         }
     }
     upload_argb4444(px, W, H, &pill_tex);
+    pill_tex.fmt = PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED;
     free(px);
     free(logo);
     return pill_tex.valid ? &pill_tex : NULL;
