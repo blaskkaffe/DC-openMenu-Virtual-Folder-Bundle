@@ -549,8 +549,8 @@ def build_idle(args, frames, bg_bits):
     return swirl
 
 # The models the menu can show on the VMU: the main menu's icons, the Settings rows' (digits
-# included; their clock, 45, is shown as the alarm clock, 3), the File screen's cards and empty socket. The rest would only make the program bigger.
-USED = [1, 2, 3, 4, 5, 16, 17] + list(range(21, 31)) + [43, 44, 46, 61] + list(range(62, 70))
+# included; their clock, 44, is shown as the alarm clock, 3), the File screen's cards and empty socket. The rest would only make the program bigger.
+USED = [1, 2, 3, 4, 5, 16, 17] + list(range(21, 31)) + [43, 45, 46, 61] + list(range(62, 70))
 # openMenu's own models (bios_models.h, BMODEL_BASE + n), as bios_engine/tools/bmodel_obj writes them
 BUILTIN = {0x100: 'phone', 0x101: 'globe', 0x102: 'case_white', 0x105: 'podium'}
 # their materials that are drawn dark: the land of the globe, the picture on the case
