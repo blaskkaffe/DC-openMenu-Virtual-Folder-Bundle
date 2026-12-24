@@ -490,7 +490,7 @@ CD player). Y stars the station, X opens More (full screen visualizer, which one
   `tools/sh4_cost`'s model) and writes 16 bit sound into the last two channels' ring of 0.7 s (`backend/aica_pair.c`, which bgm.c uses as well: one
   of the two plays). It starts with 2.5 s received, connects again by itself, and stops cleanly instead of repeating when the network is late.
 - `backend/radio_proto.c`: redirects, M3U and PLS answers, chunked bodies, the song titles (`Icy-MetaData`).
-- Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 32 of them; 29 are the ones dcplaya has: enfilade's 3D set (tunnel, city, halo,
+- Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 35 of them; 29 are the ones dcplaya has: enfilade's 3D set (tunnel, city, halo,
   pulse, ridges, galaxy, helix) and his 18 flat ones, and Benjamin Gerard's and Vincent Penne's landscape (fftvlr), pipe (hyperpipe), objects
   (lpo) and flight (fime). Written anew after them, not copied: dcplaya's draw through its own library and load models; Objects and Flight use
   shapes made here. Left/Right the next one, X lets them change every 40 s, A play/stop, L/R stations, Up/Down volume, START the list over the
@@ -509,7 +509,10 @@ CD player). Y stars the station, X opens More (full screen visualizer, which one
   the BIOS's water back into space by their 1/w and turns them the same way, the clouds go), then the middle sinks and the water is the wall of
   the tunnel; and back again, 8 s each way. The wall of 31 is the BIOS's picture over the ground's colour in the BIOS's own mixture, the ground
   as the PVR's offset colour. The far end of all tunnels is closed and has the deep's colour (`deep`, `tube_end`): the ground's in 31, a dark one
-  in 32 and in Tunnel. About 4 ms. Falling things (6) are the BIOS's controller, memory card and CD: turning a model costs 1.5 ms, so there are six poses, three
+  in 32 and in Tunnel. About 4 ms. Water pulse (33) and Water helix (34, `blob_draw`): the water is drawn in
+  to its middle (`rv_water.gather`), swells up, lifts off as a floating blob over the ripples, and grows Pulse's spikes (the bass swells it) or
+  winds into a helix of two ridges; after half a minute it is round again and falls back. Its picture is the BIOS's, by the skin's slope, so it
+  looks as if one saw through it. Water, all of them (35): tunnel, pulse and helix in turns. Falling things (6) are the BIOS's controller, memory card and CD: turning a model costs 1.5 ms, so there are six poses, three
   turned per frame, that the 15 things share (`vs_set_scene`, about 9 ms).
 - Not possible: https stations, AAC, Ogg. The screen says which.
 - Tests: `test/radio_test.c` and `test/radio_vis_test.c` (CI), `test/radio_play_test.sh` (the real player with real sockets against `test/radio_server.py`, a simulated sound

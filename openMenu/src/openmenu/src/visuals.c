@@ -169,6 +169,7 @@ vs_background(void) {
 static struct {
     float sky, sea; /* how much of each */
     float over, c, s;
+    float in; /* the water drawn in: its size */
     const bscene_sink* out;
 } look;
 
@@ -183,8 +184,9 @@ look_at(const bscene_vtx* v, bscene_vtx* t, int n) {
     for (int i = 0; i < n; i++) {
         t[i] = v[i];
         t[i].argb = (v[i].argb & 0x00FFFFFFu) | ((v[i].argb >> 24) * k >> 8) << 24;
-        if (look.over > 0) {
-            const float w = 1.0f / v[i].invw, x = (v[i].x - 320.0f) * w, y = (240.0f - v[i].y) * w * (1.0f / LENS) - SEA_Y, z = -w - SEA_Z;
+        if (look.over > 0 || (look.in < 1 && v[0].y >= 240.0f)) {
+            const float in = v[0].y < 240.0f ? 1.0f : look.in;
+            const float w = 1.0f / v[i].invw, x = (v[i].x - 320.0f) * w * in, y = ((240.0f - v[i].y) * w * (1.0f / LENS) - SEA_Y) * in, z = (-w - SEA_Z) * in;
             const float y1 = y * look.c - z * look.s + SEA_Y * (1.0f - look.over), z1 = y * look.s + z * look.c + SEA_Z;
             t[i].invw = -1.0f / z1;
             t[i].x = 320.0f + x * t[i].invw;
@@ -218,11 +220,12 @@ look_strip(void* user, const bscene_vtx* v, int n, bscene_texref tex) {
 /* What the visualizer wants, as far as it is there (`shown`) */
 static void
 wanted(int full, rv_water* w) {
-    *w = (rv_water){0, 1, 1};
+    *w = (rv_water){0, 1, 1, 0};
     if (loaded && (full || shown > 0)) {
         const float k = full ? 1.0f : shown;
         rv_over_water(w);
         w->over *= k;
+        w->gather *= k;
         w->sky = 1.0f - k * (1.0f - w->sky);
         w->sea = 1.0f - k * (1.0f - w->sea);
     }
@@ -232,12 +235,13 @@ void
 vs_draw_waves(const dcbg_state* bg, int full, const bscene_sink* sink) {
     rv_water w;
     wanted(full, &w);
-    if (w.over <= 0 && w.sky > 0.996f && w.sea > 0.996f) {
+    if (w.over <= 0 && w.gather <= 0 && w.sky > 0.996f && w.sea > 0.996f) {
         bscene_draw_background(bg, sink);
     } else if (w.sky > 0.004f || w.sea > 0.004f) {
         bscene_sink s = *sink;
         look.out = sink;
         look.sky = w.sky, look.sea = w.sea, look.over = w.over;
+        look.in = 1.0f - 0.45f * w.gather;
         look.c = cosf(w.over * SEA_TILT), look.s = sinf(w.over * SEA_TILT);
         s.triangle = look_triangle;
         s.strip = sink->strip ? look_strip : NULL;

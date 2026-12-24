@@ -278,8 +278,8 @@ int main(int argc, char** argv) {
     press("BUUUUUUUUUUUA"); frames(3); shot(argv[2], "b_favorites");
     press("B"); press("B"); rs.state = RADIO_FAILED; strcpy(rs.note, "Needs HTTPS: not possible here"); frames(130); shot(argv[2], "c_failed");
     if (argc > 3) { /* a third argument: from the ripples to the tunnel and back, for a film (number of the visualizer) */
-        rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDA"); frames(1660);
-        for (int i = 0; i < 260; i++) { char name[40]; frames(2); snprintf(name, sizeof(name), "flow_%03d", i); shot(argv[2], name); }
+        rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDA"); frames(argc > 5 ? atoi(argv[5]) : 1660);
+        for (int i = 0; i < (argc > 6 ? atoi(argv[6]) : 260); i++) { char name[40]; frames(2); snprintf(name, sizeof(name), "flow_%03d", i); shot(argv[2], name); }
         return 0;
     }
     /* the visualizers: each one twice */

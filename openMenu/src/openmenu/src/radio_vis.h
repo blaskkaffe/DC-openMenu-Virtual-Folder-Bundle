@@ -20,6 +20,7 @@ void rv_start(int which);
  * straight down on it), and how much of the clouds and of the water there is. */
 typedef struct {
     float over, sky, sea;
+    float gather; /* the water drawn in to its middle: 0 as it is, 1 it has become the blob */
 } rv_water;
 void rv_over_water(rv_water* w);
 /* The colour of the ground behind the BIOS's water and the tint of its waves: what flows in the water's own colours has them. */

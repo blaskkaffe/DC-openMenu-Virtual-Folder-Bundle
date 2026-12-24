@@ -200,6 +200,7 @@ survey_vis(const bios_rom* rom, int which) {
     gfx_decal_override(RV_TEXLIST, gfx_wave_picture());
     gfx_set_autosort(1);
     rv_start(which);
+    for (int f = 0; f < 2400 && which >= 30; f++) rv_step(song + (f * 736) % (8192 - RV_SAMPLES), 44100, 1.0f / 60.0f); /* what the water turns into */
     for (int f = 0; f < 210; f++) {
         if (f >= 90) cost_mark();
         rv_step(song + (f * 736) % (8192 - RV_SAMPLES), 44100, 1.0f / 60.0f);
