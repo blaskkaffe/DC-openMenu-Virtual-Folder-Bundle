@@ -899,6 +899,47 @@ test_filescr_real(const bios_rom* rom) {
     fs_steps(&m, &fs, 60, BFS_KEY_A);
     CHECK(fs.state == 0 || fs.state == 1 || fs.state == 6 || fs.state == 7);
     bsurf_free_all();
+    /* the controllers above the cards: no memory card anywhere (no VMU), controllers on A, B and C, only A and C selectable */
+    {
+        bfs fp;
+        bmenu mp;
+        bmenu_init(&mp, rom, NULL);
+        memset(fsc_cards, 0, sizeof(fsc_cards));
+        bfs_init(&fp, &mp, NULL, fsc_cards);
+        fp.ports = 7;
+        fp.pads_ok = 5;
+        bfs_open(&fp);
+        fs_steps(&mp, &fp, 40, 0);
+        CHECK(fp.g_cursor == 8); /* BACK, no card to go to */
+        fs_steps(&mp, &fp, 2, BFS_KEY_UP);
+        CHECK(fp.g_cursor == 9); /* up from BACK reaches the first selectable controller */
+        fs_steps(&mp, &fp, 2, BFS_KEY_RIGHT);
+        CHECK(fp.g_cursor == 11); /* B is not selectable: skipped */
+        fs_steps(&mp, &fp, 2, BFS_KEY_RIGHT);
+        CHECK(fp.g_cursor == 11); /* D is not there */
+        fs_steps(&mp, &fp, 2, BFS_KEY_DOWN);
+        CHECK(fp.g_cursor == 8); /* no card: down goes to BACK */
+        fs_steps(&mp, &fp, 2, BFS_KEY_UP);
+        fs_steps(&mp, &fp, 2, BFS_KEY_A);
+        CHECK(bfs_pad_event(&fp) == 1);
+        fs_steps(&mp, &fp, 2, BFS_KEY_UP);
+        fp.warp = 2 + 9; /* the mouse on controller B (not selectable): nothing */
+        fs_steps(&mp, &fp, 3, 0);
+        CHECK(fp.g_cursor == 9);
+        fp.warp = 3 + 9; /* ... on C (selectable): the cursor goes there */
+        fs_steps(&mp, &fp, 3, 0);
+        CHECK(fp.g_cursor == 11);
+        fp.pads_ok = 0; /* none selectable: up from BACK stays */
+        fs_steps(&mp, &fp, 2, BFS_KEY_A);
+        CHECK(bfs_pad_event(&fp) == 0); /* A on a controller that stopped being selectable does nothing */
+        fs_steps(&mp, &fp, 2, BFS_KEY_UP);
+        fs_steps(&mp, &fp, 2, BFS_KEY_DOWN);
+        fs_steps(&mp, &fp, 2, BFS_KEY_UP);
+        fs_steps(&mp, &fp, 2, BFS_KEY_DOWN);
+        fs_steps(&mp, &fp, 2, BFS_KEY_UP);
+        CHECK(fp.g_cursor == 8);
+        bmenu_free(&mp);
+    }
     bmenu_free(&m);
 }
 
@@ -1125,7 +1166,11 @@ test_models(const bios_rom* rom) {
         }
         CHECK(total <= 330); /* budget: about what the main screen icons use (234 to 486 triangles) */
         if (bmodel_case_single(id) == BMODEL_CASE_WHITE || bmodel_case_single(id) == BMODEL_CASE_PAL || bmodel_case_single(id) == BMODEL_CASE_DARK || bmodel_case_single(id) == BMODEL_CASE_CLEAR_WHITE || bmodel_case_single(id) == BMODEL_CASE_CLEAR_BLACK) {
-            CHECK(front_tris == 2 && back_tris == 2); /* one picture slot on the front, one on the back */
+            const int list = bmodel_case_is_list(id); /* the game list's: open at the back, the spine a flat colour */
+            CHECK(front_tris == 2 && back_tris == (list ? 0 : 2)); /* one picture slot on the front, one on the back */
+            for (int p = 0; list && p < m->npolys; p++) {
+                CHECK(m->polys[p].tex != BMODEL_TEX_SPINE);
+            }
             /* a closed skin: every edge belongs to two triangles, once in each direction, so there are no gaps, no corner in the middle of an edge and
              * nothing inside; and nothing lies on top of another face (a line through the case meets it twice) */
             int open_edges = 0, layers = 0;
@@ -1164,8 +1209,8 @@ test_models(const bios_rom* rom) {
                     layers += hits != 2;
                 }
             }
-            CHECK(open_edges == 0);
-            CHECK(layers == 0);
+            CHECK(open_edges == (list ? 4 : 0));
+            CHECK(list || layers == 0);
         } else {
             CHECK(front_tris == 0 && back_tris == 0);
         }
@@ -1226,7 +1271,7 @@ test_case(const bios_rom* rom) {
     tally t = {0, 0, 0, 1e9f, -1e9f, 1e9f, -1e9f};
     bscene_sink sink = {&t, tally_tri, tally_text, NULL, NULL};
     bcase_draw(&c, &sc, 530.0f, 140.0f, 150.0f, NULL, NULL, &sink);
-    CHECK(t.tris > 20 && t.minx > 380.0f && t.maxx < 640.0f && t.miny > 20.0f && t.maxy < 260.0f);
+    CHECK(t.tris > 12 && /* the list case and its copy */ t.minx > 380.0f && t.maxx < 640.0f && t.miny > 20.0f && t.maxy < 260.0f);
     bscene_free(&sc);
 }
 

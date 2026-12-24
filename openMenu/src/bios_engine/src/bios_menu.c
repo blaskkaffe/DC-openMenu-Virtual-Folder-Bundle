@@ -186,6 +186,7 @@ static struct {
 static int twin_n, twin_vn, twin_overflow;
 static const bscene_sink* twin_out;
 
+/* a strip (or a triangle) to a sink: as a strip if it takes them */
 static void
 twin_send(const bscene_vtx* v, int n, bscene_texref tex) {
     if (twin_out->strip) {

@@ -31,6 +31,7 @@
 #include <bios_page.h>
 #include <backend/db_list.h>
 #include <kos/fs.h>
+#include <kos/thread.h>
 
 #include "clock.h"
 #include "clock_math.h"
@@ -53,6 +54,7 @@
 #include "ui_internet.h"
 #include <backend/gd_list.h>
 
+#include "ui_ctrl.h"
 #include "ui_files.h"
 #include "vmu_art.h"
 #include <bios_cdplayer.h>
@@ -65,7 +67,7 @@
 #include "video.h"
 #include "feature_badges.h"
 
-typedef enum { SCREEN_MAIN, SCREEN_GAMES, SCREEN_SETTINGS, SCREEN_DATETIME, SCREEN_FILE, SCREEN_MUSIC, SCREEN_INTERNET, SCREEN_RADIO } screen_t;
+typedef enum { SCREEN_MAIN, SCREEN_GAMES, SCREEN_SETTINGS, SCREEN_DATETIME, SCREEN_FILE, SCREEN_MUSIC, SCREEN_INTERNET, SCREEN_RADIO, SCREEN_CTRL } screen_t;
 
 /* The BIOS runs its logic at a fixed 60 steps per second and catches up when a frame takes
  * longer; the animations were written for that rate. */
@@ -151,6 +153,8 @@ static int have_meta;               /* META.DAT loaded: players, VMU blocks */
 static bcdplayer cdp;                 /* the Music screen: the BIOS CD player, its buttons do nothing yet */
 static bdt dtedit;                    /* the date and time editor */
 static int about_open;                /* the About box over the settings */
+static int credits_open;              /* the Credits box over the settings */
+static int credits_top;               /* its first line shown */
 static int saved_page_cursor, saved_page_top;
 static const bios_rom* g_rom;
 static mouse_t pointer;
@@ -173,7 +177,7 @@ static int options_row;
 static void draw_options(void);
 static int notice_frames;
 static char fps_text[40];
-static int show_debug; /* fps, triangles and the BIOS/sound line: X on the main menu switches them on and off */
+static int show_debug; /* the fps / timing overlay and its log page: no longer switched on from the main menu (always 0) */
 static uint64_t build_us_sum;
 static uint64_t phase_us[3]; /* begin frame, background, everything else drawn (summed per second) */
 static uint64_t sync_us_sum;
@@ -323,6 +327,14 @@ static const gd_item* gcase_prev_item;
 /* The titles of the games the cases show, for their spines: the new case's and the one flying out (both are drawn while they fly) */
 static char case_title[64], case_title_old[64];
 static char case_tag[16], case_tag_old[16];
+
+/* a sink that takes nothing (models built at start-up without their pictures) */
+static void
+nothing_tri(void* user, const bscene_vtx v[3], bscene_texref tex) {
+    (void)user;
+    (void)v;
+    (void)tex;
+}
 
 static void
 case_bind(void* user, const char* tag) {
@@ -590,6 +602,16 @@ games_sync(void) {
         gfx_art_bind_row(s, serial, serial[0] ? serial_is_pal(serial) : console_is_pal());
     }
     blist_sync(&glist);
+    { /* resting on a game: its full case for the information screen (Y) is got ready meanwhile, a step a frame (the spine label,
+       * the back cover), so opening Y makes nothing in its first frame */
+        static int rest_cursor = -1, rest;
+        const int c = uil_cursor();
+        rest = c == rest_cursor ? rest + 1 : 0;
+        rest_cursor = c;
+        if (!viewer_open && rest > 20 && gcase.cur.active && case_tag[0]) {
+            gfx_case_prepare(gcase.cur.model, case_tag, case_title);
+        }
+    }
 }
 
 /* The five buttons along the bottom (the CD player's, without their pictures) are the list's controls: X or Right from the
@@ -1231,12 +1253,14 @@ fi_get(int key, int* pw, int* ph) {
     return fi_made[key] ? fi_id[key] : -1;
 }
 
+/* All the small icons, made once at start-up and kept (about 20 pictures of at most 64 x 64): a new game in the list only draws
+ * them (making a game's icons again cost one to three milliseconds each time the cursor moved on) */
 static void
-fi_free_all(void) {
+fi_prewarm(void) {
     for (int k = 0; k < FB_COUNT; k++) {
-        if (fi_made[k]) {
-            gfx_dyn_free(fi_id[k]);
-            fi_made[k] = 0;
+        int pw, ph;
+        if (feature_icons[k].px) {
+            fi_get(k, &pw, &ph);
         }
     }
 }
@@ -1268,11 +1292,6 @@ fi_label(int key) {
  * returns its height (0 when the game has nothing to show). The icons shrink only if even two rows are not enough. */
 static float
 draw_feature_strip(const gd_item* cur, float x, float y, float w, int full) {
-    static const gd_item* last;
-    if (cur != last) {
-        fi_free_all();
-        last = cur;
-    }
     struct db_item* meta = NULL;
     if (!cur || uil_is_folder(cur) || !cur->product[0] || !have_meta || db_get_meta(cur->product, &meta) || !meta) {
         return 0.0f;
@@ -1470,7 +1489,7 @@ handle_viewer(button_t b) {
     }
 }
 
-#define POPUP_X 120.0f
+#define POPUP_X 120.0f /* centred on the screen */
 #define POPUP_W 400.0f
 #define POPUP_ROWS 8
 
@@ -1480,7 +1499,8 @@ static uint32_t
 screen_accent(void) {
     switch (screen) {
         case SCREEN_GAMES: return BMENU_ACCENT_PLAY;
-        case SCREEN_FILE: return BMENU_ACCENT_FILE;
+        case SCREEN_FILE:
+        case SCREEN_CTRL: return BMENU_ACCENT_FILE;
         case SCREEN_MUSIC:
         case SCREEN_INTERNET:
         case SCREEN_RADIO: return BMENU_ACCENT_MUSIC;
@@ -1500,7 +1520,7 @@ popup_rows_y(int rows) {
     return 240.0f - panel_h / 2.0f + 50.0f;
 }
 
-/* A BIOS-style popup list: title, a few rows with the selected one highlighted, a hint line. */
+/* A BIOS-style popup list: title, a few rows with the selected one highlighted, its buttons at the bottom. */
 static void
 draw_popup(const char* title, const char* hint, int count, int sel, popup_name_fn name, popup_dim_fn dim) {
     char line[64];
@@ -1820,6 +1840,77 @@ draw_about(void) {
     gfx_set_on_top(GFX_TOP_NONE);
 }
 
+/* ---- Credits (Settings > Other > Credits): who this menu is built on, Derek Pascarella (ateam) first. Up / Down scroll. ---- */
+static const struct {
+    char head; /* a name (white) or what they did (grey) */
+    const char* text;
+} credits_lines[] = {
+    {1, "Derek Pascarella (ateam)"},
+    {0, "openMenu Virtual Folder Bundle,"},
+    {0, "which this menu is a fork of:"},
+    {0, "virtual folders, the Card"},
+    {0, "Manager, Dreamcast Now!,"},
+    {0, "Serial VMU, multi-disc games,"},
+    {0, "recently played and much more"},
+    {1, "mrneo240 (Hayden Kowalchuk)"},
+    {0, "the original openMenu"},
+    {1, "megavolt85"},
+    {0, "new features"},
+    {1, "sbstnc"},
+    {0, "the Docker development setup"},
+    {1, "Sonik"},
+    {0, "GD MENU Card Manager"},
+    {1, "darc"},
+    {0, "Redump2CDI"},
+    {1, "The Dreamcast scene"},
+    {0, "GDEMU, KallistiOS, VM2,"},
+    {0, "VMU Pro, USB4Maple, Pico2Maple,"},
+    {0, "DreamPi, Dreamcast Now!, DCNET,"},
+    {0, "Bleem!, Bloom, and everyone"},
+    {0, "who documented the BIOS"},
+    {1, "enfilade, dcplaya"},
+    {0, "radio stations, visualizers"},
+    {1, "lieff"},
+    {0, "minimp3, the radio's decoder"},
+    {1, "Testers of the original"},
+    {0, "NO HXRO, SEGA RPG FAN, Kanji,"},
+    {0, "agarpac, null, Ade, NeoGohan,"},
+    {0, "pipporamone, Tongara,"},
+    {0, "Chris Daioglou,"},
+    {0, "Retro Repair Corner, Farkus,"},
+    {0, "FMRad10, Colin L.,"},
+    {0, "PlayerGameSK, Virtua Shenmue,"},
+    {0, "Nachosonic, Patrick Graham,"},
+    {0, "onlycodered, Hass, RazorX"},
+    {1, "This version: blaskkaffe"},
+};
+#define CREDITS_N ((int)(sizeof(credits_lines) / sizeof(credits_lines[0])))
+#define CREDITS_ROWS 8
+#define CREDITS_X 90.0f
+#define CREDITS_W 460.0f
+#define CREDITS_Y 92.0f /* the title's line */
+
+static void
+draw_credits(void) {
+    const float h = (float)(CREDITS_ROWS + 2) * GFX_LINE_H + 16.0f;
+    bscene_draw_panel(&menu.scene, CREDITS_X - 10.0f, CREDITS_Y - 18.0f, CREDITS_W + 20.0f, h + 20.0f, screen_accent(), gfx_sink());
+    gfx_text("Credits", CREDITS_X + 16.0f, CREDITS_Y, 0.7f, 0xFFFFFFFFu, 1);
+    const float rows_y = CREDITS_Y + (float)GFX_LINE_H + 6.0f;
+    for (int i = 0; i < CREDITS_ROWS && credits_top + i < CREDITS_N; i++) {
+        const int k = credits_top + i;
+        const int head = credits_lines[k].head;
+        gfx_text(credits_lines[k].text, CREDITS_X + (head ? 16.0f : 32.0f), rows_y + (float)i * GFX_LINE_H, 0.7f,
+                 head ? 0xFFFFFFFFu : 0xFFB0B0B0u, head);
+    }
+    /* the scroll bar on the right */
+    const float bar_h = (float)CREDITS_ROWS * GFX_LINE_H;
+    const float th = bar_h * (float)CREDITS_ROWS / (float)CREDITS_N;
+    const float ty = rows_y + (bar_h - th) * (float)credits_top / (float)(CREDITS_N - CREDITS_ROWS);
+    gfx_rect(CREDITS_X + CREDITS_W - 12.0f, rows_y, 4.0f, bar_h, 0.66f, 0x40FFFFFFu);
+    gfx_rect(CREDITS_X + CREDITS_W - 12.0f, ty, 4.0f, th, 0.67f, 0xC0FFFFFFu);
+    ub_line("Up/Down: Scroll  B: Back", CREDITS_X + 16.0f, rows_y + (float)CREDITS_ROWS * GFX_LINE_H + 2.0f, 0.7f, 0xFFA0A0A0u);
+}
+
 /* Draw `text` in the menu font at its own size, in at most `max_w` pixels: a longer text is cut and ends in "..". */
 static void
 text_fitted(const char* text, float x, float y, uint32_t color, float max_w) {
@@ -1877,6 +1968,10 @@ draw_settings_info(void) {
 
 static void
 draw_settings(void) {
+    if (credits_open) { /* a page of its own: the rows and their help would show through its panel */
+        draw_credits();
+        return;
+    }
     bpage_draw(&page, gfx_sink()); /* the green arrows for more rows above / below are part of it */
     {
         float tx, ty, tw, th; /* the scroll bar between the arrows */
@@ -2222,6 +2317,7 @@ log_label(void) {
         case SCREEN_MUSIC: return "cd player";
         case SCREEN_INTERNET: return "internet";
         case SCREEN_RADIO: return "radio";
+        case SCREEN_CTRL: return "controller";
     }
     return "?";
 }
@@ -2475,6 +2571,9 @@ draw_frame(void) {
         if (browse_open) {
             draw_browse();
         }
+    } else if (screen == SCREEN_CTRL) {
+        draw_background(gfx_sink());
+        uic_draw();
     } else if (screen == SCREEN_MUSIC) {
         draw_background(gfx_sink());
         bcd_draw(&cdp, gfx_sink());
@@ -2577,34 +2676,6 @@ open_cd_player(void) {
 static void
 handle_main(button_t b) {
     switch (b) {
-        case BTN_X:
-            show_debug = !show_debug;
-            if (!show_debug) {
-                debug_iso = 0;
-                bscene_cache_enable(1);
-            }
-            break;
-        case BTN_B:
-            if (show_debug) {
-                report_page = 1;
-                report_built = 0;
-                {
-                    /* the page's numbers as text on the serial port, so they need no photo */
-                    static char text[2800];
-                    char info[40];
-                    snprintf(info, sizeof(info), "%s %s", console_is_pal() ? "PAL" : "NTSC",
-                             sf_aspect[0] == ASPECT_WIDE ? "16:9" : "4:3");
-                    dbglog_text(text, sizeof(text), info);
-                    serial_log_block("log", text);
-                }
-            }
-            break;
-        case BTN_Y:
-            if (show_debug) {
-                debug_iso = (debug_iso + 1) % ISO_MODES;
-                bscene_cache_enable(debug_iso != 6); /* 6: every object is transformed, lit and projected every frame */
-            }
-            break;
         case BTN_UP:
             if (bmenu_move(&menu, BMENU_UP)) sound_sfx(BAUDIO_SFX_CURSOR);
             break;
@@ -2652,7 +2723,6 @@ handle_main(button_t b) {
             } else if (menu.selected == ICON_SETTINGS) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 uis_snapshot();
-                uis_refresh_devices();
                 bpage_open(&page, &menu, uis_count());
                 page.pal = console_is_pal();
                 settings_popup = 0;
@@ -3891,7 +3961,7 @@ bench_apply(const bench_cmd* c) {
         char line[64];
         snprintf(line, sizeof(line), "forced back to the main menu from %s", log_label());
         serial_log_block("bench", line);
-        recent_open = options_open = viewmenu_open = viewer_open = settings_popup = about_open = report_page = vmu_menu_open = 0;
+        recent_open = options_open = viewmenu_open = viewer_open = settings_popup = about_open = credits_open = report_page = vmu_menu_open = 0;
         if (browse_open) {
             close_browse();
         }
@@ -3934,6 +4004,19 @@ handle_settings(button_t b) {
     if (about_open) {
         if (b == BTN_A || b == BTN_B || b == BTN_START) {
             about_open = 0;
+            sound_sfx(BAUDIO_SFX_CANCEL);
+        }
+        return;
+    }
+    if (credits_open) {
+        if (b == BTN_UP && credits_top > 0) {
+            credits_top--;
+            sound_sfx(BAUDIO_SFX_CURSOR);
+        } else if (b == BTN_DOWN && credits_top < CREDITS_N - CREDITS_ROWS) {
+            credits_top++;
+            sound_sfx(BAUDIO_SFX_CURSOR);
+        } else if (b == BTN_A || b == BTN_B || b == BTN_START) {
+            credits_open = 0;
             sound_sfx(BAUDIO_SFX_CANCEL);
         }
         return;
@@ -3990,6 +4073,10 @@ handle_settings(button_t b) {
             } else if (uis_action(row) == UIS_ACTION_ABOUT) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 about_open = 1;
+            } else if (uis_action(row) == UIS_ACTION_CREDITS) {
+                sound_sfx(BAUDIO_SFX_ENTER);
+                credits_top = 0;
+                credits_open = 1;
             } else if (uis_action(row) == UIS_ACTION_VMUCLOCK) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 uis_run(row);
@@ -4058,7 +4145,7 @@ apply_hover(void) {
         files_over = popup_sel >= 0; /* for the VMU menu: a click outside its rows does nothing */
         return;
     }
-    if (about_open) {
+    if (about_open || credits_open) {
         return;
     }
     switch (screen) {
@@ -4135,7 +4222,8 @@ vmu_icon(void) {
 
     switch (screen) {
         case SCREEN_GAMES: return icon_model[ICON_PLAY];
-        case SCREEN_FILE: return icon_model[ICON_FILE];
+        case SCREEN_FILE:
+        case SCREEN_CTRL: return icon_model[ICON_FILE];
         case SCREEN_MUSIC:
         case SCREEN_RADIO: return icon_model[ICON_MUSIC];
         case SCREEN_SETTINGS:
@@ -4154,6 +4242,14 @@ ui_bios_run(const bios_rom* rom) {
         return -1;
     }
     dbglog_boot("gfx", (unsigned)timer_ms_gettime64());
+    /* With the Internet icon: the expansion port (modem, broadband or LAN adapter) is probed now, on its worker, while the start-up
+     * loads; it is waited for before the first frame. Probed when the Internet screen first opened, it made that screen stutter for
+     * half a second (the modem's resets and self test). */
+    dcnow_device_t boot_probe = DCNOW_DEV_NONE;
+    const int probe_now = sf_dcnow[0] != DCNOW_OFF;
+    if (probe_now) {
+        dcnow_detect_device_async(&boot_probe);
+    }
 
     gfx_load_logo("/cd/LOGO.PVR"); /* optional replacement of the Dreamcast logo */
     gfx_load_logo_texts(); /* the letters of the online logos, made from the embedded masks */
@@ -4193,7 +4289,25 @@ ui_bios_run(const bios_rom* rom) {
     dbglog_boot("warm2", (unsigned)timer_ms_gettime64());
     gfx_preload_art_index();
     dbglog_boot("art", (unsigned)timer_ms_gettime64());
+    gfx_prewarm_case_pictures();
+    fi_prewarm();
+    { /* the cases' models: the game list's with their textures (made above), the information screen's geometry only (their spine,
+       * back and inner label pictures are made when that screen shows them: making every kind's spine now would keep 160 KB each) */
+        static const float still[3] = {0.0f, 0.0f, 0.0f};
+        static const bscene_sink none = {NULL, nothing_tri, NULL, NULL};
+        for (int id = BMODEL_CASE_WHITE; id < BMODEL_END; id++) {
+            if (id != BMODEL_PODIUM) {
+                bscene_draw_model(&menu.scene, id, 320.0f, 240.0f, 1.0f, still, bmodel_case_is_list(id) ? gfx_warm_sink() : &none);
+            }
+        }
+    }
+    dbglog_boot("cases", (unsigned)timer_ms_gettime64());
     clock_extender_tick();
+
+    for (int i = 0; probe_now && i < 150 && !dcnow_detect_device_async(&boot_probe); i++) {
+        thd_sleep(10); /* the probe's end (at most 1.5 s more; it ran while the start-up loaded) */
+    }
+    dbglog_boot("probe", (unsigned)timer_ms_gettime64());
 
     /* Cover the first frames (texture uploads) with the start colour so nothing pops in. */
     for (int i = 0; i < 3; i++) {
@@ -4349,6 +4463,13 @@ ui_bios_run(const bios_rom* rom) {
                 bmenu_show_main(&menu, ICON_MUSIC);
                 open_cd_player();
             }
+        } else if (screen == SCREEN_CTRL) {
+            if (uic_handle(b)) { /* left the controller screen: back to the card grid */
+                uif_open(&menu);
+                uif_set_pal(console_is_pal());
+                vmu_menu_open = 0;
+                screen = SCREEN_FILE;
+            }
         } else if (screen == SCREEN_INTERNET) {
             if (b == BTN_A && pointer.clicked) {
                 b = uin_click(pointer_screen_x(), (float)pointer.y, b); /* a click on a popup's button: that button */
@@ -4420,6 +4541,20 @@ ui_bios_run(const bios_rom* rom) {
                 bmenu_show_main(&menu, ICON_FILE);
                 screen = SCREEN_MAIN;
             }
+            if (screen == SCREEN_CTRL) {
+                uic_step();
+            }
+        }
+        if (screen == SCREEN_FILE) {
+            int picked = uif_pad_picked(); /* A on a controller in the top row of the card grid: one hello to its controller unit */
+            if (picked) {
+                if (uic_open(&menu, picked - 1, console_is_pal())) {
+                    uif_set_pad_adapter(picked - 1, uic_adapter_name());
+                    screen = SCREEN_CTRL;
+                } else {
+                    sound_sfx(BAUDIO_SFX_ERROR); /* not a controller the editor knows: the sound alone, no notice line */
+                }
+            }
         }
 
         if (screen == SCREEN_SETTINGS) {
@@ -4428,6 +4563,8 @@ ui_bios_run(const bios_rom* rom) {
             bdt_sync(&dtedit);
         } else if (screen == SCREEN_FILE) {
             uif_sync();
+        } else if (screen == SCREEN_CTRL) {
+            uic_sync();
         } else if (screen == SCREEN_MUSIC) {
             bcd_sync(&cdp);
         } else if (screen == SCREEN_INTERNET) {
@@ -4446,7 +4583,7 @@ ui_bios_run(const bios_rom* rom) {
         }
         vmu_art_set_model(vmu_icon()); /* sent by vmu_art_tick(), inside online_tick() */
         /* the online engine: a game the DreamPi's phone page asked for starts only on the plain main menu or game list */
-        online_tick((screen == SCREEN_MAIN || screen == SCREEN_GAMES) && !recent_open && !settings_popup && !about_open &&
+        online_tick((screen == SCREEN_MAIN || screen == SCREEN_GAMES) && !recent_open && !settings_popup && !about_open && !credits_open &&
                     !viewer_open && !options_open && !viewmenu_open && !svmu_active() && !win_open());
         clock_extender_tick(); /* openMenu 1.7.1's Clock extender: one date write per run when it is on */
 

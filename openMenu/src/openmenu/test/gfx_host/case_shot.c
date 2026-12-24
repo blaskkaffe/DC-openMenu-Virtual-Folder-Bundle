@@ -16,11 +16,11 @@ int main(int argc, char** argv) {
     vbuf = aligned_alloc(32, 1 << 20); frags = calloc(640 * 480, sizeof(*frags)); frag_n = calloc(640 * 480, 1);
     gfx_init(&rom);
     bmenu_init(&menu, &rom, NULL);
-    static const int models[10] = {BMODEL_CASE_WHITE, BMODEL_CASE_DARK, BMODEL_CASE_PAL, BMODEL_CASE_CLEAR_WHITE, BMODEL_CASE_CLEAR_BLACK, BMODEL_CASE_WHITE_DOUBLE,
-                                   BMODEL_CASE_DARK_DOUBLE, BMODEL_CASE_PAL_DOUBLE, BMODEL_CASE_CLEAR_WHITE_DOUBLE, BMODEL_CASE_CLEAR_BLACK_DOUBLE};
-    static const char* const names[10] = {"white", "dark", "pal", "clearwhite", "clearblack", "white2", "dark2", "pal2", "clearwhite2", "clearblack2"};
+    static const int models[9] = {BMODEL_CASE_WHITE, BMODEL_CASE_DARK, BMODEL_CASE_PAL, BMODEL_CASE_CLEAR_WHITE, BMODEL_CASE_CLEAR_BLACK, BMODEL_CASE_WHITE_DOUBLE,
+                                   BMODEL_CASE_DARK_DOUBLE, BMODEL_CASE_CLEAR_WHITE_DOUBLE, BMODEL_CASE_CLEAR_BLACK_DOUBLE};
+    static const char* const names[9] = {"white", "dark", "pal", "clearwhite", "clearblack", "white2", "dark2", "clearwhite2", "clearblack2"};
     static const float pose[12][2] = {{0, 0}, {12, 28}, {-12, -28}, {10, 60}, {25, 85}, {-30, 40}, {10, 120}, {0, 180}, {-15, 215}, {15, 270}, {-20, 300}, {50, 335}};
-    for (int m = 0; m < 10; m++) for (int big = 0; big < 2; big++) for (by_triangle = 0; by_triangle < 2; by_triangle++) for (int fr = 0; fr < 3; fr++) {
+    for (int m = 0; m < 9; m++) for (int big = 0; big < 2; big++) for (by_triangle = 0; by_triangle < 2; by_triangle++) for (int fr = 0; fr < 3; fr++) {
         skip = 0; clock_us += 16683;
         gfx_model_bind_title("Turntable Test Game", "T-1");
         gfx_set_autosort(1); menu.hw_autosort = 1;

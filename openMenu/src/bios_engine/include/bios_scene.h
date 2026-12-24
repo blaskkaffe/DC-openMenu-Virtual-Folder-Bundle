@@ -146,6 +146,9 @@ void bscene_draw_object(bscene* s, const bvm_obj* obj, const bscene_sink* sink);
 #define BSCENE_PANE_ARGB 0xB2444479u
 #define BSCENE_PANEL_MODEL 39
 void bscene_draw_panel(bscene* s, float x, float y, float w, float h, uint32_t accent, const bscene_sink* sink);
+/* The same nearer the eye (z less far than BSCENE_PANEL_Z, the same size on screen): a popup over the game list, its case and its
+ * rows, which sit at the panel depth and in front of it (the PVR sorts by depth: a panel at the usual depth showed them through). */
+void bscene_draw_panel_z(bscene* s, float x, float y, float w, float h, uint32_t accent, float z, const bscene_sink* sink);
 
 /* The File screen's blue memory card plate (model 18, node 0 only: no free-blocks bar) fitted to the pixel rectangle x, y, w, h by moving its
  * corners apart, so the rim, bevel and translucency are the BIOS's own at any size. `z` is the (negative) view depth it is drawn at. */
@@ -181,6 +184,10 @@ uint32_t bscene_background_tint(void);
  * changing anything else a model's look depends on; bscene_cache_enable(0) turns the cache off. */
 void bscene_cache_clear(void);
 void bscene_cache_enable(int on);
+/* A new frame begins (gfx_begin_frame). A drawing state is kept only once it has been drawn in three frames in a row: an object
+ * whose motion loops (the same states every few frames) would otherwise fill the pool, and emptying it makes every object at
+ * rest be transformed again. Without calls every draw counts as the same frame. */
+void bscene_cache_next_frame(void);
 
 /* Translucent sorting. The BIOS lets the PVR sort its translucent polygons (auto-sort), so where the parts of a
  * model, or the two copies of a main-menu icon, overlap, the farther one is always blended first. The console build

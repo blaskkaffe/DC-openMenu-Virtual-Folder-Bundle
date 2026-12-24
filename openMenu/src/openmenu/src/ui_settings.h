@@ -14,7 +14,7 @@
 /* uis_count rows are the Settings list. The Internet screen's Settings page shows uis_net_count rows from uis_net_first on, with the
  * same calls (label, value, uis_change, uis_commit). */
 int uis_count(void);
-/* Look for a Pico2Maple (or other device with settings of its own) and read them; call before opening the Settings list, as the list grows by its rows. */
+/* Look for the devices some rows need (a VM2 or the like, a mouse); call before opening the Settings list. */
 void uis_refresh_devices(void);
 /* Rows come and go (Serial VMU, its slots, the VMU game ID): a row's lasting number, and where the row with that number is now, -1 when
  * it is hidden. After uis_set() / uis_change() the count and the cursor's place may be others. */
@@ -41,7 +41,7 @@ void uis_set(int row, int choice);
 const char* uis_value(int row);
 
 /* Rows that are not a choice but open something: the date and time editor, the About box. */
-enum { UIS_ACTION_NONE, UIS_ACTION_DATETIME, UIS_ACTION_ABOUT, UIS_ACTION_VMUCLOCK, UIS_ACTION_BENCH, UIS_ACTION_SAVELOAD };
+enum { UIS_ACTION_NONE, UIS_ACTION_DATETIME, UIS_ACTION_ABOUT, UIS_ACTION_VMUCLOCK, UIS_ACTION_BENCH, UIS_ACTION_SAVELOAD, UIS_ACTION_CREDITS };
 
 /* Run an action that does its work at once (the memory card clock); the result shows as the row value. */
 void uis_run(int row);

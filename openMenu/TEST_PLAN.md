@@ -20,7 +20,7 @@ Mark a line `[x]` when it passes, `[-]` with a note when it half works.
 - [ ] A card with: a folder tree, 10+ games, at least one multi-disc game (Compact mode), one PSX disc, a game without art, a browser disc,
       homebrew (type "other").
 - [ ] Settings used below: Game list > Game order / Serial VMU / Recently played; Settings > Internet > Online features On or Auto-connect,
-      Internet screen > Settings > Online time sync (a zone), Player list refresh; Clock and date > .beat time.
+      Settings > Clock and date > Online time sync (a zone); Internet screen > Settings > Player list refresh; Clock and date > .beat time.
 - [ ] Test on an NTSC-U console (orange swirl) and, if you can, a PAL one (blue swirl, region byte 2). Note the console and BIOS version.
 
 ## 2. Game list (the single box)
@@ -126,8 +126,8 @@ Features still open (see ROADMAP.md)
 
 ## Stutter at start and random frame drops
 
-Every frame longer than 1.5 refreshes is recorded from the first frame on (`dbglog_hitch`, no debug overlay needed). Open the debug log page
-(QR code, also sent over serial as `OM log`) and read the `HITCH` lines (the first 12 of 48 kept; `HITCH n total` is the count):
+Every frame longer than 1.5 refreshes is recorded from the first frame on (`dbglog_hitch`). The debug log page is no longer reachable from
+the main menu (the fps overlay is gone); use Settings > Other > Performance test, or bring the page back in a test build, and read and read the `HITCH` lines (the first 12 of 48 kept; `HITCH n total` is the count):
 `frame|ms|period|logic|build|wait|art|art_us|text|screen` in microseconds. Reading them:
 - many hitches in the first 5 s, `art_us` or `text` high: pictures and text built on first use (preload or spread them);
 - `logic` high: Auto-Connect, list build, VMU/SD access on the main thread (move to a thread or spread);
@@ -193,3 +193,34 @@ build_logo_variants / gfx_logo_badge) is the cause; if not, the cause is in the 
 - [ ] Main menu, Internet icon (globe): the globe sits behind the caption's pill (the pill is drawn over it), and the caption text stays still while the globe turns.
 - [ ] Settings: the VMU icon is centred in the icon column (as the lips and clock), and its row text is where the other rows' text is.
 - [ ] "Now!" / "CNET" are drawn with the logo polygon's own colour (grey 0xB4 shading, and its fade): same blue as the PAL swirl, no light border, same weight as "Dreamcast"; they slide in and fade with the bar when coming back from a menu.
+
+## File screen safety and the controller adapter (2026-11-27)
+- [ ] File: copy a save A1 -> A2, copy it again (overwrite question, "No" leaves it), delete it on A2; the other card is untouched. (Checked in flycast.)
+- [ ] File: start a delete, pull the card while the bar runs: "could not" message, the card is fine when put back.
+- [ ] File: "use full size" on a 200-block card gives 241 blocks; the saves on it still load in a game.
+- [ ] Serial VMU: back up, then check `OPENMENU/SAVES/<id>/` has SLOTn.VMU and no SLOTn.NEW left over.
+- [ ] File screen: up from the top card of a column selects its controller (lifted, plate "A / Controller"); left/right go between controllers; with no VMU anywhere, up from BACK reaches the first controller. Not reachable while a copy picks its destination.
+- [ ] iBlueControlMod: A on its controller opens the editor (pill says "iBlue" after). Type / Memory card / Rumble / Layout change on the adapter; Buttons page maps outputs; Save keeps them after power off, Undo goes back. Works with the port's memory card off (the DC API uses only the controller unit).
+- [ ] iBlue port set to Maracas: Joy-Con motion row; the page shows the man, his arms follow the Joy-Cons; poses count down.
+- [ ] Pico2Maple (unified firmware with the DC API): A opens its page: Display brightness / Flip display / Memory card icons / Memory card slot / Layout / Keyboard-mouse switch change on the device. WATCH: with the old p2m-mod 2.2 firmware a request on the controller unit once froze the pads (unified af1b852); check the pads keep working after A on a Pico2Maple with each firmware.
+- [ ] An official pad: A on it gives "No adapter on this port speaks the DC API", pads keep working.
+- [ ] Plain controllers/VMUs only: Settings opens without a pause, no adapter rows.
+
+## Popups and screens (2026-11-28)
+- [ ] Play: the sort popup, Recent, Favorites and the game options are in front of the list and readable (nothing of the list shows through).
+- [ ] Their bottom line shows oval A (red) and B (blue) buttons with the word beside each, as on the Internet screen.
+- [ ] Main menu: no fps overlay; X, B and Y on the main menu do nothing debug-related.
+- [ ] File screen: selecting a controller without a supported adapter and pressing A plays the error sound only (no text at the bottom).
+
+## Frame rate (2026-11-27, measured in flycast with the performance test; check on a console)
+- [ ] Main menu at rest: no hitch every second or so (the draw cache used to empty itself every 17 to 25 frames).
+- [ ] Main menu: moving between icons, and coming back from a screen (the icons fly in): smooth. In flycast the fly-in costs about 11 ms a frame (16 for the first two); on the console it is the screen most likely to drop frames.
+- [ ] Start-up: the menu still appears without a visible extra wait (the case and disc pictures are now made then).
+- [ ] Game list: the first open and scrolling one game at a time: no hitch (flycast: no dropped frame in either).
+- [ ] Game list card: the list case is the full case less its back: clean top and bottom edges, front picture, hinge, the spine side a flat colour of its label (PAL blue, black, clear white case white), double cases (NTSC only) with their middle gap; a PAL game of two discs has the regular PAL case. The small preview cases look the same. Y shows the full case with its spine, back and inner label pictures.
+- [ ] Information screen (Y): rest on a game a moment, then Y: no hitch (the full case's spine and back are made while the list rests).
+- [ ] Internet screen: opens and runs smoothly from the first frame (the expansion port is probed during start-up when the Internet icon is on); start-up is not noticeably longer.
+- [ ] Card Manager (Windows, Linux, macOS): Back and Spine columns beside Artwork: bold when the game has none, a click opens the artwork window on that picture; after Apply and Save the button changes.
+- [ ] Game information screen (Y) on a game without box art: opens without a pause.
+- [ ] Leaving Settings after a change: the save to the VMU takes a moment (left on the menu's thread on purpose, so a save is never cut short).
+- [ ] Settings > Other > Performance test on the console, with the serial cable: the results compared with flycast's.

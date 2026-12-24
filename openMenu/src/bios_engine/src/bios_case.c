@@ -1,4 +1,5 @@
 #include "bios_case.h"
+#include "bios_models.h"
 
 #include <math.h>
 #include <string.h>
@@ -106,7 +107,7 @@ draw_item(const bcase* c, const bcase_item* it, bscene* s, float cx, float cy, f
         bind(user, it->tag);
     }
     float scale = size_px * (-BSCENE_PANEL_Z / 4000.0f) / BMODEL_CASE_HEIGHT;
-    draw_both(s, it->model, cx, cy + it->y, scale, rot, sink);
+    draw_both(s, bmodel_case_list(it->model), cx, cy + it->y, scale, rot, sink); /* the list's own case: no spine or back picture (the information screen draws the full one) */
 }
 
 void

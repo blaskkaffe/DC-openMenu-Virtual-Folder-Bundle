@@ -340,7 +340,7 @@ earth, green land raised over blue sea, small stand), and the CD cases: white, d
 its faces, beside each other in a frame (`cface`), nothing on top of another and nothing inside. Do not stack layers a fraction of a millimetre apart again:
 the cases were made like that until 2026-12-24 (tray, label, clear shell), and sorted per triangle (`case_shot.sh`) the double cases lost their covers and the
 PAL and clear ones had frayed edges. The old build in Flycast showed the frayed edges, not the lost covers. The engine test checks that every edge belongs to two triangles and that nothing overlaps. The larger half transparent copy
-(`draw_both` in `bios_case.c`) lies 10 mm behind: only a rim of it shows. `test/gfx_host/case_shot.sh` draws all ten from twelve sides, sorted per pixel (the
+(`draw_both` in `bios_case.c`) lies 10 mm behind: only a rim of it shows. `test/gfx_host/case_shot.sh` draws all nine from twelve sides, sorted per pixel (the
 console) and per triangle (Flycast's default): both must look the same.
 The Play screen shows the PAL case for a game with a PAL serial, the white one for any other game and the dark one for an
 entry with no serial. Use the id as `bvm_obj.model` and also as its `texlist`; the scene draws them like ROM models.
@@ -551,13 +551,35 @@ and after. `OM bench begin` is written before each step so a crash dump or a han
 debug overlay is switched off for the test. `tools/serial_capture.py --bench <log>` makes a markdown report from a
 capture or a DreamPi log (leak check across the two runs, slow frames, crash location). Host test: `test/bench_test.c`.
 
-## Debug log page
+## Debug overlay (removed from the main menu)
 
-X on the main menu switches the debug overlay on (it stays on in the other menus). While it is on, every second's numbers
-(fps, triangles, sync/build/wait, gpu/ta time, vertices, headers, sort mode, phase times) are stored per screen and per Y
-mode (`dbglog.c`); the first second after a change is dropped, the following ones replace each other and the lowest fps is
-kept. B on the main menu (overlay on) opens the log page: a table to photograph, then (B again) a QR code (`qr.c`, byte
-mode, level L) with the same numbers as text, then B closes. A on the table clears the log.
+The fps overlay and its log page (X, then B on the main menu) are no longer reachable: the frame rate holds 60 fps and
+the buttons are free again. The code is kept (`show_debug` in ui_bios.c is always 0, `dbglog.c` still records every
+frame longer than 1.5 refreshes); numbers now come from the performance test above.
+
+## Frame rate work (2026-11)
+
+Measured frame by frame in flycast with the performance test (TEST builds that write the results to the A2 card).
+Result: no dropped frame in the main menu, game list, information screen (Y), file grid or Internet screen. Left: one
+frame when returning to the main menu from Settings or File (the scene build, about 13 ms) and one when opening a
+card's file page (logic about 7 ms plus its text).
+
+- Draw cache: a state is kept only after 3 frames in a row (`seen_before`, `SEEN_RUN`); the cache no longer empties
+  itself every 17 to 25 frames (the main menu's hitch). The CPU depth sort is a radix sort instead of `qsort`.
+- Case and disc pictures (`gfx.c`): hinge, spine base, spine text, generic cover and pill are made from tables, with
+  output byte-identical to before (host-compared). A spine uploads only the rows under its text. All of them, and the
+  feature icons, are made at start-up (`gfx_prewarm_case_pictures`, `fi_prewarm`).
+- Game list case: `BMODEL_LCASE_*` is the full case less its back triangles, with the spine drawn as a flat colour of
+  the case's spine label (PAL blue, black, white). Only the front picture is needed. The full case (spine and back
+  pictures) is made step by step while the list rests on a game (`gfx_case_prepare`), so Y opens without a hitch.
+- Internet screen: the expansion port is probed at start-up (after `gfx_init`, at most 1.5 s, boot mark `probe`) when
+  the Internet icon is on, so its first half second no longer stutters.
+- Twin replay (main menu fly-in) keeps strips instead of single triangles.
+
+## Popups in front of the game list
+
+`draw_popup` and `draw_window` (ui_bios.c) are drawn over everything by `gfx_set_on_top(GFX_TOP_POPUP)`, whatever the depth
+of the list, its case or the memory cards. Their button hints are the flat ovals of `ui_buttons.c`.
 
 ## Popup frame colours (rule)
 

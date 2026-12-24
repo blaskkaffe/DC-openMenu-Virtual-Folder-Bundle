@@ -188,26 +188,37 @@ static uint32_t cache_hash[CACHE_ENTRIES]; /* the entries' hashes side by side: 
 static int cache_entry_n;
 static int cache_disabled;
 
-/* Drawing states seen before: only a state that was drawn in the frame before too is kept. An object that moves every frame would only
- * fill the pool, and so would one that loops (the selected icon comes by the same states again a second or two later): the pool was full
- * every few hundred milliseconds then, and the frame that emptied it drew everything anew, long enough to miss a refresh. Keyed by the
- * state's hash, so objects built on the fly (panels, rows) count too. */
+/* Drawing states seen before: only a state drawn in three frames in a row is kept. One that changes every frame would only fill
+ * the pool, and so would a looping motion, whose states come back every few frames, or one that moves every other frame (the
+ * globe turning at 30 steps a second): each time the pool is full it is emptied, and everything at rest is transformed again.
+ * Keyed by the state's hash, so objects built on the fly (panels, rows) count too. */
 #define SEEN_SLOTS 512
+#define SEEN_RUN 3
 static struct {
-    uint32_t key; /* hash | 1, 0 = free */
-    uint32_t frame;
+    uint32_t key;   /* hash | 1, 0 = free */
+    uint32_t frame; /* the frame it was last drawn in */
+    uint32_t run;   /* in how many frames in a row, up to then */
 } seen[SEEN_SLOTS];
 static int seen_n;
-static uint32_t draw_frame_no; /* counts the backgrounds: one a frame on every screen */
+static uint32_t draw_frame;
+
+void
+bscene_cache_next_frame(void) {
+    draw_frame++;
+}
 
 static int
 seen_before(uint32_t hash) {
     uint32_t key = hash | 1u, i = (hash >> 1) & (SEEN_SLOTS - 1);
     for (;;) {
         if (seen[i].key == key) {
-            const uint32_t ago = draw_frame_no - seen[i].frame;
-            seen[i].frame = draw_frame_no;
-            return ago <= 1;
+            if (draw_frame == seen[i].frame + 1u) {
+                seen[i].run = seen[i].run < SEEN_RUN ? seen[i].run + 1u : SEEN_RUN;
+            } else if (draw_frame != seen[i].frame) {
+                seen[i].run = 1; /* not in the frame before: start counting again */
+            }
+            seen[i].frame = draw_frame;
+            return seen[i].run >= SEEN_RUN;
         }
         if (!seen[i].key) {
             break;
@@ -220,7 +231,8 @@ seen_before(uint32_t hash) {
         i = (hash >> 1) & (SEEN_SLOTS - 1);
     }
     seen[i].key = key;
-    seen[i].frame = draw_frame_no;
+    seen[i].frame = draw_frame;
+    seen[i].run = 1;
     seen_n++;
     return 0;
 }
@@ -447,8 +459,13 @@ bios_offset(uint32_t specular, float d) {
 
 void
 bscene_draw_panel(bscene* s, float x, float y, float w, float h, uint32_t accent, const bscene_sink* sink) {
+    bscene_draw_panel_z(s, x, y, w, h, accent, BSCENE_PANEL_Z, sink);
+}
+
+void
+bscene_draw_panel_z(bscene* s, float x, float y, float w, float h, uint32_t accent, float z, const bscene_sink* sink) {
     /* the model's corners sit at +-10 units; the panel is w/25 units half wide (decompile: panel_mesh_fit_rect) */
-    float units_per_px = -BSCENE_PANEL_Z / 4000.0f;
+    float units_per_px = -z / 4000.0f;
     bvm_obj o;
     memset(&o, 0, sizeof(o));
     o.active = 1;
@@ -456,11 +473,12 @@ bscene_draw_panel(bscene* s, float x, float y, float w, float h, uint32_t accent
     o.model = BSCENE_PANEL_MODEL;
     o.pos[0] = (x + w / 2.0f - 320.0f) * units_per_px;
     o.pos[1] = (240.0f - (y + h / 2.0f)) * units_per_px;
-    o.pos[2] = BSCENE_PANEL_Z;
-    o.scale_tw[0].cur = o.scale_tw[1].cur = o.scale_tw[2].cur = 1.0f;
+    o.pos[2] = z;
+    o.scale_tw[0].cur = o.scale_tw[1].cur = o.scale_tw[2].cur = -z / -BSCENE_PANEL_Z; /* the same size on screen at any depth */
     s->panel_on = 1;
-    s->panel_fx = w * units_per_px / 2.0f - 10.0f;
-    s->panel_fy = h * units_per_px / 2.0f - 10.0f;
+    /* in the model's own units (it is scaled by z / BSCENE_PANEL_Z): as at the panel depth */
+    s->panel_fx = w * (-BSCENE_PANEL_Z / 4000.0f) / 2.0f - 10.0f;
+    s->panel_fy = h * (-BSCENE_PANEL_Z / 4000.0f) / 2.0f - 10.0f;
     s->panel_accent = accent;
     unsigned saved = s->parts;
     s->parts = BSCENE_PART_MODEL;
@@ -1186,7 +1204,6 @@ draw_mesh(const dcbg_mesh* m, const dcbg_obj* o, const bscene_sink* sink) {
 
 void
 bscene_draw_background(const dcbg_state* bg, const bscene_sink* sink) {
-    draw_frame_no++;
     draw_mesh(&bg->swirl, &bg->swirl_obj, sink); /* object 0x120, drawn first (higher priority value) */
     draw_mesh(&bg->water, &bg->water_obj, sink); /* object 0x121 */
 }
@@ -1199,15 +1216,24 @@ typedef struct {
 } sort_tri;
 
 static sort_tri sort_buf[BSCENE_SORT_MAX];
-typedef struct {
-    float key;
-    int idx;
-} sort_key;
-
-static sort_key sort_keys[BSCENE_SORT_MAX];
+/* Each triangle's depth as a number whose unsigned order is the float order (sort_keyof), with the triangle's index, sorted
+ * by a stable radix sort (four passes of 8 bits): the same order as comparing the floats, ties in the order the triangles came
+ * in, without qsort's comparison calls (a few milliseconds a frame for the main menu's 2800 triangles on the SH4). */
+static uint32_t sort_k[2][BSCENE_SORT_MAX];
+static uint16_t sort_i[2][BSCENE_SORT_MAX];
 static int sort_n;
 static const bscene_sink* sort_out;
 static bscene_sink sort_sink;
+
+static uint32_t
+sort_keyof(float f) {
+    uint32_t u;
+    if (f == 0.0f) {
+        f = 0.0f; /* -0 sorts as +0, as the float comparison has them equal */
+    }
+    memcpy(&u, &f, sizeof(u));
+    return (u & 0x80000000u) ? ~u : (u | 0x80000000u);
+}
 
 static void
 sort_triangle(void* user, const bscene_vtx v[3], bscene_texref tex) {
@@ -1219,8 +1245,8 @@ sort_triangle(void* user, const bscene_vtx v[3], bscene_texref tex) {
     sort_tri* t = &sort_buf[sort_n];
     memcpy(t->v, v, sizeof(t->v));
     t->tex = tex;
-    sort_keys[sort_n].key = v[0].invw + v[1].invw + v[2].invw; /* larger 1/w = nearer */
-    sort_keys[sort_n].idx = sort_n;
+    sort_k[0][sort_n] = sort_keyof(v[0].invw + v[1].invw + v[2].invw); /* larger 1/w = nearer: far first */
+    sort_i[0][sort_n] = (uint16_t)sort_n;
     sort_n++;
 }
 
@@ -1230,16 +1256,6 @@ sort_text(void* user, const bvm_obj* obj, float x, float y, float invw) {
     if (sort_out->text) {
         sort_out->text(sort_out->user, obj, x, y, invw);
     }
-}
-
-static int
-sort_cmp(const void* a, const void* b) {
-    const sort_key* ka = (const sort_key*)a;
-    const sort_key* kb = (const sort_key*)b;
-    if (ka->key != kb->key) {
-        return ka->key < kb->key ? -1 : 1; /* far (small 1/w) first */
-    }
-    return ka->idx - kb->idx; /* same depth: keep the order they came in */
 }
 
 const bscene_sink*
@@ -1254,9 +1270,28 @@ bscene_sort_begin(const bscene_sink* out) {
 
 void
 bscene_sort_end(void) {
-    qsort(sort_keys, (size_t)sort_n, sizeof(sort_keys[0]), sort_cmp);
+    int from = 0;
+    for (int shift = 0; shift < 32; shift += 8) {
+        uint32_t count[257];
+        memset(count, 0, sizeof(count));
+        for (int i = 0; i < sort_n; i++) {
+            count[((sort_k[from][i] >> shift) & 255u) + 1]++;
+        }
+        if (sort_n == 0 || count[((sort_k[from][0] >> shift) & 255u) + 1] == (uint32_t)sort_n) {
+            continue; /* every key has the same byte here: nothing moves */
+        }
+        for (int b = 0; b < 256; b++) {
+            count[b + 1] += count[b];
+        }
+        for (int i = 0; i < sort_n; i++) {
+            const uint32_t d = count[(sort_k[from][i] >> shift) & 255u]++;
+            sort_k[1 - from][d] = sort_k[from][i];
+            sort_i[1 - from][d] = sort_i[from][i];
+        }
+        from = 1 - from;
+    }
     for (int i = 0; i < sort_n; i++) {
-        const sort_tri* t = &sort_buf[sort_keys[i].idx];
+        const sort_tri* t = &sort_buf[sort_i[from][i]];
         sort_out->triangle(sort_out->user, t->v, t->tex);
     }
     sort_n = 0;

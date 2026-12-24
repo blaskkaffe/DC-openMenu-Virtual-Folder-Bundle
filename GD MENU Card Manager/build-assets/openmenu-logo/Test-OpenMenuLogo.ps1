@@ -85,10 +85,11 @@ try {
 
     # These RGB hashes come from the reviewed mockups.
     $expected = [ordered]@{
-        'v1.0.0-ateam' = '5eef8c71fa9cf293ddc3d3831fed77f341458034a081daced694a11ffee30420'
-        'v1.6.5-ateam' = '5bce6bfe5567b5602edaf2339ca24bccfefef1107f5601cbc920e7365c3e8691'
-        'v1.7.0-ateam' = 'e7d46d863dbc24d07787a68275d8efd1206d35fade3e483b909187029958b69c'
-        'v2.0.0-ateam' = '59173de638d9be8c1474093167a2b97080652f1a8c3baa94d6f38a81967c00a7'
+        'v1.0.0-ateam' = '40fe9fbcc10fddfa3af7f951a8286508a768069adf5498b7bb0cb68bc5bcab93'
+        'v1.6.5-ateam' = 'e91a291f8df49ebbb688e2ff3d6f68a421a240b0c81bce5ddcab9d0fd31eafd0'
+        'v1.7.0-ateam' = '7ed1dbbb239da92bba0cce7e0c1845bf2b8208dbae21e388a0c96963e3310f8f'
+        'v2.0.0-ateam' = '47e9e4c2dc7723241e4b84f4e8fdb02b3c2983a9ada2356b706679ad6789670d'
+        'v1.7.2-blaskkaffe' = '00d526147245d9fc646663877bf2ff6c2d8df6b5ddad114dae3960d98ba01683'
     }
     foreach ($version in $expected.Keys) {
         $before = [IO.File]::ReadAllBytes($ipPath)
@@ -130,7 +131,7 @@ try {
     try { $small.Save($templatePath, [Drawing.Imaging.ImageFormat]::Png) } finally { $small.Dispose() }
     Assert-Rejected 'v1.7.0-ateam'
     Assert ((Get-Hash ([IO.File]::ReadAllBytes((Join-Path $root $ipRelative)))) -eq (Get-Hash $original)) 'Tests changed the source IP.BIN.'
-    Write-Host 'Passed: four mockups, byte preservation, repeated builds, invalid inputs, and paths with spaces and brackets.'
+    Write-Host 'Passed: five mockups, byte preservation, repeated builds, invalid inputs, and paths with spaces and brackets.'
 } finally {
     if ([IO.Directory]::Exists($temporary)) { [IO.Directory]::Delete($temporary, $true) }
 }

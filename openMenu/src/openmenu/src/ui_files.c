@@ -1,5 +1,6 @@
 /* ui_files: see ui_files.h. The screen itself is the BIOS's (bios_filescr); this file feeds it the memory cards
  * and carries out what it asks for, one memory card access a frame so the screen keeps running. */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -310,6 +311,29 @@ poll_cards(void) {
     fs.ports = controllers();
 }
 
+/* Before a copy or a delete touches a card: is it still the card the files were listed from? The command works on the list the
+ * screen showed (names, first blocks, sizes); a card swapped for another between the listing and the command (faster than the
+ * poll notices) would otherwise lose a file of the same name. One directory read, once per command. */
+static int op_checked;
+
+static int
+same_card(const bfs_op* op) {
+    vf_file* now = (vf_file*)malloc(sizeof(vf_file) * VF_MAX_FILES);
+    int ok = now != NULL;
+    int n = ok ? vf_list(op->src, now, VF_MAX_FILES) : -1;
+    ok = n >= 0;
+    for (int k = 0; ok && k < op->nfiles; k++) {
+        const vf_file* v = &vfiles[op->src][op->files[k]];
+        int found = 0;
+        for (int i = 0; i < n && !found; i++) {
+            found = !strncmp(now[i].name, v->name, 12) && now[i].firstblk == v->firstblk && now[i].blocks == v->blocks;
+        }
+        ok = found;
+    }
+    free(now);
+    return ok;
+}
+
 /* The command the screen asked for, a file a frame. */
 static void
 run_op(bfs_op* op) {
@@ -337,8 +361,20 @@ run_op(bfs_op* op) {
         op->done = 1;
         return;
     }
+    if (!op_checked) {
+        op_checked = 1;
+        if (op->src < 0 || op->src >= BFS_SLOTS || !same_card(op)) {
+            op->failed = 1;
+            op->current = op->nfiles; /* nothing is written */
+        }
+    }
     if (op->current < op->nfiles) {
         int f = op->files[op->current];
+        if (!vf_present(op->src) || (op->kind == BFS_OP_COPY && !vf_present(op->dst))) { /* pulled out halfway */
+            op->failed = 1;
+            op->current = op->nfiles;
+            return;
+        }
         const vf_file* v = &vfiles[op->src][f];
         int rc;
         if (op->kind == BFS_OP_COPY) {
@@ -356,6 +392,7 @@ run_op(bfs_op* op) {
         return;
     }
     /* finished: the cards as they are now */
+    op_checked = 0;
     queue_card_read(op->src);
     if (op->kind == BFS_OP_COPY && op->dst >= 0) {
         queue_card_read(op->dst);
@@ -382,6 +419,7 @@ uif_open(bmenu* m) {
         cards[i].serial++;
     }
     header_card = -1;
+    op_checked = 0;
     poll_cards();
     poll_timer = 0;
     left = 0;
@@ -407,8 +445,37 @@ uif_handle(button_t b) {
     return 0;
 }
 
+/* The controller the user picked with A in the top row of the card grid (1 + its port), 0 when none since the last call. ui_bios.c opens
+ * that controller's screen (ui_ctrl.c), which asks the adapter on the port's controller unit; nothing is asked while this screen is only open. */
+static int pad_picked;
+/* What an adapter that was opened calls itself (iBlueControlMod looks like an official pad to the console): its pill, while it stays plugged */
+static char pad_adapter[4][12];
+static uint32_t pad_adapter_fn[4];
+
+int
+uif_pad_picked(void) {
+    int p = pad_picked;
+    pad_picked = 0;
+    return p;
+}
+
+void
+uif_set_pad_adapter(int port, const char* name) {
+    maple_device_t* dev = port >= 0 && port < 4 ? maple_enum_dev(port, 0) : NULL;
+    if (dev && dev->valid) {
+        snprintf(pad_adapter[port], sizeof(pad_adapter[port]), "%s", name ? name : "");
+        pad_adapter_fn[port] = dev->info.functions;
+    }
+}
+
 int
 uif_step(void) {
+    if (!left) {
+        int e = bfs_pad_event(&fs);
+        if (e) {
+            pad_picked = e;
+        }
+    }
     if (!left && bfs_update(&fs)) {
         left = 1;
         bsurf_free_all();
@@ -425,6 +492,19 @@ uif_sync(void) {
     }
     bfs_op* op = bfs_pending(&fs);
     if (op) {
+        /* never write while the reader thread is still in the middle of a read of a card: let it finish first (its answer is
+         * thrown away, the command reads the cards again when it is done) */
+        if (job.state == 1) {
+            return;
+        }
+        if (job.state == 2) {
+            if (job.kind == J_CARD && (job.slot == op->src || job.slot == op->dst)) {
+                job.state = 0; /* the list the command works on stays as the screen showed it; the card is read again after */
+                need_read[job.slot] = present[job.slot];
+            } else {
+                apply_job();
+            }
+        }
         run_op(op);
         return;
     }
@@ -452,12 +532,26 @@ draw_pad_labels(void) {
         maple_device_t* dev = maple_enum_dev(p, 0);
         char product[sizeof(dev->info.product_name) + 1];
         tw[p] = 0.0f;
-        if (!dev || !dev->valid || !bfs_pad_px(&fs, p, &px[p], &py[p])) {
+        if (!dev || !dev->valid) {
+            bfs_set_pad_name(&fs, p, "");
+            pad_adapter[p][0] = '\0';
             continue;
+        }
+        if (pad_adapter[p][0] && pad_adapter_fn[p] != dev->info.functions) {
+            pad_adapter[p][0] = '\0'; /* another device (or the adapter restarted in another mode) */
         }
         memcpy(product, dev->info.product_name, sizeof(dev->info.product_name));
         product[sizeof(dev->info.product_name)] = '\0';
         if (!pad_kind_name(dev->info.functions, product, kind[p])) {
+            /* a standard controller has no pill, unless it is an adapter that was opened here: then its name */
+            if (!pad_adapter[p][0]) {
+                bfs_set_pad_name(&fs, p, "Controller");
+                continue;
+            }
+            snprintf(kind[p], PAD_KIND_MAX, "%s", pad_adapter[p]);
+        }
+        bfs_set_pad_name(&fs, p, kind[p]); /* the plate of the selected controller says what it is */
+        if (!bfs_pad_px(&fs, p, &px[p], &py[p])) {
             continue;
         }
         for (;;) { /* a long name of its own (a controller we do not know) is cut to fit the column */

@@ -1,6 +1,6 @@
 name: Build Card Manager
 
-# Builds the GD MENU Card Manager (WPF for Windows and the Avalonia version) and runs the scraper's offline tests.
+# Builds the GD MENU Card Manager (WPF for Windows, the Avalonia version for Linux and macOS) and runs the scraper's offline tests.
 # Every build packs this repository's openMenu (the Build NewOpenMenu workflow runs first), not the 1ST_READ.BIN
 # committed in the Card Manager's tools folder. Artifacts: the Windows build, and macOS app bundles for Apple Silicon (arm64) and Intel (x64). The bundles are
 # cross-built on Linux and ad-hoc signed with rcodesign by Derek's create-macos-bundle.sh, as his releases are (hosted
@@ -9,6 +9,11 @@ name: Build Card Manager
 # SS_DEVID and SS_DEVPASSWORD, are put into the build here; they are never committed.
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish a GitHub release (tag = src/version.txt without the v; notes from .github/release-notes/<tag>.md)"
+        type: boolean
+        default: false
   push:
     branches: [dev]
     paths:
@@ -73,6 +78,15 @@ jobs:
           if ($LASTEXITCODE -eq 0) { Write-Error "1ST_READ.BIN is still the committed one"; exit 1 }
           exit 0
 
+      - name: Boot logo (IP.BIN) tests; the committed logo is the one for version.txt
+        run: |
+          ./build-assets/openmenu-logo/Test-OpenMenuLogo.ps1
+          $v = (Get-Content src/version.txt -Raw).Trim()
+          ./build-assets/openmenu-logo/Update-OpenMenuLogo.ps1 -Version $v
+          git diff --quiet -- src/GDMENUCardManager.Core/tools/openMenu/IP.BIN
+          if ($LASTEXITCODE -ne 0) { Write-Error "IP.BIN's boot logo is not the one for $v (run Update-OpenMenuLogo.ps1, commit IP.BIN)"; exit 1 }
+          exit 0
+
       - name: Scraper tests (offline)
         run: dotnet run -c Release --project src/GDMENUCardManager.ScraperTests/GDMENUCardManager.ScraperTests.csproj
 
@@ -80,12 +94,80 @@ jobs:
         run: dotnet build src/GDMENUCardManager.AvaloniaUI/GDMENUCardManager.AvaloniaUI.csproj -c Release
 
       - name: Publish Windows (WPF) version
-        run: dotnet publish src/GDMENUCardManager/GDMENUCardManager.csproj -c Release -o "_out/GDMENUCardManager-win-x64"
+        run: |
+          $out = "_out/GDMENUCardManager-win-x64"
+          dotnet publish src/GDMENUCardManager/GDMENUCardManager.csproj -c Release -o $out
+          # as build.bat: the tools folder, without user-made menu options files
+          Copy-Item -Recurse -Force src/GDMENUCardManager.Core/tools "$out/tools"
+          Remove-Item -ErrorAction SilentlyContinue "$out/tools/openMenu/menu_data/DEFAULTS.INI", "$out/tools/openMenu/menu_data/BGM.ADP"
+          Copy-Item LICENSE, README.md $out
 
       - uses: actions/upload-artifact@v4
         with:
           name: GDMENUCardManager-win-x64
           path: "GD MENU Card Manager/_out/GDMENUCardManager-win-x64"
+
+  linux:
+    needs: openmenu
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: "GD MENU Card Manager"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: "GD MENU Card Manager/global.json"
+
+      - name: ScreenScraper developer credentials (from secrets, when there are any)
+        env:
+          SS_DEVID: ${{ secrets.SS_DEVID }}
+          SS_DEVPASSWORD: ${{ secrets.SS_DEVPASSWORD }}
+        run: |
+          if [ -n "$SS_DEVID" ] && [ -n "$SS_DEVPASSWORD" ]; then
+            python3 - <<'PY'
+          import os
+          f = "src/GDMENUCardManager.Core/Scraper/ScreenScraperDevCredentials.cs"
+          esc = lambda v: v.replace("\\", "\\\\").replace('"', '\\"')
+          c = open(f).read()
+          c = c.replace('DevId = "";', 'DevId = "%s";' % esc(os.environ["SS_DEVID"]))
+          c = c.replace('DevPassword = "";', 'DevPassword = "%s";' % esc(os.environ["SS_DEVPASSWORD"]))
+          open(f, "w").write(c)
+          PY
+            echo "Built-in ScreenScraper developer ID set."
+          else
+            echo "No SS_DEVID / SS_DEVPASSWORD secrets: users enter their own developer ID under Advanced."
+          fi
+
+      - name: This repository's openMenu into the Card Manager's menu data
+        uses: actions/download-artifact@v4
+        with:
+          name: 1ST_READ.BIN
+          path: "GD MENU Card Manager/src/GDMENUCardManager.Core/tools/openMenu/menu_data"
+
+      - name: Publish (linux-x64, self-contained)
+        run: |
+          VERSION="$(tr -d '\r\n' < src/version.txt)"
+          NAME="GDMENUCardManager.$VERSION-linux-x64"
+          OUT="_releases/$NAME"
+          dotnet publish src/GDMENUCardManager.AvaloniaUI/GDMENUCardManager.AvaloniaUI.csproj -c Release \
+            --self-contained true -r linux-x64 -p:PublishSingleFile=false \
+            -p:IncludeNativeLibrariesForSelfExtract=true -o "$OUT"
+          # as build.bat: the tools folder, without user-made menu options files
+          mkdir -p "$OUT/tools"
+          cp -R src/GDMENUCardManager.Core/tools/. "$OUT/tools/"
+          rm -f "$OUT/tools/openMenu/menu_data/DEFAULTS.INI" "$OUT/tools/openMenu/menu_data/BGM.ADP"
+          cp LICENSE README.md "$OUT/"
+          chmod +x "$OUT/GDMENUCardManager" 2>/dev/null || true
+          tar -C _releases -czf "_releases/$NAME.tar.gz" "$NAME"
+          ls -l _releases/*.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GDMENUCardManager-linux-x64
+          path: "GD MENU Card Manager/_releases/*.tar.gz"
 
   macos:
     needs: openmenu
@@ -169,3 +251,42 @@ jobs:
         with:
           name: GDMENUCardManager-osx-${{ matrix.arch }}
           path: "GD MENU Card Manager/_releases/*.tar.gz"
+
+  # A manual run with release ticked: one GitHub release with every build, named as UpdateManager downloads them
+  # (GDMENUCardManager.v<tag>-<platform>), and openMenu's 1ST_READ.BIN
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    needs: [openmenu, build, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # by name: the Docker build record artifact (*.dockerbuild) cannot be extracted and fails a download of all
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: GDMENUCardManager-*
+          path: _art
+      - uses: actions/download-artifact@v4
+        with:
+          name: 1ST_READ.BIN
+          path: _art/1ST_READ.BIN
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(tr -d '\r\n' < "GD MENU Card Manager/src/version.txt")"
+          TAG="${VERSION#v}"
+          mkdir -p _rel
+          (cd _art/GDMENUCardManager-win-x64 && zip -qr "$GITHUB_WORKSPACE/_rel/GDMENUCardManager.$VERSION-win-x64.zip" .)
+          cp _art/GDMENUCardManager-linux-x64/*.tar.gz _art/GDMENUCardManager-osx-*/*.tar.gz _rel/
+          cp _art/1ST_READ.BIN/1ST_READ.BIN _rel/
+          ls -l _rel
+          NOTES=".github/release-notes/$TAG.md"
+          [ -f "$NOTES" ] || { echo "no $NOTES"; exit 1; }
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG exists already"; exit 1
+          fi
+          gh release create "$TAG" _rel/* --target "$GITHUB_SHA" --title "openMenu Virtual Folder Bundle $TAG" --notes-file "$NOTES"

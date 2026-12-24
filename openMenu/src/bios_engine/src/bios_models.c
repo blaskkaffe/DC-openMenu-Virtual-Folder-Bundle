@@ -749,15 +749,15 @@ build_pal(builder* b) {
     ccap(b, clear, f, 8, k, 4, -Y, 0);
 }
 
-/* The double CD case (two to four discs, the "fat box"): 142 x 125 x 24 mm. Its top and bottom are dark grey and ribbed (blue and plain for PAL),
+/* The double CD case (two to four discs, the "fat box"): 142 x 125 x 24 mm. Its top and bottom are dark grey and ribbed,
  * the cover and the back have the whole width (no hinge strip), and each side has two spine labels, one per half, with a dark gap between. */
 static void
-build_double_case(builder* b, int pal) {
+build_double_case(builder* b) {
     const float X = CASE_X, Y = CASE_Y, Z = 12.0f, G = 0.8f; /* half the depth, half the gap */
     int front, back, spine;
     case_labels(b, &front, &back, &spine);
-    const int end = poly_new(b, pal ? -1 : BMODEL_TEX_RIBS, pal ? PAL_CLEAR : 0xFF55585Eu, 0);
-    const int rim = poly_new(b, -1, pal ? PAL_CLEAR : 0xF05E6167u, pal ? 0 : FLAT), gap = poly_new(b, -1, 0xFF18191Bu, FLAT);
+    const int end = poly_new(b, BMODEL_TEX_RIBS, 0xFF55585Eu, 0);
+    const int rim = poly_new(b, -1, 0xF05E6167u, FLAT), gap = poly_new(b, -1, 0xFF18191Bu, FLAT);
     const v3 fq[4] = {{-X, Y, Z}, {X, Y, Z}, {X, -Y, Z}, {-X, -Y, Z}}, bq[4] = {{X, Y, -Z}, {-X, Y, -Z}, {-X, -Y, -Z}, {X, -Y, -Z}};
     static const float fin[4] = {1.4f, 2.5f, 1.4f, 2.5f}, bin[4] = {1.4f, 3.0f, 1.4f, 3.0f};
     cface(b, front, rim, fq, fin, uv_full, v3m(0, 0, 1));
@@ -781,10 +781,59 @@ build_double_case(builder* b, int pal) {
             p[i] = v3m(i & 1 ? X : -X, y, z[i >> 1]);
             uv[i][0] = p[i].x / RIB_MM, uv[i][1] = 0.5f + p[i].z / (2 * Z - 1.6f) * 0.5f;
         }
-        cstrip(b, end, p, pal ? NULL : (const float(*)[2])uv, 8, v3m(0, (float)s, 0));
+        cstrip(b, end, p, (const float(*)[2])uv, 8, v3m(0, (float)s, 0));
     }
 }
 #undef FLAT
+
+/* The game list's case (BMODEL_LCASE_*): the full case without what the list never needs: the back cover's faces (the card tilts at
+ * most 30 degrees, the back never shows) are left out, and the spine label is a flat colour, the kind's label colour, instead of
+ * its picture. The rest (edges, ribs, hinge side, inner label) is the full case's, so the card looks the same. */
+static void
+list_case_from_full(builder* b, int single) {
+    uint32_t spine;
+    switch (single) {
+        case BMODEL_CASE_PAL: spine = 0xFF2D52A7u; break;                                /* blue, its lighter patch */
+        case BMODEL_CASE_DARK: case BMODEL_CASE_CLEAR_BLACK: spine = 0xFF101012u; break; /* the American black label */
+        case BMODEL_CASE_CLEAR_WHITE: spine = 0xFFF4F4F0u; break;                       /* the American white label */
+        default: spine = 0xFFF2F2EEu; break;                                            /* the Japanese white label */
+    }
+    for (int i = 0; i < b->npolys; i++) {
+        bpoly* p = &b->polys[i];
+        if (p->tex == BMODEL_TEX_BACK) {
+            p->ntris = 0; /* left out by builder_finish */
+        } else if (p->tex == BMODEL_TEX_SPINE) {
+            p->tex = -1;
+            p->diffuse = spine;
+            p->flags |= STRIP_IGNORE_LIGHT;
+        }
+    }
+}
+
+static int
+build_by_id(builder* b, int id) {
+    switch (id) {
+        case BMODEL_PHONE: build_phone(b); return 0;
+        case BMODEL_GLOBE: build_globe(b); return 0;
+        case BMODEL_PODIUM: build_podium(b); return 0;
+        case BMODEL_CASE_WHITE: build_jewel(b, &jewel_looks[0]); return 0;
+        case BMODEL_CASE_DARK: build_jewel(b, &jewel_looks[1]); return 0;
+        case BMODEL_CASE_CLEAR_WHITE: build_jewel(b, &jewel_looks[2]); return 0;
+        case BMODEL_CASE_CLEAR_BLACK: build_jewel(b, &jewel_looks[3]); return 0;
+        case BMODEL_CASE_PAL: build_pal(b); return 0;
+        case BMODEL_CASE_WHITE_DOUBLE:
+        case BMODEL_CASE_DARK_DOUBLE:
+        case BMODEL_CASE_CLEAR_WHITE_DOUBLE:
+        case BMODEL_CASE_CLEAR_BLACK_DOUBLE: build_double_case(b); return 0;
+        default:
+            if (bmodel_case_is_list(id)) {
+                build_by_id(b, bmodel_case_full(id));
+                list_case_from_full(b, bmodel_case_single(id));
+                return 0;
+            }
+            return -1;
+    }
+}
 
 int
 bmodel_build(int id, nj_object* out) {
@@ -796,23 +845,9 @@ bmodel_build(int id, nj_object* out) {
     if (builder_start(&b) != 0) {
         return -1;
     }
-    switch (id) {
-        case BMODEL_PHONE: build_phone(&b); break;
-        case BMODEL_CASE_WHITE_DOUBLE:
-        case BMODEL_CASE_PAL_DOUBLE:
-        case BMODEL_CASE_DARK_DOUBLE:
-        case BMODEL_CASE_CLEAR_WHITE_DOUBLE:
-        case BMODEL_CASE_CLEAR_BLACK_DOUBLE: build_double_case(&b, bmodel_case_single(id) == BMODEL_CASE_PAL); break;
-        case BMODEL_GLOBE: build_globe(&b); break;
-        case BMODEL_PODIUM: build_podium(&b); break;
-        case BMODEL_CASE_WHITE: build_jewel(&b, &jewel_looks[0]); break;
-        case BMODEL_CASE_DARK: build_jewel(&b, &jewel_looks[1]); break;
-        case BMODEL_CASE_CLEAR_WHITE: build_jewel(&b, &jewel_looks[2]); break;
-        case BMODEL_CASE_CLEAR_BLACK: build_jewel(&b, &jewel_looks[3]); break;
-        case BMODEL_CASE_PAL: build_pal(&b); break;
-        default:
-            builder_free(&b);
-            return -1;
+    if (build_by_id(&b, id) != 0) {
+        builder_free(&b);
+        return -1;
     }
     if (id != BMODEL_PHONE && id != BMODEL_GLOBE && id != BMODEL_PODIUM) {
         case_merge(&b);

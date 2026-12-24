@@ -54,6 +54,7 @@ int dcnow_conn_start(dcnow_device_t d, const dcnow_isp_t* i) { return 0; }
 void dcnow_conn_cancel(void) {}
 void dcnow_conn_disconnect(void) {}
 dcnow_device_t dcnow_detect_device(void) { return DCNOW_DEV_W5500; }
+int dcnow_detect_device_async(dcnow_device_t* out) { *out = DCNOW_DEV_W5500; return 1; }
 dcnow_device_t dcnow_device_hint(void) { return DCNOW_DEV_W5500; }
 const char* dcnow_device_short_name(dcnow_device_t d) { return "W5500"; }
 const char* netsel_setting_name(int s) { return "Auto"; }

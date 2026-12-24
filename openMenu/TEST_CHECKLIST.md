@@ -368,3 +368,11 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Settings are saved (the saving picture shows shortly), Serial VMU backup and restore work
 - [ ] A started game leaves the plain icon on the VMU
 - [ ] Online with the VMU setting on: ONLINE, GAMES and the top games as numbers
+
+### Brought over from main (2026-12-24)
+- [ ] File: up from a card to its controller, A: an iBlueControlMod or Pico2Maple opens its settings, any other pad only plays the error sound and keeps working
+- [ ] File: copy and delete work; a card pulled out halfway gives an error and nothing else is lost
+- [ ] Serial VMU: backup and restore (the image is written as SLOTn.NEW, then SLOTn.VMU)
+- [ ] The game list scrolls without hitches; Y opens at once after resting on a game; the case has its spine and back there
+- [ ] Settings > Other > Credits; the boot logo says 1.7.3 with the burst beside it (Card Manager's IP.BIN)
+- [ ] The start is not noticeably longer (pictures of the cases and the network adapter are made ready before the first frame)

@@ -23,7 +23,7 @@ static blist glist;
 static bcase gcase;
 static bpage page;
 static bdt dtedit;
-static int about_open, settings_popup, settings_popup_sel, viewer_open, sel_opt;
+static int about_open, credits_open, credits_top, settings_popup, settings_popup_sel, viewer_open, sel_opt;
 static int have_meta = 1;
 static uint8_t sf_sort[1];
 enum { SORT_DEFAULT, SORT_NAME, SORT_DATE };
@@ -135,6 +135,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < SET_ROWS; i++) if (!strcmp(set_rows[i].label, "Screensaver")) bpage_set_cursor(&page, i);
     settings_popup = 1; settings_popup_sel = 4; go(20); shot(d, "settings_choice"); settings_popup = 0;
     bpage_set_cursor(&page, SET_ROWS - 1); about_open = 1; go(20); shot(d, "settings_about"); about_open = 0;
+    credits_open = 1; go(5); shot(d, "credits"); credits_top = CREDITS_N - CREDITS_ROWS; go(5); shot(d, "credits_end"); credits_open = 0;
     dark = 1; go(20); shot(d, "settings_dark"); dark = 0; back_colour = 1; go(20); shot(d, "settings_green"); back_colour = 0;
     scr = DATETIME; accent = BMENU_ACCENT_SETTINGS; bdt_open(&dtedit, &menu, 1, 2026, 12, 24, 17, 45); go(40); shot(d, "datetime");
     return 0;

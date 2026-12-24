@@ -4,10 +4,10 @@ console (KOS, the drives, the cards); what draws its windows and lists only need
 import re, sys
 
 FUNCS = """wrap_text near_triangle near_text near_sink draw_strip_bg draw_side_card draw_games fb_pow2 fb_get fb_free_all feature_keys
-draw_badge_number draw_features fi_get fi_free_all fi_label draw_feature_strip info_add_text info_add_flags info_build game_info_lines draw_viewer
-popup_rows_y draw_popup window_measure draw_window text_fitted draw_settings_info draw_settings draw_about draw_datetime draw_button_text button_text
+draw_badge_number draw_features fi_get fi_prewarm fi_label draw_feature_strip info_add_text info_add_flags info_build game_info_lines draw_viewer
+popup_rows_y draw_popup window_measure draw_window text_fitted draw_settings_info draw_settings draw_about draw_credits draw_datetime draw_button_text button_text
 sort_index viewmenu_long viewmenu_name win_line win_begin win_add win_text win_choice draw_win page_row settings_sync""".split()
-KEEP = r"""#define (?:PANE_Z|NEAR_SCALE|CARD_\w|SBAR_\w|VIEW_\w+|INFO_(?:SCALE|LINE_H|MAX_LINES|LINE_CHARS)|POPUP_\w+|WINDOW_\w+|LBTN_\w+|BUTTON_TEXT_W|WIN_MAX_LINES)\b.*
+KEEP = r"""#define (?:PANE_Z|NEAR_SCALE|CARD_\w|SBAR_\w|VIEW_\w+|INFO_(?:SCALE|LINE_H|MAX_LINES|LINE_CHARS)|POPUP_\w+|WINDOW_\w+|LBTN_\w+|BUTTON_TEXT_W|WIN_MAX_LINES|CREDITS_\w+)\b.*
 static (?:char info_lines|int info_count|const gd_item\* info_item|int fb_id|unsigned char fb_made|int fi_id|unsigned char fi_made|int viewmenu_choice|int viewmenu_open|const int viewmenu_order|const uint8_t sort_cycle|const char\* const sort_(?:long|short)|float viewer_|int viewer_|float draw_feature_strip).*;
 typedef (?:const char\*|int) \(\*(?:popup_name_fn|popup_dim_fn|window_line_fn)\).*;""".split("\n")
 
@@ -20,7 +20,7 @@ def pieces(text):
     for k in KEEP:
         out += [(m.start(), m.group(0) + "\n") for m in re.finditer("^" + k, text, re.M)]
     for a, b in (("typedef struct {\n    const bscene_sink* out;\n} near_wrap;", None), ("typedef struct {\n    float x, y, w, h; /*", "} window_box;"),
-                 ("enum { WIN_NONE,", "};"), ("static struct {\n    int kind, rows", "} win;")):
+                 ("enum { WIN_NONE,", "};"), ("static const struct {\n    char head;", "\n};"), ("static struct {\n    int kind, rows", "} win;")):
         i = text.index(a)
         out.append((i, a + "\n" if b is None else text[i:text.index(b, i) + len(b)] + "\n"))
     return "\n".join(t for _, t in sorted(set(out)))
