@@ -17,7 +17,7 @@ static int star_game_n;
 static uint32_t star_event[NP_STAR_EVENTS];
 static uint32_t star_station[NP_STAR_STATIONS];
 static int star_station_n;
-static uint8_t visualizer, saver_minutes = 10;
+static uint8_t visualizer = 30, saver_minutes = 10; /* what a card without a file starts with, as in the reset below */
 static int star_event_n;
 static char chat_nick[NP_CHAT_LEN], chat_pass[NP_CHAT_LEN];
 static void (*hook)(void);

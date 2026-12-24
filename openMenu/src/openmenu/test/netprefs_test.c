@@ -10,6 +10,7 @@ static int bad, hooked;
 static void hook(void) { hooked++; }
 
 int main(void) {
+    CHECK(np_visualizer() == 30 && np_saver_minutes() == 10); /* a card without a file: nothing has been read or reset */
     static uint8_t buf[NP_MAX_BYTES];
     np_reset();
     np_set_changed_hook(hook);

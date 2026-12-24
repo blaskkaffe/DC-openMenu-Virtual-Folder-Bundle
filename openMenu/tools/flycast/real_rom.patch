@@ -1,0 +1,17 @@
+diff --git a/core/reios/reios.cpp b/core/reios/reios.cpp
+index 0ecde79..35b47ea 100644
+--- a/core/reios/reios.cpp
++++ b/core/reios/reios.cpp
+@@ -744,6 +744,12 @@ void reios_reset(u8* rom)
+ 
+ 	u16* rom16 = (u16*)rom;
+ 
++	if (const char *real = getenv("OMX_BIOS")) { /* the real ROM's pictures and models for programs that read them; only the entry is ours */
++		if (FILE *f = fopen(real, "rb")) { size_t n = fread(rom, 1, BIOS_SIZE, f); fclose(f); fprintf(stderr, "OMX real ROM %zu\n", n); }
++		rom16[0] = REIOS_OPCODE;
++		gdrom_hle_reset();
++		return;
++	}
+ 	rom16[0] = REIOS_OPCODE;
+ 
+ 	// The Grinch game bug
