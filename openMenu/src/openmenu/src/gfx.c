@@ -2237,12 +2237,10 @@ static void
 sink_strip(void* user, const bscene_vtx* v, int n, bscene_texref ref) {
     (void)user;
     note_logo(v, n, ref);
-    int any = 0;
-    for (int i = 0; i < n; i++) {
-        any |= v[i].argb >> 24 ? 1 : 0;
-    }
-    if (!any) {
-        return; /* fully transparent */
+    for (int i = 0; !(v[i].argb >> 24);) {
+        if (++i == n) {
+            return; /* fully transparent */
+        }
     }
     rom_tex* tex = NULL;
     if (ref.kind != BSCENE_TEX_NONE) {
@@ -2255,6 +2253,8 @@ sink_strip(void* user, const bscene_vtx* v, int n, bscene_texref ref) {
     ensure_header_uv(tex, NULL, 0, ref.uv); /* also ends a pending strip of sink_triangle() */
     /* straight into the command buffer, as many as fit at a time */
     const uint32_t offset_mask = tex ? 0xFFFFFFFFu : 0u;
+    /* in registers: the compiler has to take every float written below for one of these */
+    const float ax = aspect_bypass ? 1.0f : aspect_x, x0 = 320.0f - 320.0f * ax, dy = shift_y, dz = on_top_lift;
     while (n > 0) {
         cmd_reserve(1);
         int k = cmd_slots - cmd_n;
@@ -2265,9 +2265,9 @@ sink_strip(void* user, const bscene_vtx* v, int n, bscene_texref ref) {
         for (int i = 0; i < k; i++, v++, vert++) {
             CMD_CLAIM(vert);
             vert->flags = PVR_CMD_VERTEX;
-            vert->x = aspect_bypass ? v->x : 320.0f + (v->x - 320.0f) * aspect_x;
-            vert->y = v->y + shift_y;
-            vert->z = v->invw + on_top_lift;
+            vert->x = v->x * ax + x0;
+            vert->y = v->y + dy;
+            vert->z = v->invw + dz;
             vert->u = v->u;
             vert->v = v->v;
             vert->argb = v->argb;

@@ -426,6 +426,13 @@ earlier frame send their kept triangles again instead of being transformed, lit 
 (`bscene_cache_*`, checked against uncached drawing frame by frame in `bios_engine_test`). Doubling the icons and
 the per-vertex lighting had tripled the main menu's cost; that is what dropped it to 20 fps.
 
+### Cost per screen after the second speed round (2026-12-24)
+Computed with `tools/sh4_cost` (the SH4's work only; the PVR's filling is not in it; not measured on a console), ms per frame, before -> after:
+main menu 5.2 -> 4.8, game list 4.6 -> 3.9, settings 2.9 -> 2.5, File 3.9 -> 3.5, CD player 5.4 -> 4.6; visualizers 6 (falling things) 9.4 -> 7.1, 8 (landscape)
+5.9 -> 4.8, 10 (objects) 4.6 -> 3.3, 31 (ripples and tunnel) 3.4 -> 2.2, 33-35 (the water ones) 6.4 -> 4.4. What did it: `sink_strip` keeps the frame's shifts in
+registers, `project` is inline, a ring of the tunnel divides once instead of once a corner and leaves out what is not seen, colours are mixed two channels at
+a time, the spectrum every other frame. With the spectrum in every frame the pictures of all visualizers are the same as before.
+
 ### Cache misses (2026-12)
 
 Counting instructions missed the larger half of the cost. `tools/sh4_cost/` counts both: it runs the engine and `gfx.c` as compiled by the
@@ -514,8 +521,8 @@ CD player). Y stars the station, X opens More (full screen visualizer, which one
   off and floats as a drop one can see through (its far side is drawn first). It is one skin of 20 x 32, and every form is a place for each of
   its points, so all of them flow into each other: Pulse's spikes (they are the music's: soft music or silence and it is round, and it is round
   for 5 of every 16 s), a helix of two ridges, and star, ring, cube and knot after Objects. Water, all of them (36): the tunnel, then the blob
-  with all its forms, and so on. Changing the visualizer fades one out and the next in (`vs_choose`, 0.5 + 0.7 s). Falling things (6) are the BIOS's controller, memory card and CD: turning a model costs 1.5 ms, so there are six poses, three
-  turned per frame, that the 15 things share (`vs_set_scene`, about 9 ms).
+  with all its forms, and so on. Changing the visualizer fades one out and the next in (`vs_choose`, 0.5 + 0.7 s). Falling things (6) are the BIOS's controller, memory card and CD: turning a model costs 1.5 ms, so there are six poses, two
+  turned per frame, that the 15 things share (`vs_set_scene`, about 7 ms). At 60 frames a second the spectrum is taken every other frame (`listen`).
 - The screensaver with music (`rv_lights`, `ss_draw`): the BIOS's is six balls of light (300 / distance - 20, at most 160) added up on the corners
   of a coarse net over a nearly black screen. While music plays the flat visualizers are done the same way on a net of 30 x 22: the BIOS's balls as
   bright as their part of the sound, bars, wave, beat rings, orbit, mirrored bars, dots; 28 s each, one turning into the next. It comes after the

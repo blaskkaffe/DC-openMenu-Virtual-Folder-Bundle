@@ -71,8 +71,8 @@ with_alpha(uint32_t c, float a) {
 
 static uint32_t
 dimmed(uint32_t c, float k) {
-    return (c & 0xFF000000u) | (uint32_t)(int)((float)((c >> 16) & 255) * k) << 16 | (uint32_t)(int)((float)((c >> 8) & 255) * k) << 8
-           | (uint32_t)(int)((float)(c & 255) * k);
+    const uint32_t k256 = (uint32_t)(int)(k * 256.0f); /* two channels with one multiplication */
+    return (c & 0xFF000000u) | ((c & 0x00FF00FFu) * k256 >> 8 & 0x00FF00FFu) | ((c & 0x0000FF00u) * k256 >> 8 & 0x0000FF00u);
 }
 
 /* ---- the music ---------------------------------------------------------------------------------------------------------- */
@@ -160,11 +160,16 @@ listen(const int16_t* pcm, int hz, float dt) {
     mu.dt = dt;
     mu.t += dt;
     mu.beat = 0;
+    static int was_hz, skip;
     if (hz > 0) {
-        spectrum(pcm);
+        skip = hz == was_hz && !skip && dt < 0.022f; /* at 60 frames a second every other one: 30 times a second is plenty for the eye */
+        if (!skip) {
+            spectrum(pcm);
+        }
     } else {
         memset(mag, 0, sizeof(mag));
     }
+    was_hz = hz;
     /* bands: each as wide in octaves as the next, 50 Hz to 14 kHz */
     const float bin = hz > 0 ? (float)hz / RV_SAMPLES : 43.0f, ratio = powf(14000.0f / 50.0f, 1.0f / (float)mu.n);
     float f = 50.0f, most = 0;
@@ -258,12 +263,16 @@ static int boxes; /* in this frame: each shows another part of the picture */
 /* Everything goes through here; changes the corners it is given. */
 static void
 emit(bscene_vtx* v, int n, bscene_texref tex) {
-    for (int i = 0; i < n; i++) {
-        v[i].invw *= out_depth;
-    }
-    if (out_alpha < 256) {
+    const float depth = out_depth;
+    const uint32_t a256 = (uint32_t)out_alpha;
+    if (a256 < 256) {
         for (int i = 0; i < n; i++) {
-            v[i].argb = (v[i].argb & 0x00FFFFFFu) | ((v[i].argb >> 24) * (uint32_t)out_alpha >> 8) << 24;
+            v[i].invw *= depth;
+            v[i].argb = (v[i].argb & 0x00FFFFFFu) | ((v[i].argb >> 24) * a256 >> 8) << 24;
+        }
+    } else if (depth != 1.0f) {
+        for (int i = 0; i < n; i++) {
+            v[i].invw *= depth;
         }
     }
     out->strip(out->user, v, n, tex);
@@ -330,7 +339,7 @@ cam_roll(float a) {
 }
 
 /* 0 when it is behind the eye */
-static int
+static inline __attribute__((always_inline)) int
 project(v3 p, bscene_vtx* v) {
     const float x = p.x - cam.eye.x, y = p.y - cam.eye.y, z = p.z - cam.eye.z;
     const float d = x * cam.ahead.x + y * cam.ahead.y + z * cam.ahead.z;
@@ -763,13 +772,9 @@ turn_by(float rest, float with_loud, float kick) {
 
 static uint32_t
 mix(uint32_t a, uint32_t b, float k) {
-    const int f = (int)(clampf(k, 0, 1) * 256.0f);
-    uint32_t o = 0;
-    for (int sh = 0; sh <= 24; sh += 8) {
-        const int x = (int)(a >> sh & 255), y = (int)(b >> sh & 255);
-        o |= (uint32_t)(x + ((y - x) * f >> 8)) << sh;
-    }
-    return o;
+    const uint32_t f = (uint32_t)(int)(clampf(k, 0, 1) * 256.0f), g = 256u - f; /* two channels at a time */
+    const uint32_t rb = ((a & 0x00FF00FFu) * g + (b & 0x00FF00FFu) * f) >> 8 & 0x00FF00FFu;
+    return rb | (((a >> 8 & 0x00FF00FFu) * g + (b >> 8 & 0x00FF00FFu) * f) & 0xFF00FF00u);
 }
 
 /* How much of the deep's colour a ring of the tube has: none near the eye, all of it at the far end. */
@@ -1009,7 +1014,7 @@ galaxy_step(void) {
     turn_by(0.1f, 0.3f, 0);
 }
 /* The things in it: the BIOS's controller, memory card and CD; without a drawer for them (a test) all are cubes. Turning a model is the
- * expensive part: there are two poses of each kind, three of the six turned a step further in a frame, and things of a kind share them, each
+ * expensive part: there are two poses of each kind, two of the six turned a step further in a frame, and things of a kind share them, each
  * rolled its own way on the screen. */
 static const rv_things* thing;
 void
@@ -1020,8 +1025,16 @@ rv_set_things(const rv_things* t) {
 static void
 d_things(void) {
     static unsigned turn_no;
+    static signed char order[GA_THINGS];
+    if (!order[1]) {
+        for (int slot = 0, n = 0; slot < 6; slot++) {
+            for (int i = slot; i < GA_THINGS; i += 6) {
+                order[n++] = (signed char)i;
+            }
+        }
+    }
     static int posed; /* poses made since the start */
-    for (int k = 0; k < (posed < 6 ? 6 : 3); k++) {
+    for (int k = 0; k < (posed < 6 ? 6 : 2); k++) {
         const int slot = (int)(turn_no++ % 6), kind = slot % 3;
         const float w = mu.t + (float)slot * 2.1f;
         float rot[3] = {24.0f * sinf(w * 0.7f), 42.0f * sinf(w * 1.1f), 0}; /* the controller and the card have no back: they swing */
@@ -1032,7 +1045,9 @@ d_things(void) {
         posed += posed < 6;
     }
     cam_orbit(2.7f, spin, 0.5f + sinf(mu.t * 0.13f) * 0.25f);
-    for (int i = -1; i < GA_THINGS; i++) {
+    for (int o = -1; o < GA_THINGS; o++) {
+        /* those with the same pose after each other: it is still in the cache then */
+        const int i = o < 0 ? -1 : order[o];
         v3 p = {0, 0, 0};
         float size = 0.30f + mu.bass * 0.12f + mu.glow * 0.05f, roll_by = 0; /* the CD in the middle */
         int slot = RV_CD;
@@ -1556,37 +1571,55 @@ flow_draw(int colours) {
     cam_look((v3){0, 0, 0}, (v3){0, 0, 1});
     cam_roll(sinf(mu.t * 0.23f) * 0.9f * m);
     const v3 here = tube(travel);
+    const float water = 1.0f - m, fog_by = ease(m * 1.6f), glow8 = mu.glow * 0.08f;
+    const float rc = cam.roll_c, rs = cam.roll_s;
     for (int k = 0; k < FL_R; k++) {
+        if (skin <= 0.004f && (k + flow_count) % 3) {
+            continue; /* only lines, and this is none */
+        }
         const float z = 0.6f + (float)k * 0.3f - phase, age = (float)(FL_R - 1 - k) + phase * (1.0f / 0.3f); /* rings since it was made */
-        const v3 at = tube(travel + z);
-        const float r0 = 12.0f + age * 15.0f, fog = deep(colours ? z : z * 0.75f) * ease(m * 1.6f);
+        const float r0 = 12.0f + age * 15.0f, r1 = 6.0f + r0 * 0.14f, fog = deep(colours ? z : z * 0.75f) * fog_by;
+        const float thick = own_alpha(fog) * skin, tv = (float)((k + flow_count) & 31) * dv;
+        /* the eye looks along the tube, so all of a ring is at one depth */
+        const float tz = 1.0f / z, tk = FOCAL * tz * m, tw = 0.0032f * water + tz * DEPTH * m;
+        v3 at = {0, 0, 0};
+        if (m > 0) {
+            at = tube(travel + z);
+            at.x -= here.x, at.y -= here.y;
+        }
         for (int i = 0; i <= FL_N; i++) {
-            const float l = hist[k][i % FL_N], r = 0.62f + l * 0.4f;
+            const float l = hist[k][i < FL_N ? i : 0];
             bscene_vtx* v = &ring3[k][i];
             heard[k][i] = l;
-            v->x = v->y = v->invw = 0;
-            project((v3){at.x - here.x + cs[i] * r, at.y - here.y + sn[i] * r, z}, v);
-            /* on the water, seen by the camera where it is now: a louder part of the ring is wider and stands up a little */
-            const float q = (r0 + l * (6.0f + r0 * 0.14f)) * (SEA_FAR / SEA_LENS), h = 0.8f * l;
-            const float iw = 1.0f / (SEA_FAR - q * sn[i] * cp - h * sp), s = SEA_LENS * iw;
-            const float wx = 320.0f + q * cs[i] * s, wy = mid + (q * sn[i] * sp - h * cp) * s;
-            v->x = wx + (v->x - wx) * m;
-            v->y = wy + (v->y - wy) * m;
-            v->invw = 0.0032f + (v->invw - 0.0032f) * m;
+            float x = 0, y = 0;
+            if (m > 0) {
+                const float r = 0.62f + l * 0.4f, a = (at.x + cs[i] * r) * tk, b = (at.y + sn[i] * r) * tk;
+                x = 320.0f * m + a * rc - b * rs, y = 240.0f * m + a * rs + b * rc;
+            }
+            if (water > 0) {
+                /* on the water, seen by the camera where it is now: a louder part of the ring is wider and stands up a little */
+                const float q = (r0 + l * r1) * (SEA_FAR / SEA_LENS), h = 0.8f * l, qs = q * sn[i];
+                const float s = SEA_LENS / (SEA_FAR - qs * cp - h * sp);
+                x += (320.0f + q * cs[i] * s) * water, y += (mid + (qs * sp - h * cp) * s) * water;
+            }
+            v->x = x, v->y = y, v->invw = tw;
             v->oargb = 0;
-            v->u = (float)i * du, v->v = (float)((k + flow_count) & 31) * dv;
+            if (skin <= 0.004f) {
+                continue; /* no wall: no colours */
+            }
+            v->u = (float)i * du, v->v = tv;
             if (!colours) {
                 /* The picture over the ground as the BIOS lays it there (150 of 255 of it), more where the sound was loud. In the deep only the
                  * ground is left: added as the offset colour, so it is exactly the background's. */
-                const float part = (0.50f + l * 0.42f + mu.glow * 0.08f) * (1.0f - fog);
-                v->argb = with_alpha(dimmed(sea_tint, part), skin * own_alpha(fog));
+                const float part = (0.50f + l * 0.42f + glow8) * (1.0f - fog);
+                v->argb = with_alpha(dimmed(sea_tint, part), thick);
                 v->oargb = dimmed(sea_ground & 0xFFFFFFu, 1.0f - part);
                 continue;
             }
             /* first it is the BIOS's water, the colours come as it sinks */
             const float lit = 0.30f + l * 0.70f + mu.glow * 0.2f;
             const uint32_t c = mix(rgba(0.42f + l * 0.2f, 0.62f + l * 0.2f, 1, 1), hsv(mu.t * 0.025f + l * 0.35f + (float)k * 0.012f, 0.8f - l * 0.3f, lit, 1), m);
-            v->argb = with_alpha(mix(c, end, fog), skin * own_alpha(fog));
+            v->argb = with_alpha(mix(c, end, fog), thick);
         }
     }
     bscene_vtx s[2 * (FL_N + 1)];
@@ -1786,6 +1819,8 @@ blob_draw(void) {
             *q = (v3){q->x, q->y * cp + q->z * sp, q->z * cp - q->y * sp};
         }
     }
+    const float seen = in * own_alpha(0.4f), glow10 = 0.10f * mu.glow, du0 = 0.5f + drift_u, dv0 = 0.5f + drift_v;
+    const uint32_t tint = sea_tint, ground = sea_ground & 0xFFFFFFu;
     for (int j = 0; j <= BL_R; j++) {
         const int j0 = j ? j - 1 : 0, j1 = j < BL_R ? j + 1 : BL_R;
         for (int i = 0; i <= BL_N; i++) {
@@ -1803,19 +1838,17 @@ blob_draw(void) {
             v->x = cx + q.x * k, v->y = cy + q.y * k;
             v->invw = 0.0040f + q.z * 0.000003f;
             /* the picture as if one looked through it: it follows the skin's slope */
-            v->u = 0.5f + n.x * 0.42f + q.x * 0.0016f + drift_u, v->v = 0.5f + n.y * 0.42f + q.y * 0.0016f + drift_v;
+            v->u = du0 + n.x * 0.42f + q.x * 0.0016f, v->v = dv0 + n.y * 0.42f + q.y * 0.0016f;
             float lit = n.x * -0.45f + n.y * -0.62f + n.z * 0.64f;
             lit = lit < 0 ? 0 : lit;
             const float rim_by = 1.0f - fabsf(n.z), shine = lit * lit * lit * lit, s4 = shine * shine * shine;
-            const float part = clampf(0.36f + 0.36f * lit + 0.10f * mu.glow, 0, 1), low = 0.62f + 0.38f * lit;
-            v->argb = with_alpha(dimmed(sea_tint, part), in * own_alpha(0.4f) * clampf(0.44f + 0.42f * rim_by + 0.5f * s4, 0, 1) * (1.0f - attached * 0.65f * clampf(1.0f - (line_y * cp + q.z * sp - q.y) * 0.035f, 0, 1)));
-            const uint32_t g = dimmed(sea_ground & 0xFFFFFFu, (1.0f - part) * low), hi = (uint32_t)(150.0f * s4 + 46.0f * rim_by * rim_by * (n.y < 0.3f ? 1.0f : 0.4f));
-            uint32_t o = 0;
-            for (int sh = 0; sh <= 16; sh += 8) {
-                const uint32_t one = (g >> sh & 255) + hi;
-                o |= (one > 255 ? 255 : one) << sh;
-            }
-            v->oargb = o;
+            const float part = clampf(0.36f + 0.36f * lit + glow10, 0, 1), low = 0.62f + 0.38f * lit;
+            v->argb = with_alpha(dimmed(tint, part), seen * clampf(0.44f + 0.42f * rim_by + 0.5f * s4, 0, 1) * (attached > 0 ? 1.0f - attached * 0.65f * clampf(1.0f - (line_y * cp + q.z * sp - q.y) * 0.035f, 0, 1) : 1.0f));
+            const uint32_t g = dimmed(ground, (1.0f - part) * low), hi = (uint32_t)(150.0f * s4 + 46.0f * rim_by * rim_by * (n.y < 0.3f ? 1.0f : 0.4f));
+            /* the shine on all three, each no more than 255 */
+            uint32_t rb = (g & 0x00FF00FFu) + hi * 0x00010001u, gr = (g >> 8 & 255) + hi, over8 = rb & 0x01000100u;
+            rb = (rb | (over8 - (over8 >> 8))) & 0x00FF00FFu;
+            v->oargb = rb | (gr > 255 ? 255 : gr) << 8;
         }
     }
     blob_side((const bscene_vtx(*)[BL_N + 1]) row, 0, 0.34f * in * own_alpha(0));
