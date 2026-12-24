@@ -15,3 +15,5 @@ and Settings together (the last two rows of the screen opened second had no text
 
 What it does not show: the console's speed (Flycast is not cycle accurate: 60 fps here says nothing about the console), its graphics chip's limits, GDEMU (starting a game), the serial port,
 W5500 and SD card.
+
+With `OMX_LCD=file` the patched Flycast also records every picture the VMUs get, 204 bytes each: the console's time (64 bit, 200 MHz), the VMU ("A1" and two bytes more), the 192 bytes of the picture.

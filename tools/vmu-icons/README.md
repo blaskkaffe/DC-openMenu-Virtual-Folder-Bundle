@@ -25,10 +25,10 @@ Updating the LCD is **display only** — it never writes VMU flash, so there is
 no wear. It is a little battery (the panel stays lit) and some Maple-bus time.
 When a VMU is unplugged it returns to its normal standalone screen on its own.
 
-The runtime player is `openMenu/src/openmenu/src/vmu_art.c`. It owns the LCD
-only when neither a save (`savefile_lcd_busy`) nor the Dreamcast Now! player
-screen (`dcnow_vmu_screen_active`) is using it, and hands it back before a game
-launches.
+The runtime player is `openMenu/src/openmenu/src/vmu_art.c`. It pauses while a
+save uses the LCD (`savefile_lcd_busy`) and hands the LCD back before a game
+launches. The pictures are drawn and sent by a thread below the menu, and card
+reads wait for a picture that is on its way (see the comments there).
 
 ## The art is baked, not shipped as BIOS data
 
@@ -95,12 +95,22 @@ Useful switches:
 | `--wave-lo/-hi P` | 8 / 92 | contrast-stretch percentiles for the waves |
 | `--tilt R` | 0.22 | icon down-tilt, radians |
 | `--fill F` | 0.80 | icon size as a fraction of the 48×32 panel |
-| `--only 1,2,4,17,...` | all | bake only these ROM model numbers (smaller header) |
+| `--only 1,2,4,17,...` | the ones used | bake these ROM model numbers instead, or `all` |
+| `--builtin DIR` | none | openMenu's own models as OBJ |
 
-By default it bakes **every** ROM icon model present (62 of them, ~95 KB of
-binary data) so the runtime can mirror whatever model a screen reports, without
-hardcoded numbers. Use `--only` to trim to the models the three screens
-actually use if you want a smaller build.
+By default it bakes the ROM models the three screens can show (`USED` in the
+script). `--only all` bakes every one, which adds about 80 KB to the program.
+Frames of the same angle are stored once (the wag passes most angles twice).
+
+openMenu's own models (globe, phone, podium, CD case) come from OBJ files too:
+
+```
+cd openMenu/src
+gcc -Ibios_engine/include -Ibios_rom/include bios_engine/tools/bmodel_obj.c \
+    bios_engine/src/*.c bios_rom/src/*.c -lm -o bmodel_obj && ./bmodel_obj outdir
+```
+
+then add `--builtin outdir`.
 
 ## Format and orientation
 
@@ -120,14 +130,4 @@ motion, raise it for less Maple traffic / battery.
 
 ## Known limitations
 
-- **Built-in (non-ROM) models have no baked icon.** The globe shown on the
-  Music icon while the Internet is on (`BMODEL_GLOBE`), the CD cases, the phone
-  and the podium are built in code, not in the decomp's OBJ set, so when one is
-  focused the VMU falls back to the waves. To cover them, export their geometry
-  (they are plain `nj_object`s built in `bios_models.c`) to OBJ and bake them
-  too, or add procedural stand-ins to the generator.
-- **Serial VMU copy.** While a Serial VMU backup/restore runs, the idle art
-  keeps refreshing the LCD, exactly as the DCNow VMU screen already does (both
-  pause only on `savefile_lcd_busy`). If hardware testing shows the copy is
-  slowed, wrap the serial VMU block I/O in
-  `savefile_set_lcd_busy(true/false)`.
+- On the game list, in popups, the radio and the Internet sheet the swirl shows.

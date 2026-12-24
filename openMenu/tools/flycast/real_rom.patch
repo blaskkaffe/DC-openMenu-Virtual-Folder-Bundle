@@ -15,3 +15,27 @@ index 0ecde79..35b47ea 100644
  	rom16[0] = REIOS_OPCODE;
  
  	// The Grinch game bug
+diff --git a/core/hw/maple/maple_devs.cpp b/core/hw/maple/maple_devs.cpp
+index ecb89c7..2470aba 100755
+--- a/core/hw/maple/maple_devs.cpp
++++ b/core/hw/maple/maple_devs.cpp
+@@ -1,3 +1,4 @@
++#include "hw/sh4/sh4_sched.h"
+ #include "maple_devs.h"
+ #include "maple_cfg.h"
+ #include "maple_helper.h"
+@@ -718,6 +719,14 @@ struct maple_sega_vmu: maple_base
+ 						DEBUG_LOG(MAPLE, "VMU %s LCD write", logical_port);
+ 						r32();	// PT, phase, block#
+ 						rptr(lcd_data,192);
++						{ /* every picture a VMU gets, with the console's time */
++							static FILE *lcd = getenv("OMX_LCD") ? fopen(getenv("OMX_LCD"), "wb") : nullptr;
++							if (lcd != nullptr)
++							{
++								u64 t = sh4_sched_now64();
++								fwrite(&t, 8, 1, lcd); fwrite(logical_port, 4, 1, lcd); fwrite(lcd_data, 192, 1, lcd); fflush(lcd);
++							}
++						}
+ 
+ 						u8 white=0xff,black=0x00;
+ 

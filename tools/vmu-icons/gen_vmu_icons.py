@@ -138,6 +138,17 @@ def load_obj(path):
                 F.append((idx[0] - 1, idx[k] - 1, idx[k + 1] - 1))
     return np.array(V, np.float32), np.array(F, np.int32)
 
+def dark_faces(path, materials):
+    """One flag a triangle (in load_obj's order): is its material one of `materials`? A picture without
+    colours needs them, e.g. the land of the globe."""
+    dark, on = [], False
+    for line in open(path):
+        if line.startswith('usemtl '):
+            on = line.split()[1] in materials
+        elif line.startswith('f '):
+            dark += [on] * (len(line.split()) - 3)
+    return np.array(dark, bool)
+
 def vertex_normals(V, F):
     """Area-weighted smooth normals, one per vertex."""
     N = np.zeros_like(V)
@@ -159,7 +170,7 @@ INK_LIT = 0.30
 INK_DARK = 0.80
 AMBIENT = 0.55
 
-def render_model(Vc, F, Vn, SS, yaw, tilt, fill):
+def render_model(Vc, F, Vn, SS, yaw, tilt, fill, dark=None):
     """Ortho Gouraud render. Returns (litbuf, cover, zbuf, nbuf) where litbuf is
     the raw front-top diffuse term 0..1 per pixel (1 = fully lit)."""
     cy, sy = np.cos(yaw), np.sin(yaw)
@@ -179,9 +190,11 @@ def render_model(Vc, F, Vn, SS, yaw, tilt, fill):
     scale = fill * min(w, h) / 2.0
     xs_all = Vr[:, 0] * scale + w / 2.0
     ys_all = -Vr[:, 1] * scale + h / 2.0
-    for tri in F:
+    for i, tri in enumerate(F):
         xs = xs_all[tri]; ys = ys_all[tri]; z = Vr[tri, 2]
         lv = lit_v[tri]; nv = Nr[tri]
+        if dark is not None and dark[i]:
+            lv = lv * 0.25
         minx = max(int(np.floor(xs.min())), 0); maxx = min(int(np.ceil(xs.max())), w - 1)
         miny = max(int(np.floor(ys.min())), 0); maxy = min(int(np.ceil(ys.max())), h - 1)
         if maxx < minx or maxy < miny:
@@ -313,7 +326,7 @@ def build_bg_gradient(frames, bg_ink, invert=False):
     return field > bay
 
 def spin_mesh(Vc, F, Vn, n, SS, tilt, fill, yaw0, wag, style, crease_cos, crease_z,
-              crease_density=0.45, shadow_gain=0.72, lit_floor=0.35, bg_bits=None):
+              crease_density=0.45, shadow_gain=0.72, lit_floor=0.35, bg_bits=None, dark=None):
     """Render a normalised mesh through the wag loop. style: lit | fill | outline |
     toon | outfill. Returns a list of (content_bits, cover): the bare lit shape and
     its footprint, with NO gradient - the runtime composites content over the fixed
@@ -322,7 +335,7 @@ def spin_mesh(Vc, F, Vn, n, SS, tilt, fill, yaw0, wag, style, crease_cos, crease
     out = []
     for k in range(n):
         yaw = yaw0 + wag * np.sin(2.0 * np.pi * k / n)   # gentle back-and-forth wag
-        litbuf, cover, zbuf, nbuf = render_model(Vc, F, Vn, SS, yaw, tilt, fill)
+        litbuf, cover, zbuf, nbuf = render_model(Vc, F, Vn, SS, yaw, tilt, fill, dark)
         if style == 'fill':
             lit = _fill_solid(litbuf, cover)
         else:
@@ -353,7 +366,8 @@ def model_spin(path, *args, **kw):
     r = np.abs(Vc).max() or 1.0
     Vc = Vc / r
     Vn = vertex_normals(V, F)
-    return spin_mesh(Vc, F, Vn, *args, **kw)
+    dark = DARK.get(os.path.basename(path)[:-4])
+    return spin_mesh(Vc, F, Vn, *args, dark=dark_faces(path, dark) if dark else None, **kw)
 
 # ---------------------------------------------------------------------------
 #  The boot / idle swirl logo: the BIOS "Dreamcast" header swirl, lifted into a
@@ -539,6 +553,8 @@ def build_idle(args, frames, bg_bits):
 USED = [1, 2, 3, 4, 5, 16, 17] + list(range(21, 31)) + [43, 44, 45, 46, 61] + list(range(62, 70))
 # openMenu's own models (bios_models.h, BMODEL_BASE + n), as bios_engine/tools/bmodel_obj writes them
 BUILTIN = {0x100: 'phone', 0x101: 'globe', 0x102: 'case_white', 0x105: 'podium'}
+# their materials that are drawn dark: the land of the globe, the picture on the case
+DARK = {'globe': ['mat1'], 'case_white': ['front_art']}
 
 # ===========================================================================
 #  C emitters

@@ -360,3 +360,11 @@ Use a card you have a copy of the first time. Note the device and browser with t
 ### CD cases (new models, 2026-12-24)
 - [ ] Every kind of case, on the list and turned round in Y: cover, spine and back complete, edges straight, nothing flickers (white, black, clear, PAL)
 - [ ] A game with two discs or more (the thick case): the cover stays there while it turns
+
+### VMU screen (new-look, 2026-12-24)
+- [ ] The VMU shows the icon the cursor is on (main menu, Settings, File) and the swirl elsewhere; right way up; also with several VMUs
+- [ ] The menu runs as smoothly as with no VMU plugged in
+- [ ] File screen: cards are read, copied and formatted without errors while the picture moves
+- [ ] Settings are saved (the saving picture shows shortly), Serial VMU backup and restore work
+- [ ] A started game leaves the plain icon on the VMU
+- [ ] Online with the VMU setting on: ONLINE, GAMES and the top games as numbers
