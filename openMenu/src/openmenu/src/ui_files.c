@@ -18,6 +18,7 @@
 #include "gfx.h"
 #include "sound.h"
 #include "ui_files.h"
+#include "ui_filewin.h"
 #include "vmu_files.h"
 
 static bfs fs;
@@ -423,6 +424,8 @@ uif_open(bmenu* m) {
     poll_cards();
     poll_timer = 0;
     left = 0;
+    fs.app_windows = 1;
+    ufw_open();
     bfs_open(&fs);
 }
 
@@ -590,6 +593,7 @@ uif_draw(void) {
     if (!left) {
         draw_pad_labels();
     }
+    ufw_draw(&fs, &fs.m->scene);
 }
 
 int

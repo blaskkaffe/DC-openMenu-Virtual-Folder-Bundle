@@ -2241,7 +2241,7 @@ draw_test(void) {
 static int
 chat_name_len(const dc99_row_t* r) {
     const char* c;
-    if (r->kind != DC99_ROW_MSG && r->kind != DC99_ROW_SELF) {
+    if (r->more || (r->kind != DC99_ROW_MSG && r->kind != DC99_ROW_SELF)) {
         return 0;
     }
     c = strstr(r->text, ": ");
@@ -2316,7 +2316,7 @@ draw_chat(int w) {
                 gfx_text(line, x, y, TEXT_Z, r->kind == DC99_ROW_SELF ? GREEN : 0xFFFFC890u, 1);
                 tx += (float)gfx_text_width(line) + 12.0f;
             }
-            text_cut(nl ? r->text + nl + 2 : r->text, PANE_CHARS - 1 - (nl ? nl + 1 : 0), tx, y, nl ? WHITE : r->kind == DC99_ROW_ERR ? RED : GREY);
+            text_cut(nl ? r->text + nl + 2 : r->text, PANE_CHARS - 1 - (nl ? nl + 1 : 0), tx, y, r->kind == DC99_ROW_MSG || r->kind == DC99_ROW_SELF ? WHITE : r->kind == DC99_ROW_ERR ? RED : GREY);
         }
         up_scroll_at(PANE_X + PANE_W - 13.0f, LIST_Y, (float)CHAT_LINES * CHAT_LINE_H - 4.0f, from, CHAT_LINES, n, UP_PAGE_Z - 0.05f);
     }

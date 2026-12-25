@@ -829,6 +829,97 @@ test_pad_kind(void) {
     }
 }
 
+/* The File screen with its windows drawn by the app: copying to a card chosen in a window, over a file of the same name; delete. */
+static void
+test_filescr_windows(const bios_rom* rom) {
+    static bmenu m;
+    static bfs fs;
+    static bfs_file other[BFS_MAX_FILES];
+    bfs_window w;
+    int after = 0;
+    bmenu_init(&m, rom, NULL);
+    memset(fsc_cards, 0, sizeof(fsc_cards));
+    memset(fsc_files, 0, sizeof(fsc_files));
+    for (int c = 0; c < BFS_SLOTS; c++) {
+        fsc_cards[c].files = c == 2 ? fsc_files : other;
+        fsc_cards[c].total_blocks = 200;
+    }
+    fsc_cards[2].status = fsc_cards[4].status = fsc_cards[5].status = BFS_CARD_READY; /* B1, C1, C2 */
+    fsc_cards[2].nfiles = 2, fsc_cards[2].free_blocks = 100;
+    fsc_cards[4].nfiles = 0, fsc_cards[4].free_blocks = 5; /* too full */
+    fsc_cards[5].nfiles = 1, fsc_cards[5].free_blocks = 5; /* has FILEA with 12 blocks */
+    strcpy(fsc_files[0].name, "FILEA"), fsc_files[0].blocks = 12;
+    strcpy(fsc_files[1].name, "FILEB"), fsc_files[1].blocks = 7, fsc_files[1].protect = 0xFF;
+    strcpy(other[0].name, "FILEA"), other[0].blocks = 12;
+    bfs_init(&fs, &m, NULL, fsc_cards);
+    fs.app_windows = 1;
+    bfs_open(&fs);
+    fs_steps(&m, &fs, 30, 0);
+    fs_steps(&m, &fs, 60, BFS_KEY_A);
+    CHECK(fs.state == 5 && fs.src == 2 && bfs_window_get(&fs, &w) == BFS_WIN_NONE);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_FILES && w.nfiles == 1 && w.blocks == 12 && w.can_copy && w.cursor == 0 && w.file == &fsc_files[0]);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_CARDS && w.cursor == 4);
+    CHECK(bfs_copy_fit(&fs, 4, &after) == 4 && bfs_copy_fit(&fs, 5, &after) == 5 && after == 5);
+    fs_steps(&m, &fs, 5, BFS_KEY_A); /* too full: nothing happens */
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_CARDS && !bfs_pending(&fs));
+    fs_steps(&m, &fs, 2, BFS_KEY_DOWN);
+    CHECK(bfs_window_get(&fs, &w) && w.cursor == 5);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_REPLACE && w.dst == 5 && w.cursor == 0);
+    fs_steps(&m, &fs, 5, BFS_KEY_A); /* no: the cards again, on the same one */
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_CARDS && w.cursor == 5);
+    fsc_cards[5].status = BFS_CARD_NONE; /* pulled out: the cursor goes to one that is there */
+    fs_steps(&m, &fs, 2, 0);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_CARDS && w.cursor == 4);
+    fsc_cards[4].status = BFS_CARD_NONE;
+    fs_steps(&m, &fs, 2, 0);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_CARDS && w.cursor == -1);
+    fs_steps(&m, &fs, 2, BFS_KEY_A);
+    fs_steps(&m, &fs, 2, BFS_KEY_DOWN);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_CARDS && w.cursor == -1);
+    fsc_cards[5].status = BFS_CARD_READY;
+    fs_steps(&m, &fs, 2, 0);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    fs_steps(&m, &fs, 2, BFS_KEY_DOWN);
+    fs_steps(&m, &fs, 5, BFS_KEY_A); /* yes */
+    bfs_op* op = bfs_pending(&fs);
+    CHECK(op && op->kind == BFS_OP_COPY && op->src == 2 && op->dst == 5 && op->nfiles == 1 && op->files[0] == 0);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_COPYING);
+    fs.op.done = 1;
+    fs_steps(&m, &fs, 30, 0);
+    CHECK(fs.state == 0x1A && bfs_window_get(&fs, &w) == BFS_WIN_MESSAGE && w.text[0] && strstr(w.text[0], "copied"));
+    fs_steps(&m, &fs, 30, BFS_KEY_A);
+    CHECK(fs.state == 5 && fs.b_state == 2 && fs.changed == 0);
+    fsc_cards[5].status = BFS_CARD_NONE; /* the copy is over: that card is nobody's business any more */
+    fs_steps(&m, &fs, 10, 0);
+    CHECK(fs.state == 5 && fs.b_state == 2);
+    /* a protected file: only Delete; No comes first */
+    fs_steps(&m, &fs, 2, BFS_KEY_RIGHT);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_FILES && !w.can_copy && w.nfiles == 1 && w.file == &fsc_files[1]);
+    fs_steps(&m, &fs, 2, BFS_KEY_UP);
+    CHECK(bfs_window_get(&fs, &w) && w.cursor == 1);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_DELETE && w.cursor == 0 && w.blocks == 7);
+    fs.hit[1][0] = 100, fs.hit[1][1] = 200, fs.hit[1][2] = 300, fs.hit[1][3] = 27; /* the pointer on "Yes" */
+    CHECK(bfs_point(&fs, 200, 210));
+    fs_steps(&m, &fs, 2, 0);
+    CHECK(bfs_window_get(&fs, &w) && w.cursor == 1);
+    fs_steps(&m, &fs, 5, BFS_KEY_B);
+    CHECK(fs.state == 5 && !bfs_pending(&fs));
+    fs_steps(&m, &fs, 5, 0);
+    /* the source pulled out while a card is chosen: the message once, then the grid */
+    fs_steps(&m, &fs, 2, BFS_KEY_LEFT);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    fsc_cards[2].status = BFS_CARD_NONE;
+    fs_steps(&m, &fs, 30, 0);
+    CHECK(fs.state == 5 && fs.b_state == 6);
+    fs_steps(&m, &fs, 90, BFS_KEY_A);
+    CHECK(fs.state == 1);
+}
+
 static void
 test_filescr_real(const bios_rom* rom) {
     static bmenu m;
@@ -1045,6 +1136,7 @@ test_real_rom(const char* path) {
 
     test_cdplayer_real(&rom);
     test_filescr_real(&rom);
+    test_filescr_windows(&rom);
     test_header_logo(&rom);
     test_strips(&rom);
     test_cache_screen(&rom, 0);

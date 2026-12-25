@@ -156,7 +156,6 @@ static bdt dtedit;                    /* the date and time editor */
 static int about_open;                /* the About box over the settings */
 static int credits_open;              /* the Credits box over the settings */
 static int credits_top;               /* its first line shown */
-static int saved_page_cursor, saved_page_top;
 static const bios_rom* g_rom;
 static mouse_t pointer;
 static int files_over; /* the pointer is over something of the File screen that a click can pick */
@@ -2012,31 +2011,73 @@ draw_quick(void) {
     }
 }
 
+/* The date and time editor: a popup over Settings, a field for each part in the order of the region. */
+#define DATE_FIELD_Y 46.0f /* from the first row */
+#define DATE_FIELD_H 34.0f
+
+/* The left edge and the width of the field at `pos` (0..4). */
+static float
+date_field_x(const up_box* b, int pos, float* w) {
+    float x = b->tx + 34.0f;
+    for (int i = 0;; i++) {
+        *w = bdt_field_at(&dtedit, i) == BDT_YEAR ? 84.0f : 56.0f;
+        if (i == pos) {
+            return x;
+        }
+        x += *w + (i == 2 ? 48.0f : i == 3 ? 20.0f : 12.0f);
+    }
+}
+
+static up_box
+date_box(void) {
+    return up_place(UP_WIDE, 110.0f, 1, 240.0f);
+}
+
 static void
 draw_datetime(void) {
-    static const char* const help[4] = {"Set Date/Time. L/R on the", "controller moves the cursor.", "U/D on the controller", "changes the settings."};
+    static const char* const names[5] = {"Year", "Month", "Day", "Hour", "Min"};
+    static const char* const days[7] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+    static const int shift[12] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    const int y = dtedit.year - (dtedit.month < 3);
+    const char* day = days[(y + y / 4 - y / 100 + y / 400 + shift[dtedit.month - 1] + dtedit.day) % 7];
+    const up_box b = date_box();
+    const float fy = b.rows_y + DATE_FIELD_Y;
     char text[24];
-    bscene_draw_panel(&menu.scene, BDT_PANEL_X, BDT_PANEL_Y, BDT_PANEL_W, BDT_PANEL_H, screen_accent(), gfx_sink());
-    for (int i = 0; i < 4; i++) {
-        gfx_text(help[i], 320.0f - (float)gfx_text_width(help[i]) / 2.0f, BDT_PANEL_Y + 12.0f + (float)i * 26.0f, 0.5f,
-                 0xFFFFFFFFu, 1);
-    }
-    bdt_draw(&dtedit, gfx_sink());
-    /* every number centred over and under its arrow, the separators halfway between the numbers */
+    gfx_set_on_top(GFX_TOP_POPUP);
+    up_frame(&menu.scene, &b, screen_accent(), "Date and time", day, "A: Set  B: Back");
     for (int pos = 0; pos < 5; pos++) {
-        int f = bdt_field_at(&dtedit, pos);
+        const int f = bdt_field_at(&dtedit, pos), on = f == dtedit.cursor;
+        float w;
+        const float x = date_field_x(&b, pos, &w), cx = x + w / 2.0f;
+        gfx_rrect(x, fy, w, DATE_FIELD_H, 6.0f, 0.65f, on ? UP_PICK : UP_FIELD);
+        up_text(names[f], cx - (float)gfx_text_width(names[f]) / 2.0f, b.rows_y + 2.0f, on ? UP_INK : UP_FAINT, 90.0f);
         snprintf(text, sizeof(text), f == BDT_YEAR ? "%04d" : "%02d", bdt_field_value(&dtedit, f));
-        float cx = bdt_field_center_px(&dtedit, f);
-        gfx_text(text, cx - (float)gfx_text_width(text) / 2.0f, BDT_TEXT_Y, 0.5f, 0xFFFFFFFFu, 1);
-        if (pos < 4 && pos != 2) {
-            const char* sep = pos == 3 ? ":" : "/";
-            float nx = bdt_field_center_px(&dtedit, bdt_field_at(&dtedit, pos + 1));
-            gfx_text(sep, (cx + nx) / 2.0f - (float)gfx_text_width(sep) / 2.0f, BDT_TEXT_Y, 0.5f, 0xFFFFFFFFu, 1);
+        up_text(text, cx - (float)gfx_text_width(text) / 2.0f, fy + 4.0f, UP_INK, 90.0f);
+        if (on) {
+            up_arrow(cx, fy - 14.0f, -1);
+            up_arrow(cx, fy + DATE_FIELD_H + 14.0f, 1);
+        }
+        if (pos == 3) {
+            up_text(":", x + w + 5.0f, fy + 4.0f, UP_INK, 20.0f);
         }
     }
-    /* the names are written over the right half of the green ovals, a little lower (as in the BIOS) */
-    gfx_text("Select", BDT_BUTTON_X + 9.0f, BDT_SELECT_Y - 14.0f, 0.5f, 0xFFD0D0D0u, 0);
-    gfx_text("Cancel", BDT_BUTTON_X + 9.0f, BDT_CANCEL_Y - 14.0f, 0.5f, 0xFFD0D0D0u, 0);
+    gfx_set_on_top(GFX_TOP_NONE);
+}
+
+/* The pointer over a field puts the cursor on it. Returns the field there (-1 none); *up: 1 over its arrow up, -1 down, 0 on it. */
+static int
+date_point(float ux, float uy, int* up) {
+    const up_box b = date_box();
+    const float fy = b.rows_y + DATE_FIELD_Y;
+    for (int pos = 0; pos < 5; pos++) {
+        float w;
+        const float x = date_field_x(&b, pos, &w);
+        if (ux >= x && ux < x + w && uy >= fy - 20.0f && uy < fy + DATE_FIELD_H + 20.0f) {
+            *up = uy < fy ? 1 : uy >= fy + DATE_FIELD_H ? -1 : 0;
+            return bdt_field_at(&dtedit, pos);
+        }
+    }
+    return -1;
 }
 
 /* The mouse pointer: the BIOS' green arrow (model 35, the scroll arrows of its lists) with its tip to the top left,
@@ -2612,6 +2653,7 @@ draw_screen(void) {
         draw_settings();
     } else if (screen == SCREEN_DATETIME) {
         draw_background(gfx_sink());
+        draw_settings();
         draw_datetime();
     } else if (screen == SCREEN_FILE) {
         draw_background(gfx_sink());
@@ -3954,52 +3996,43 @@ static void
 enter_datetime(void) {
     int y, mo, d, h, mi;
     clock_get(&y, &mo, &d, &h, &mi);
-    saved_page_cursor = page.cursor;
-    saved_page_top = page.top;
-    bdt_open(&dtedit, &menu, clock_date_order(), y, mo, d, h, mi);
+    bdt_init(&dtedit, clock_date_order(), y, mo, d, h, mi);
     screen = SCREEN_DATETIME;
 }
 
 static void
 leave_datetime(void) {
-    open_settings(settings_tab);
-    page.on_tabs = 0;
-    page.cursor = saved_page_cursor;
-    page.top = saved_page_top;
+    screen = SCREEN_SETTINGS; /* it is still there, under the editor */
 }
 
 static void
 handle_datetime(button_t b) {
+    if (b == BTN_A && pointer.clicked) { /* on an arrow: the change; on a button of the window: that button; elsewhere nothing */
+        int up = 0;
+        const float ux = pointer_screen_x(), uy = (float)pointer.y;
+        const char key = ub_line_at(ux, uy);
+        b = key == 'B' ? BTN_B : key == 'A' ? BTN_A : date_point(ux, uy, &up) >= 0 && up ? (up > 0 ? BTN_UP : BTN_DOWN) : BTN_NONE;
+    }
     switch (b) {
         case BTN_LEFT:
             if (bdt_move(&dtedit, -1)) sound_sfx(BAUDIO_SFX_CURSOR);
             break;
-        case BTN_RIGHT:
-            if (bdt_move(&dtedit, 1)) sound_sfx(BAUDIO_SFX_CURSOR);
+        case BTN_RIGHT: /* the last field is the end: there are no buttons to go to */
+            if (dtedit.cursor != bdt_field_at(&dtedit, 4) && bdt_move(&dtedit, 1)) sound_sfx(BAUDIO_SFX_CURSOR);
             break;
         case BTN_UP:
-            if (bdt_change(&dtedit, 1)) sound_sfx(BAUDIO_SFX_CURSOR);
-            break;
         case BTN_DOWN:
-            if (bdt_change(&dtedit, -1)) sound_sfx(BAUDIO_SFX_CURSOR);
+            if (bdt_change(&dtedit, b == BTN_UP ? 1 : -1)) sound_sfx(BAUDIO_SFX_CURSOR);
             break;
         case BTN_A:
-            if (dtedit.cursor == BDT_SELECT) {
-                if (clock_set(dtedit.year, dtedit.month, dtedit.day, dtedit.hour, dtedit.minute) == 0) {
-                    sound_sfx(BAUDIO_SFX_CONFIRM);
-                    update_clock();
-                } else {
-                    sound_sfx(BAUDIO_SFX_ERROR);
-                    show_notice("Could not set the clock");
-                }
-                leave_datetime();
-            } else if (dtedit.cursor == BDT_CANCEL) {
-                sound_sfx(BAUDIO_SFX_CANCEL);
-                leave_datetime();
+            if (clock_set(dtedit.year, dtedit.month, dtedit.day, dtedit.hour, dtedit.minute) == 0) {
+                sound_sfx(BAUDIO_SFX_CONFIRM);
+                update_clock();
             } else {
-                bdt_move(&dtedit, 1); /* A on a field moves on to the next one */
-                sound_sfx(BAUDIO_SFX_CURSOR);
+                sound_sfx(BAUDIO_SFX_ERROR);
+                show_notice("Could not set the clock");
             }
+            leave_datetime();
             break;
         case BTN_B:
             sound_sfx(BAUDIO_SFX_CANCEL);
@@ -4402,6 +4435,15 @@ apply_hover(void) {
             break;
         }
         case SCREEN_FILE: files_over = uif_hover(ux, uy); break;
+        case SCREEN_DATETIME: {
+            int up;
+            const int f = date_point(ux, uy, &up);
+            if (f >= 0 && f != dtedit.cursor) {
+                dtedit.cursor = f;
+                sound_sfx(BAUDIO_SFX_CURSOR);
+            }
+            break;
+        }
         case SCREEN_INTERNET: uin_hover(ux, uy); break;
         case SCREEN_RADIO: urd_hover(ux, uy); break;
         case SCREEN_MUSIC: {
@@ -4803,10 +4845,8 @@ ui_bios_run(const bios_rom* rom) {
                 have_bar_copy = 1;
             }
         }
-        if (screen == SCREEN_SETTINGS) {
+        if (screen == SCREEN_SETTINGS || screen == SCREEN_DATETIME) {
             settings_sync();
-        } else if (screen == SCREEN_DATETIME) {
-            bdt_sync(&dtedit);
         } else if (screen == SCREEN_FILE) {
             uif_sync();
         } else if (screen == SCREEN_CTRL) {

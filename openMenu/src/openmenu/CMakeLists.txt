@@ -38,6 +38,7 @@ set(OPENMENU_SOURCES
         src/ui_radio.c
         src/ui_buttons.c
         src/ui_popup.c
+        src/ui_filewin.c
         src/globe.c
         src/ui_settings.c
         src/video.c

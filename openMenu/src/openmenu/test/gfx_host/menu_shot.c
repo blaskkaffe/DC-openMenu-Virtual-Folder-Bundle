@@ -104,13 +104,12 @@ static void go(int n) {
             glist.disc_number = gd_item_disc_total(games[cursor].disc) > 1;
             for (int s = 0; s < glist.slots; s++) { const int r = blist_row_in_slot(&glist, s); char line[64]; snprintf(line, sizeof(line), r < 0 ? "" : "%.24s", r < 0 ? "" : names[r]); gfx_set_label((uint16_t)BLIST_TEXT_ID(s), line); }
             blist_sync(&glist);
-        } else if (scr == SETTINGS) { accent = BMENU_ACCENT_SETTINGS; settings_sync(); }
-        else bdt_sync(&dtedit);
+        } else if (scr == SETTINGS || scr == DATETIME) { accent = BMENU_ACCENT_SETTINGS; settings_sync(); }
         gfx_begin_frame(t, b);
         gfx_text_front_only(over == draw_win && win.lines >= WINDOW_LARGE);
         vs_draw_waves(&menu.bg, 0, gfx_sink());
         if (vs_background()) vs_draw(0, gfx_sink());
-        scr == GAMES ? draw_games() : scr == SETTINGS ? draw_settings() : draw_datetime();
+        scr == GAMES ? draw_games() : draw_settings(); if (scr == DATETIME) draw_datetime();
         if (over) { gfx_text_front_only(0); over(); }
         gfx_end_frame();
     }
@@ -165,6 +164,6 @@ int main(int argc, char** argv) {
     tab(0); about_open = 1; go(20); shot(d, "settings_about"); about_open = 0;
     credits_open = 1; go(5); shot(d, "credits"); credits_top = CREDITS_N - CREDITS_ROWS; go(5); shot(d, "credits_end"); credits_open = 0;
     dark = 1; go(20); shot(d, "settings_dark"); over = o_quick; quick_n = 4; go(3); shot(d, "quick_dark"); over = NULL; dark = 0; for (back_colour = 0; back_colour < BG_PALETTE_COUNT; back_colour++) { char name[32]; go(20); snprintf(name, sizeof(name), "colour_%d", back_colour); shot(d, name); } back_colour = 0;
-    scr = DATETIME; accent = BMENU_ACCENT_SETTINGS; bdt_open(&dtedit, &menu, 1, 2026, 12, 24, 17, 45); go(40); shot(d, "datetime");
+    scr = DATETIME; accent = BMENU_ACCENT_SETTINGS; tab(1); page.on_tabs = 0; bdt_init(&dtedit, 2, 2026, 12, 25, 17, 45); bdt_move(&dtedit, 1); go(40); shot(d, "datetime");
     return 0;
 }

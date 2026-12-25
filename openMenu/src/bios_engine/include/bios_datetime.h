@@ -30,6 +30,9 @@ typedef struct bdt {
 /* Replace the scene by the editor, starting from this date. */
 void bdt_open(bdt* d, bmenu* m, int order, int year, int month, int day, int hour, int minute);
 
+/* The same without a scene, for an editor the app draws itself: values and cursor only. */
+void bdt_init(bdt* d, int order, int year, int month, int day, int hour, int minute);
+
 /* Left/right: next field (the right end continues to Select, then Cancel). Returns 1 if it moved. */
 int bdt_move(bdt* d, int dx);
 /* Up/down: change the field by one (+1 up) on a date field, or switch between Select and Cancel. */

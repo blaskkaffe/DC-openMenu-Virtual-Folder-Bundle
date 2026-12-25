@@ -67,7 +67,7 @@ static const signed char browser_table[26][4] = { /* 0x8C0389B8: 0 the card (all
     {16, 24, 23, 25}, {17, 25, 24, 1},
 };
 static const signed char single_table[1][4] = {{0, 0, 0, 0}};
-static signed char popup_table[5][4];
+static signed char popup_table[BFS_SLOTS][4];
 
 /* Popups (DAT_8C038EC4 ...): panel w h, text surface w h, text x y, button offset, spacing, position * 256.
  * Fields left out at the end (an item's text, the popup's lines) are zero, as C makes them: the warning for that is
@@ -102,8 +102,12 @@ static const bfs_popup_def pop_dest = {350, 212, 256, 256, 30, 116, 0, 0, 212, -
                                        {{0, 0x260}, {0, 0x261}, {0, 0x25F}}};
 static const bfs_popup_def pop_yes_no = {190, 140, 256, 256, 100, 115, 0, 0, 140, 0, 0, POPUP_Z, 2, 1,
                                          {{0, 0x263}, {0, 0x264}}};
+/* Drawn by the app (app_windows): the cards to copy to (a row is a slot) and a question whose first answer is No. */
+static const bfs_popup_def pop_cards = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, BFS_SLOTS, BFS_SLOTS, {{0, 0}}};
+static const bfs_popup_def pop_ask = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, {{0, 0}}};
 #pragma GCC diagnostic pop
 
+static int copy_precheck(bfs* fs);
 int bfs_message_box_(bfs* fs, int id);
 int bfs_format_flow_(bfs* fs);
 
@@ -861,9 +865,18 @@ popup_cb(bfs* fs, int code, int* pos) {
         fs->p_result = d->cancel;
         fs->p_state = 3;
     } else if (code == BFS_KEY_A) {
-        sfx(fs, *pos == d->count - 1 ? 2 : 1);
+        if (d == &pop_cards) { /* only a card the files fit on */
+            const int fit = *pos >= 0 ? bfs_copy_fit(fs, *pos, NULL) : 2;
+            if (fit != 0 && fit != 5) {
+                sfx(fs, 4);
+                return;
+            }
+        }
+        sfx(fs, *pos == d->cancel ? 2 : 1);
         fs->p_result = *pos;
         fs->p_state = 3;
+    } else if (*pos < 0) {
+        return;
     } else if (code == BFS_KEY_UP) {
         sfx(fs, 0);
         if (d->item[*pos].grey == 1) {
@@ -898,6 +911,59 @@ popup_close_objects(bfs* fs, int n) {
     fs->fly_alpha = 0;
 }
 
+/* The cards that can be gone through in pop_cards: every one but the source; the cursor leaves a card that was pulled out. */
+static void
+cards_table(bfs* fs) {
+    int first = -1, last = -1;
+    for (int i = 0; i < BFS_SLOTS; i++) {
+        popup_table[i][0] = popup_table[i][1] = popup_table[i][2] = popup_table[i][3] = (signed char)i;
+        if (i == fs->src || fs->card[i].status == BFS_CARD_NONE || fs->card[i].status == BFS_CARD_ERROR) {
+            if (fs->cur[1].pos == i) {
+                fs->cur[1].pos = -1;
+            }
+            continue;
+        }
+        first = first < 0 ? i : first;
+        if (last >= 0) {
+            popup_table[last][1] = (signed char)i;
+            popup_table[i][0] = (signed char)last;
+        }
+        last = i;
+    }
+    if (first >= 0) {
+        popup_table[first][0] = (signed char)last;
+        popup_table[last][1] = (signed char)first;
+    }
+    if (fs->cur[1].pos < 0) {
+        fs->cur[1].pos = first;
+    }
+}
+
+/* popup() with the window left to the app: no objects, no fade */
+static int
+app_popup(bfs* fs, const bfs_popup_def* d, int init) {
+    if (fs->p_state == 0) {
+        fs->p_def = d;
+        memset(fs->hit, 0, sizeof(fs->hit));
+        for (int i = 0; i < d->count; i++) {
+            popup_table[i][0] = (signed char)((i + d->count - 1) % d->count);
+            popup_table[i][1] = (signed char)((i + 1) % d->count);
+            popup_table[i][2] = popup_table[i][3] = (signed char)i;
+        }
+        cursor_install(fs, 1, (const signed char(*)[4])popup_table, d->count, init, popup_cb);
+        fs->p_state = 2;
+    }
+    if (d == &pop_cards) {
+        cards_table(fs);
+    }
+    if (fs->p_state == 3) {
+        popup_close_objects(fs, 0);
+        fs->p_state = 0;
+        return fs->p_result;
+    }
+    return -1;
+}
+
 /* Returns -1 while open, else the choice. `init` is the choice the cursor starts on. */
 static int
 popup(bfs* fs, const bfs_popup_def* d, int init) {
@@ -907,6 +973,9 @@ popup(bfs* fs, const bfs_popup_def* d, int init) {
         }
         fs->p_state = 0;
         return d->cancel;
+    }
+    if (fs->app_windows) {
+        return app_popup(fs, d, init);
     }
     switch (fs->p_state) {
         case 0: {
@@ -985,6 +1054,16 @@ popup(bfs* fs, const bfs_popup_def* d, int init) {
     return -1;
 }
 
+/* "Are you sure": 0 yes, 1 no, -1 while it is open */
+static int
+ask(bfs* fs) {
+    if (!fs->app_windows) {
+        return popup(fs, &pop_yes_no, 1);
+    }
+    const int r = popup(fs, &pop_ask, 0);
+    return r < 0 ? r : 1 - r;
+}
+
 static void
 msgbox_cb(bfs* fs, int code, int* pos) {
     if (code == BFS_KEY_A || code == BFS_KEY_B) {
@@ -996,6 +1075,22 @@ msgbox_cb(bfs* fs, int code, int* pos) {
 
 int
 bfs_message_box_(bfs* fs, int id) {
+    if (fs->app_windows) { /* drawn by the app: open until A or B */
+        if (fs->m_state == 0) {
+            fs->m_id = id;
+            fs->m_state = 2;
+            memset(fs->hit, 0, sizeof(fs->hit));
+            cursor_install(fs, 1, single_table, 1, 0, msgbox_cb);
+            if (id == 0xD3) {
+                sfx(fs, 6);
+            }
+        } else if (fs->m_state == 3) {
+            popup_close_objects(fs, 0);
+            fs->m_state = 0;
+            return fs->m_result;
+        }
+        return -1;
+    }
     switch (fs->m_state) {
         case 0: {
             bvm_obj* pnl = create(fs, 5, ID_POPUP, 0x5010);
@@ -1739,6 +1834,73 @@ copy_precheck(bfs* fs) {
     return same ? 5 : 0;
 }
 
+int
+bfs_copy_fit(bfs* fs, int slot, int* after) {
+    const int was = fs->dst;
+    if (slot < 0 || slot >= BFS_SLOTS) {
+        return 2;
+    }
+    fs->dst = slot;
+    const int fit = copy_precheck(fs);
+    fs->dst = was;
+    if (after) {
+        const bfs_card *s = &fs->card[fs->src], *d = &fs->card[slot];
+        *after = d->free_blocks;
+        for (int k = 0; k < fs->nlist; k++) {
+            const bfs_file* f = &s->files[fs->list[k]];
+            *after -= f->blocks;
+            for (int i = 0; i < d->nfiles; i++) {
+                *after += !memcmp(d->files[i].name, f->name, 12) ? d->files[i].blocks : 0;
+            }
+        }
+    }
+    return fit;
+}
+
+int
+bfs_window_get(bfs* fs, bfs_window* w) {
+    memset(w, 0, sizeof(*w));
+    if (!fs->app_windows) {
+        return BFS_WIN_NONE;
+    }
+    if (fs->m_state == 2) {
+        w->kind = BFS_WIN_MESSAGE;
+        for (int l = 0; l < 4; l++) {
+            w->text[l] = fs->m_id < 0 ? fs->m_text[l] : msg(fs, fs->m_id, l);
+        }
+        return w->kind;
+    }
+    if (fs->state == 0x19) {
+        w->kind = BFS_WIN_COPYING;
+    } else if (fs->p_state == 2) {
+        const bfs_popup_def* d = fs->p_def;
+        w->kind = d == &pop_files || d == &pop_files_nocopy ? BFS_WIN_FILES
+                  : d == &pop_cards ? BFS_WIN_CARDS : d == &pop_extend ? BFS_WIN_EXTEND
+                  : d == &pop_ask ? (fs->state == 0x32 ? BFS_WIN_DELETE : fs->state == 0x51 ? BFS_WIN_REPLACE : BFS_WIN_RESET) : BFS_WIN_CARD;
+    } else {
+        return BFS_WIN_NONE;
+    }
+    const bfs_card* c = &fs->card[fs->src];
+    w->def = fs->p_def;
+    w->cursor = fs->cur[1].pos;
+    w->card = fs->src;
+    w->dst = fs->dst;
+    w->can_copy = w->kind != BFS_WIN_CARD ? fs->p_def != &pop_files_nocopy : fs->p_def == &pop_card_all;
+    if (w->kind == BFS_WIN_FILES) {
+        for (int i = 0; i < browsed_count(fs); i++) {
+            w->marked += fs->marked[i];
+        }
+    }
+    for (int k = 0; k < fs->nlist; k++) {
+        if (fs->list[k] < c->nfiles) {
+            w->blocks += c->files[fs->list[k]].blocks;
+            w->file = w->file ? w->file : &c->files[fs->list[k]];
+            w->nfiles++;
+        }
+    }
+    return w->kind;
+}
+
 static void
 start_op(bfs* fs, int kind, int src, int dst) {
     memset(&fs->op, 0, sizeof(fs->op));
@@ -1806,6 +1968,15 @@ bfs_key(bfs* fs, int key) {
 static int
 watched_gone(const bfs* fs, int i) {
     return i >= 0 && i < BFS_SLOTS && (fs->card[i].status == BFS_CARD_ERROR || fs->card[i].status == BFS_CARD_NONE);
+}
+
+/* The command is over: the card copied to may be pulled out again. */
+static void
+dst_forget(bfs* fs) {
+    fs->dst_watch = -1;
+    if (!watched_gone(fs, fs->src)) {
+        fs->changed = 0;
+    }
 }
 
 int
@@ -1880,6 +2051,9 @@ bfs_update(bfs* fs) {
                     fs->state = 0xB;
                 } else {
                     sfx(fs, 3);
+                    if (fs->app_windows) {
+                        list_marked(fs, 1); /* what the window tells about */
+                    }
                     fs->state = 0xC;
                     info_panel(fs, 3);
                 }
@@ -1925,7 +2099,8 @@ bfs_update(bfs* fs) {
                     fs->state = fs->state == 10 ? 6 : 5;
                 }
             } else if ((fs->state == 0xB) && r == 0) {
-                fs->state = 0xD; /* copy */
+                fs->mode = fs->nlist > 1;
+                fs->state = fs->app_windows ? 0x50 : 0xD; /* copy */
             } else if (r == 1) {
                 fs->state = 0x32; /* delete */
                 sfx(fs, 3);
@@ -1977,6 +2152,29 @@ bfs_update(bfs* fs) {
                 fs->g_state = 4;
             }
             break;
+        case 0x50: /* the card to copy to, chosen in a window of the app */
+            r = popup(fs, &pop_cards, fs->dst);
+            if (r == pop_cards.cancel) {
+                fs->state = 5;
+            } else if (r != -1) {
+                fs->dst = r;
+                fs->dst_watch = r;
+                r = copy_precheck(fs);
+                fs->state = r == 5 ? 0x51 : r == 0 ? 0x17 : 0x50;
+                if (r) {
+                    sfx(fs, r == 5 ? 3 : 4);
+                }
+            }
+            break;
+        case 0x51: /* files of the same name are replaced? */
+            r = ask(fs);
+            if (r == 0) {
+                fs->state = 0x17;
+            } else if (r == 1) {
+                dst_forget(fs);
+                fs->state = 0x50;
+            }
+            break;
         case 0x14:
             r = copy_precheck(fs);
             if (r == 0) {
@@ -1991,7 +2189,7 @@ bfs_update(bfs* fs) {
             break;
         case 0x16:
             progress_dialog(fs, 2);
-            r = popup(fs, &pop_yes_no, 1);
+            r = ask(fs);
             if (r == 0) {
                 fs->state = 0x17;
             } else if (r == 1) {
@@ -2003,6 +2201,10 @@ bfs_update(bfs* fs) {
         case 0x17:
             if (fs->changed < 1) {
                 start_op(fs, BFS_OP_COPY, fs->src, fs->dst);
+                if (fs->app_windows) {
+                    fs->state = 0x19;
+                    break;
+                }
                 create(fs, 0x3A, ID_COPYBOX, PRIO);
                 create(fs, 0x3B, ID_COPYBAR, PRIO);
                 bvm_obj* bar = obj(fs, ID_COPYBAR);
@@ -2024,7 +2226,9 @@ bfs_update(bfs* fs) {
             }
             break;
         case 0x19: {
-            progress_dialog(fs, 3);
+            if (!fs->app_windows) {
+                progress_dialog(fs, 3);
+            }
             bvm_obj* bar = obj(fs, ID_COPYBAR);
             if (bar) {
                 bar->var[0] = fs->op.progress * 0xF00 / 1000;
@@ -2051,7 +2255,10 @@ bfs_update(bfs* fs) {
         case 0x20: case 0x21: case 0x22: case 0x23: {
             static const int ids[10] = {0x68, 0x390, 0x6D, 0xCF, 0xCD, 0xCE, 0xD1, 0xD8, 0x391, 0xD3};
             if (bfs_message_box_(fs, ids[fs->state - 0x1A]) != -1) {
-                if (fs->state >= 0x1D && fs->state <= 0x1F) {
+                if (fs->app_windows) { /* back to the files; without their card back to the grid */
+                    dst_forget(fs);
+                    fs->state = watched_gone(fs, fs->src) ? 6 : 5;
+                } else if (fs->state >= 0x1D && fs->state <= 0x1F) {
                     fs->state = 0xF;
                     fs->g_state = 4;
                     progress_dialog(fs, 0);
@@ -2116,6 +2323,12 @@ bfs_update(bfs* fs) {
             fs->state = 0x12;
             break;
         case 0x2D: /* copy all */
+            if (fs->app_windows) {
+                fs->mode = 2;
+                list_all_copyable(fs);
+                fs->state = 0x50;
+                break;
+            }
             zoom(fs, 8, fs->src);
             fs->state = 0x2E;
             break;
@@ -2190,7 +2403,7 @@ bfs_update(bfs* fs) {
                 fs->mode = 1;
             }
             info_panel(fs, 2);
-            r = popup(fs, &pop_yes_no, 1);
+            r = ask(fs);
             if (r == 0) {
                 fs->state = 0x33;
             } else if (r == 1) {
@@ -2573,7 +2786,7 @@ bfs_format_flow_(bfs* fs) {
             if (fs->p_state == 0) {
                 reset_help(fs, 0);
             }
-            r = popup(fs, &pop_yes_no, 1);
+            r = ask(fs);
             if (r == 0) {
                 fs->f_state = 1;
             } else if (r == 1) {
@@ -2898,6 +3111,16 @@ collect_browser(bfs* fs, hit* h) {
 static int
 collect_popup(bfs* fs, hit* h) {
     const bfs_popup_def* d = fs->p_def;
+    if (fs->app_windows) {
+        int n = 0;
+        for (int i = 0; d && fs->p_state == 2 && i < d->count; i++) {
+            const float* r = fs->hit[i];
+            if (r[2] > 0.0f && d->item[i].grey != 1) {
+                h[n++] = (hit){r[0] + r[2] / 2.0f, r[1] + r[3] / 2.0f, r[2] / 2.0f, r[3] / 2.0f, i};
+            }
+        }
+        return n;
+    }
     float x[5], y[5], cx;
     int n = 0, have[5] = {0, 0, 0, 0, 0};
     if (!d || fs->p_state != 2 || !obj_px(fs, ID_POPUP, &cx, &y[0])) {
@@ -2920,6 +3143,10 @@ collect_popup(bfs* fs, hit* h) {
 
 static int
 collect_msgbox(bfs* fs, hit* h) {
+    if (fs->app_windows && fs->m_state == 2) {
+        h[0] = (hit){320.0f, 240.0f, 320.0f, 240.0f, 0}; /* a click anywhere */
+        return 1;
+    }
     return fs->m_state == 2 ? add_obj(fs, h, 0, ID_POPUP, 256.0f, 100.0f, 0) : 0;
 }
 

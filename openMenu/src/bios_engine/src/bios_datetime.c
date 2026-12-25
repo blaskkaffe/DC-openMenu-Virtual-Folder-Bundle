@@ -36,8 +36,7 @@ clamp_day(bdt* d) {
 }
 
 void
-bdt_open(bdt* d, bmenu* m, int order, int year, int month, int day, int hour, int minute) {
-    d->m = m;
+bdt_init(bdt* d, int order, int year, int month, int day, int hour, int minute) {
     d->order = order < 0 || order > 2 ? BDT_ORDER_MDY : order;
     d->year = year < BDT_YEAR_MIN ? BDT_YEAR_MIN : (year > BDT_YEAR_MAX ? BDT_YEAR_MAX : year);
     d->month = month < 1 ? 1 : (month > 12 ? 12 : month);
@@ -48,6 +47,12 @@ bdt_open(bdt* d, bmenu* m, int order, int year, int month, int day, int hour, in
     d->cursor = BDT_YEAR;
     /* the field the cursor starts on: the original starts on the first field of the written date */
     d->cursor = d->order == BDT_ORDER_YMD ? BDT_YEAR : (d->order == BDT_ORDER_MDY ? BDT_MONTH : BDT_DAY);
+}
+
+void
+bdt_open(bdt* d, bmenu* m, int order, int year, int month, int day, int hour, int minute) {
+    d->m = m;
+    bdt_init(d, order, year, month, day, hour, minute);
 
     bvm_kill_all(&m->vm);
     bvm_create(&m->vm, 0x3c, ID_PANEL, PRIO);

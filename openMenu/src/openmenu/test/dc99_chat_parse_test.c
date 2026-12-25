@@ -66,6 +66,14 @@ int main(void) {
     int k = dc99_chat_wrap("Bob: ", "the quick brown fox jumps over the lazy dog and keeps running far away", 24, &lines[0][0], 6, 48);
     CHECK(k == 4 && !strcmp(lines[0], "Bob: the quick brown fox") && lines[1][0] == ' ' && lines[1][1] == ' ');
     for (int i = 0; i < k; i++) CHECK(strlen(lines[i]) <= 24);
+    { /* the longest message there is comes through whole */
+        char big[461], rows[12][48];
+        for (int i = 0; i < 460; i++) big[i] = i % 7 == 6 ? ' ' : 'b';
+        big[460] = 0;
+        int nr = dc99_chat_wrap("Somebody: ", big, 44, &rows[0][0], 12, 48), letters = 0;
+        for (int r = 0; r < nr; r++) for (char* c = rows[r]; *c; c++) letters += *c == 'b';
+        CHECK(letters == 1 + 460 - 460 / 7); /* one b in the name */
+    }
     k = dc99_chat_wrap("", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 20, &lines[0][0], 6, 48);
     CHECK(k == 3 && strlen(lines[0]) == 20 && strlen(lines[1]) == 20);
     k = dc99_chat_wrap("x: ", "ok", 40, &lines[0][0], 6, 48);

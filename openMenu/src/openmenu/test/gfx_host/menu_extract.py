@@ -5,9 +5,9 @@ import re, sys
 
 FUNCS = """wrap_text near_triangle near_text near_sink draw_side_card draw_games fb_pow2 fb_get fb_free_all feature_keys
 draw_badge_number fi_get fi_prewarm fi_label draw_feature_strip info_add_text info_add_flags info_build game_info_lines draw_viewer
-popup_box draw_popup window_measure window_line_h draw_window text_fitted text_two_lines quick_name quick_value draw_quick draw_settings_info draw_settings about_line draw_about draw_credits draw_datetime draw_button_text button_text
+popup_box draw_popup window_measure window_line_h draw_window text_fitted text_two_lines quick_name quick_value draw_quick draw_settings_info draw_settings about_line draw_about draw_credits date_field_x date_box draw_datetime draw_button_text button_text
 sort_index viewmenu_long viewmenu_name viewmenu_value win_line win_begin win_add win_text win_choice draw_win page_row settings_sync""".split()
-KEEP = r"""#define (?:PANE_Z|NEAR_SCALE|CARD_\w|SBAR_\w|VIEW_\w+|INFO_(?:SCALE|LINE_H|MAX_LINES|LINE_CHARS)|POPUP_\w+|WINDOW_\w+|LBTN_\w+|BUTTON_TEXT_W|WIN_MAX_LINES|CREDITS_\w+|QUICK_\w+|INFO_PITCH|STAR_COLOUR)\b.*
+KEEP = r"""#define (?:PANE_Z|NEAR_SCALE|CARD_\w|SBAR_\w|VIEW_\w+|INFO_(?:SCALE|LINE_H|MAX_LINES|LINE_CHARS)|POPUP_\w+|WINDOW_\w+|LBTN_\w+|BUTTON_TEXT_W|WIN_MAX_LINES|CREDITS_\w+|QUICK_\w+|INFO_PITCH|STAR_COLOUR|DATE_FIELD_[YH])\b.*
 static (?:char info_lines|int quick_\w+|int info_count|const gd_item\* info_item|int fb_id|unsigned char fb_made|int fi_id|unsigned char fi_made|int viewmenu_choice|int viewmenu_open|const int viewmenu_order|const uint8_t sort_cycle|const char\* const sort_(?:long|short)|float viewer_|int viewer_|float draw_feature_strip).*;
 typedef (?:const char\*|int) \(\*(?:popup_name_fn|popup_value_fn|popup_dim_fn|window_line_fn)\).*;""".split("\n")
 

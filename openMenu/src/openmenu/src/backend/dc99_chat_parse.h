@@ -17,7 +17,7 @@ typedef struct dc99_kn_msg {
     int join;       /* a "so-and-so joined" line, not a person talking */
     char name[28];
     char game[28];  /* what they were playing, "" for nothing */
-    char body[244];
+    char body[484];
 } dc99_kn_msg_t;
 
 /* Reads the feed's JSON (text after the HTTP header). Returns how many messages were stored (oldest first), -1 when the text is not the
@@ -42,7 +42,7 @@ typedef enum {
 typedef struct dc99_irc_ev {
     dc99_irc_type_t type;
     char nick[28];
-    char text[240];
+    char text[480]; /* a line of IRC is 512 bytes at most */
     char reply[80]; /* a line to send back (PONG, JOIN), "" for none */
 } dc99_irc_ev_t;
 

@@ -117,7 +117,7 @@ typedef struct bfs_popup_def {
     struct {
         int grey, msg;
         const char* text; /* shown instead of message `msg` when not NULL (the entries the BIOS does not have) */
-    } item[5];
+    } item[BFS_SLOTS];
     const char* const* lines; /* lines of text above the choices (this app's own popups), at (tx, line_y) and `line_h` apart */
     int nlines, line_x, line_y, line_h;
 } bfs_popup_def;
@@ -156,7 +156,7 @@ typedef struct bfs {
     int p_state, p_result;
     const bfs_popup_def* p_def;
     int p_help;
-    int m_state, m_result;
+    int m_state, m_result, m_id;
     const char* m_text[4]; /* the lines of a message box with this app's own text (bfs_message_box_ with id -1) */
     /* screen_fly_in / out */
     int fly, fly_alpha;
@@ -184,7 +184,33 @@ typedef struct bfs {
     uint32_t f_colour;
 
     bfs_op op;
+
+    /* The app draws the popups itself (bfs_window_get) and a copy asks for the card in one of them, instead of on the card grid. */
+    int app_windows;
+    float hit[BFS_SLOTS][4]; /* where the app drew the rows (x, y, w, h), for the pointer; w 0: not there */
 } bfs;
+
+/* ---- windows drawn by the app (app_windows) ---- */
+enum { BFS_WIN_NONE, BFS_WIN_FILES, BFS_WIN_CARD, BFS_WIN_CARDS, BFS_WIN_DELETE, BFS_WIN_REPLACE, BFS_WIN_RESET, BFS_WIN_EXTEND, BFS_WIN_COPYING, BFS_WIN_MESSAGE };
+
+typedef struct bfs_window {
+    int kind;    /* BFS_WIN_* */
+    int cursor;  /* the row; CARDS: the slot, -1 when there is no other card */
+    int card;    /* the slot of the card with the files */
+    int dst;     /* REPLACE, COPYING: the slot copied to */
+    int nfiles, blocks; /* what the command works on (FILES of protected files only: the marked ones) */
+    int marked;  /* FILES: the files marked, protected ones too; nfiles of them can be copied unless can_copy is 0 */
+    int can_copy;
+    const bfs_file* file; /* the first of the files, NULL if none */
+    const bfs_popup_def* def;
+    const char* text[4]; /* MESSAGE: its lines, NULL after the last */
+} bfs_window;
+
+/* The window that is open now; returns its kind. */
+int bfs_window_get(bfs* fs, bfs_window* w);
+/* Would the files fit on this card? 0 yes, 2 it cannot be used now, 3 both have a VMU game, 4 not enough room, 5 yes, files of the same name
+ * are replaced. *after: its free blocks then (0, 4 and 5). */
+int bfs_copy_fit(bfs* fs, int slot, int* after);
 
 void bfs_init(bfs* fs, bmenu* m, const bfs_host* host, bfs_card cards[BFS_SLOTS]);
 /* Enter the screen (file_screen_enter): replaces the scene. */

@@ -53,7 +53,7 @@ dc99_chat_clean(char* s) {
 
 int
 dc99_chat_wrap(const char* prefix, const char* text, int width, char* lines, int max, int cap) {
-    char all[400];
+    char all[520];
     int n = 0;
     size_t len;
     size_t at = 0;

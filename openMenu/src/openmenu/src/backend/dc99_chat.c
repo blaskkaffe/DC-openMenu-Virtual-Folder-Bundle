@@ -68,17 +68,19 @@ set_state(chan_t* c, int state, const char* note) {
     mutex_unlock(&c->lock);
 }
 
-/* Adds text as wrapped rows. */
+/* Adds text as wrapped rows, the longest message there is in full (IRC: 512 bytes a line with its address, about 400 of text). */
+#define MESSAGE_ROWS 12
 static void
 push(chan_t* c, int kind, const char* prefix, const char* text) {
-    char lines[6][DC99_ROW_CHARS + 4];
-    int n = dc99_chat_wrap(prefix, text, DC99_ROW_CHARS, &lines[0][0], 6, DC99_ROW_CHARS + 4);
+    char lines[MESSAGE_ROWS][DC99_ROW_CHARS + 4];
+    int n = dc99_chat_wrap(prefix, text, DC99_ROW_CHARS, &lines[0][0], MESSAGE_ROWS, DC99_ROW_CHARS + 4);
 
     mutex_lock(&c->lock);
     for (int i = 0; i < n; i++) {
         dc99_row_t* r = &c->rows[c->head];
         snprintf(r->text, sizeof(r->text), "%s", lines[i]);
         r->kind = (uint8_t)kind;
+        r->more = i > 0;
         c->head = (c->head + 1) % DC99_ROWS;
         if (c->count < DC99_ROWS) {
             c->count++;

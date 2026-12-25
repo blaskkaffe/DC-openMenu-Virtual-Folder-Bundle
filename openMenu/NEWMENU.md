@@ -126,7 +126,7 @@ games, next event, leaderboards and on-screen keyboard. A new popup uses the sam
 - The buttons as ovals on the last line, at the left, A first and B last. B is always called "Back".
 - Titles are written "Like this", not "Like This" (the Serial VMU's texts are 1.7.3's).
 
-Not popups: the File screen's own windows (they are the BIOS's objects), the date editor, the radio's station list. Pictures of all of them:
+The File screen's windows (`ui_filewin.c`) and the date editor (`draw_datetime`) are popups too; not the radio's station list. Pictures of all of them:
 `test/gfx_host/menu_shot.sh`, `net_shot.sh`, `ui_shot.c`.
 
 ## Plates and lists of the pages (2026-12-25)
@@ -220,10 +220,10 @@ everything else the red one - the same pairing the BIOS uses (blue on European c
 
 ## Date/time editor, aspect, About, mouse and keyboard (sketch)
 
-- Settings > Date and time opens the BIOS editor (`bios_engine/bios_datetime`): left/right pick a
-  field, up/down change it, the green arrows (model 35) sit above and below the field, Select sets
-  the console clock, Cancel or B leaves. Years 1950-2085, field order by console region (Japan
-  Y/M/D, America M/D/Y, Europe D/M/Y). The window panel is drawn as a rounded rectangle.
+- Settings > Date and time opens a popup over Settings with a field for each part and the weekday: left/right pick a
+  field, up/down change it, A sets the console clock, B leaves. Values and ranges are the BIOS editor's (`bios_engine/bios_datetime`,
+  `bdt_init`; its own scene, `bdt_open`, is only in the preview). Years 1950-2085, field order by console region (Japan
+  Y/M/D, America M/D/Y, Europe D/M/Y).
 - Settings > Aspect ratio: 16:9 squeezes everything except the background gradient to 3/4 width
   (`gfx_set_aspect`) so a wide TV shows it in proportion.
 - Settings > About (last row, question mark icon): version, BIOS revision, sound status.
@@ -258,6 +258,13 @@ machines and messages (read from the ROM's message tables) as the original:
 - memory reset: confirm, icon picker (124 BIOS icons, 4x4 a page), colour picker (the BIOS's 32 colours
   and "Transparent"), "Please confirm your settings", then the card is rebuilt (also never formatted cards)
 - screen fly-in / fly-out fades (object flag 17)
+
+The app's own windows (2026-12-25, `bfs.app_windows`): the BIOS's popups and message boxes are not made as objects; `bfs_window_get` says which
+one is open and `ui_filewin.c` draws it as the other popups. A save is shown with icon, title, file name and date. Copying does not go to
+the card grid any more: a window lists the other cards with a gauge as on the BIOS's card plate (red: used, yellow: what the files take)
+and the free blocks before and after; a card without room says so and cannot be chosen; files of the same name ask first. Delete asks with
+the blocks it gives back, "No" is the first answer everywhere. Without the flag (the preview) the screen is the BIOS's as before; "View
+contents" of the destination only exists there. Pictures: `test/gfx_host/file_shot.sh`.
 
 Text is printed into the BIOS's text surfaces (`bios_surface`: message strings with colour codes and
 button symbols, tile digits, the clock font); `gfx.c` uploads only the rows that change. The card data
@@ -356,7 +363,8 @@ Button hints are flat ovals in the buttons' colours with the word beside them, e
   session has no network), so it may need tuning.
 - **Settings**: six rows, the name and its value in a field, the help of the row under them, and what A does on it with the ovals
   (`setting_help`). ISP settings look the same; Gateway Wi-Fi and Network test are lists.
-- **Chat**: title with the state and who you are, eight lines with the sender's name in colour in front, the field you write in. A (Sign in,
+- **Chat**: title with the state and who you are, eight lines with the sender's name in colour in front, long messages wrapped at the words and
+  shown whole (IRC up to its limit, 12 lines), the following lines indented, the field you write in. A (Sign in,
   Join, Say) is with the other ovals under the window (`chat_verb`), X goes to the other chat.
 
 Settings > Connection connects or hangs up. The empty player list shows what the fetch is doing or why it failed.

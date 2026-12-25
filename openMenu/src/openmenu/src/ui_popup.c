@@ -116,6 +116,56 @@ arrow(float x, float cy, float way) {
     gfx_sink()->strip(gfx_sink()->user, v, 3, none);
 }
 
+/* A tube: dark at its edges, bright in the middle. */
+static void
+tube(float x, float y, float w, float h, float z, uint32_t edge, uint32_t mid) {
+    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
+    for (int half = 0; half < 2; half++) {
+        bscene_vtx v[4];
+        memset(v, 0, sizeof(v));
+        for (int i = 0; i < 4; i++) {
+            const int low = i >> 1;
+            v[i].x = i & 1 ? x + w : x;
+            v[i].y = y + h * 0.5f * (float)(half + low);
+            v[i].invw = z;
+            v[i].argb = half + low == 1 ? mid : edge;
+        }
+        gfx_sink()->strip(gfx_sink()->user, v, 4, none);
+    }
+}
+
+void
+up_gauge(float x, float y, float w, int total, int used, int part) {
+    if (total <= 0) {
+        return;
+    }
+    used = used < 0 ? 0 : used > total ? total : used;
+    part = part < 0 ? 0 : used + part > total ? total - used : part;
+    const float a = floorf(w * (float)used / (float)total), b = floorf(w * (float)(used + part) / (float)total);
+    gfx_rect(x, y + 1.0f, w, 10.0f, BAR_Z + 0.005f, 0xFF80B0B0u);
+    if (used) {
+        tube(x, y, a, 12.0f, BAR_Z + 0.01f, 0xFF940537u, 0xFFB00942u);
+    }
+    if (part) {
+        tube(x + a, y, b - a, 12.0f, BAR_Z + 0.01f, 0xFFA89A10u, 0xFFE0D030u);
+    }
+}
+
+void
+up_arrow(float cx, float y, int way) {
+    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
+    bscene_vtx v[3];
+    memset(v, 0, sizeof(v));
+    v[0].x = cx, v[0].y = y;
+    v[1].x = cx - 9.0f, v[2].x = cx + 9.0f;
+    v[1].y = v[2].y = y - 10.0f * (float)way;
+    for (int i = 0; i < 3; i++) {
+        v[i].invw = UP_Z;
+        v[i].argb = 0xFF3C9C6Cu;
+    }
+    gfx_sink()->strip(gfx_sink()->user, v, 3, none);
+}
+
 void
 up_row(const up_box* b, float y, const char* label, const char* value, int flags) {
     const uint32_t ink = flags & UP_DIM ? (flags & UP_ON ? UP_FAINT : UP_OFF) : flags & UP_ON ? UP_INK : UP_SOFT;

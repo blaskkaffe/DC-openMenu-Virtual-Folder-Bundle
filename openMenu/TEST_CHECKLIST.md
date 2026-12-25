@@ -397,6 +397,17 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Internet: every tab, Settings and ISP settings change values and scroll; the A button says what it does
 - [ ] Chat: sign in, join, say something; long lines not cut in a bad place
 
+### File windows and the date popup (2026-12-25): back up the cards first
+- [ ] File: A on a save shows its icon, name and date; a protected save has Copy in grey
+- [ ] Copy one save to another card: the numbers before and after are right, the save is there and works in the game
+- [ ] Copy over a save of the same name: it asks, No keeps the old one, Yes replaces it
+- [ ] X on a save, then copy or delete all files of that game
+- [ ] Copy all from the card (ALL); a card that is too full cannot be chosen
+- [ ] Pull a card out while the list of cards is open, and while the question is open
+- [ ] Delete: "No" is selected first, the blocks come back
+- [ ] Date and time: every field changes, A sets the clock, B leaves it; the BIOS shows the same time
+- [ ] Chat: a long message is shown whole over several lines
+
 ### Popups with one look (2026-12-25)
 - [ ] All popups readable on the TV, nothing cut at the edges (tallest: Serial VMU with Slots on, the Clock sync warning)
 - [ ] Mouse: the rows light up under the pointer in game options, Recently played, Quick settings, Exit to BIOS and the radio's More

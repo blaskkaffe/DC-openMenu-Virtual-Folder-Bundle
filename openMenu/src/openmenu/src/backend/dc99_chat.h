@@ -19,6 +19,7 @@ enum { DC99_ROW_MSG = 0, DC99_ROW_SYS, DC99_ROW_SELF, DC99_ROW_ERR };
 
 typedef struct dc99_row {
     char text[DC99_ROW_CHARS + 4];
+    uint8_t more; /* goes on from the row before: no sender's name at its start */
     uint8_t kind;
 } dc99_row_t;
 
