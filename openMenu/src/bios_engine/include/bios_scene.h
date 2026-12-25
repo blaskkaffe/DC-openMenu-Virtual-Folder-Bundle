@@ -104,7 +104,7 @@ typedef struct bscene {
     int panel_on;
     float panel_fx, panel_fy;
     /* fit modes (see bscene_draw_plate / bscene_draw_frame): 1 = the memory card plate (model 18), 2 = the card grid's frame (model 15),
-     * 3 = the plate's gauge (model 18, nodes 1 and 2) */
+     * 3 = the plate's gauge (model 18, nodes 1 and 2), 4 = the glass of a CD player button (model 9, node 2) */
     int fit_kind;
     float fit_p[6];
     uint32_t panel_accent;
@@ -158,6 +158,10 @@ void bscene_draw_plate(bscene* s, float x, float y, float w, float h, float z, c
  * x, its middle at cy; it is about 12 px high as there. from..to (0..1): what the bar covers. trough 0: only the bar. argb: the bar's colour,
  * 0 the BIOS's red. near multiplies 1/w (the depth), for a gauge in front of flat things. */
 void bscene_draw_gauge(bscene* s, float x, float cy, float w, float from, float to, int trough, uint32_t argb, float near, const bscene_sink* sink);
+/* The glass of the CD player's buttons (model 9: a flat dome that mirrors the BIOS's picture), drawn out to the pixel rectangle x, y, w, h: its
+ * ends stay round, the middle gets longer. round (0..1): how much of the height the round ends take, 1 as the buttons. lit: the green of the
+ * selected button. argb: the glass's own colour, 0 the BIOS's teal. near multiplies 1/w. */
+void bscene_draw_glass(bscene* s, float x, float y, float w, float h, float round, int lit, uint32_t argb, float near, const bscene_sink* sink);
 /* The glowing bar of the BIOS's copy box (script 0x3B: a grid mesh with moving colours), in the width w from x; progress 0..1000. */
 void bscene_draw_progress(bscene* s, float x, float cy, float w, int progress, float near, const bscene_sink* sink);
 /* The File screen's card grid frame (model 15, body only: no A to D tabs) fitted to the pixel rectangle x, y, w, h; its two groove lines

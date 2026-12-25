@@ -132,8 +132,8 @@ The File screen's windows (`ui_filewin.c`) and the date editor (`draw_datetime`)
 ## Plates and lists of the pages (2026-12-25)
 
 What is not a popup and holds text of ours stands on a plate, `gfx_plate` in `gfx.c`: the look of the message bar of the BIOS's File screen,
-measured there (dark blue, 70% opaque, a 5 px lighter edge at the top, a darker one at the foot, small corners). Used by the radio's top bar,
-its lists and the visualizers' bar, by Play's title, feature strip and case viewer, by the controller editor, and by the Internet's window
+measured there (dark blue, 70% opaque, a 5 px lighter edge at the top, a darker one at the foot, small corners). Used by the radio's
+lists and the visualizers' bar, by Play's title, feature strip and case viewer, by the controller editor, and by the Internet's window
 (there opaque: it lies on the grey sheet).
 
 - Title white, the counter or a word in grey at the right, a thin line (`up_title`), as in popups.
@@ -546,9 +546,12 @@ Preview: `bios_preview dc_boot.bin out.ppm 120 <cursor> -13` (`BIOS_PREVIEW_NODI
 The main menu's Music icon opens it (the Internet has no icon of its own any more: START). It needs Online features; with them off, or with
 Settings > Music button on CD player, the icon opens the BIOS's CD player. 
 
-The screen (`ui_radio.c`) is the BIOS's CD player: TRACK the station's number in its genre, TIME how long it has played, the buttons play,
+The screen (`ui_radio.c`) is the BIOS's CD player without its TRACK and TIME ovals: while a station plays its number in the genre (with a
+third digit from 100) and how long it has played, with "of n" and the bit rate under them, the buttons play,
 stop and step; the fifth opens the list: genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in
-EXTENDED.SYS, `netprefs.c`). The top is a dial: Up goes to it, Left/Right turn it, the station it rests on plays; its first stop is the audio CD (A opens the
+EXTENDED.SYS, `netprefs.c`). The top is a dial in the glass of the player's
+buttons (`bscene_draw_glass`: the dome of model 9 with its mirrored picture, its quarters moved apart; green as a selected button while the
+dial has the cursor) around a dark display (`draw_display`): Up goes to it, Left/Right turn it, the station it rests on plays; its first stop is the audio CD (A opens the
 CD player). Y stars the station, X opens More (full screen visualizer, which one, volume, station list), START the Internet, B leaves. It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
 
 - Stations: `backend/radio_stations.inc`, about 3200 plain http MP3 streams collected by enfilade for his dcplaya

@@ -32,7 +32,11 @@
 #define TOP_X 52.0f
 #define TOP_Y 24.0f
 #define TOP_W 536.0f
-#define TOP_H 64.0f
+#define TOP_H 80.0f
+#define SHOW_X (TOP_X + 13.0f) /* the dark display in the glass */
+#define SHOW_Y (TOP_Y + 8.0f)
+#define SHOW_W (TOP_W - 26.0f)
+#define SHOW_H (TOP_H - 16.0f)
 
 /* the list */
 #define LIST_X 52.0f
@@ -57,6 +61,10 @@
 #define ID_REPEAT 0x1340
 #define ID_DIGIT_FIRST 0x1310
 #define ID_DIGIT_LAST 0x1319
+#define ID_TRACK 0x1310 /* the ovals that say TRACK and TIME: not shown */
+#define ID_TIME 0x1313
+#define ID_TENS 0x1312 /* the left digit of the station's number */
+#define READ_Y 164.0f /* the line under the digits */
 
 static bcdplayer cdp;
 static bmenu* menu;
@@ -81,7 +89,7 @@ static int list_icon = -1;
 /* the dial: Up goes to it, Left/Right turn it, and the station it rests on for a moment plays (when one is playing: else A starts it). The first stop is the audio CD. */
 #define DIAL_CD (-1)
 #define DIAL_REST 40 /* frames */
-#define DIAL_STEP 196.0f /* pixels from a station to the next */
+#define DIAL_STEP 188.0f /* pixels from a station to the next */
 static int dial_on, dial_at, dial_wait;
 static float dial_slide; /* pixels the stations still have to move */
 
@@ -623,6 +631,14 @@ urd_sync(void) {
     }
     bcd_set_display(&cdp, BCD_SHOW_PLAYING, playing ? station + 1 : 0, st.seconds);
     bcd_sync(&cdp);
+    if (dial_on) { /* the bar is the selected one: no button is lit */
+        for (int id = 0x1301; id <= 0x1305; id++) {
+            bvm_obj* o = bvm_find(&menu->vm, (uint16_t)id);
+            if (o) {
+                o->var[0] = 0;
+            }
+        }
+    }
 }
 
 /* `text` in at most CHARS characters: a longer one walks through. */
@@ -669,30 +685,55 @@ dial_name(const char* name, float x, float y, int chars, uint32_t colour) {
     snprintf(line, sizeof(line), "%.*s%s", n > chars ? chars - 2 : chars, name, n > chars ? ".." : "");
     const float w = (float)gfx_text_width(line);
     x -= w / 2.0f;
-    if (x >= TOP_X + 8.0f && x + w <= TOP_X + TOP_W - 8.0f) {
+    if (x >= SHOW_X + 13.0f && x + w <= SHOW_X + SHOW_W - 13.0f) {
         gfx_text(line, x, y, TEXT_Z, colour, 1);
     }
+}
+
+/* The dark display in the glass: ends as oval as the glass's own, a shine on its upper half. */
+static void
+draw_display(void) {
+    enum { N = 16 };
+    static const float half[N + 1] = {0.0f, 0.4841f, 0.6614f, 0.7806f, 0.8660f, 0.9270f, 0.9682f, 0.9922f, 1.0f, 0.9922f, 0.9682f, 0.9270f, 0.8660f, 0.7806f, 0.6614f,
+                                     0.4841f, 0.0f}; /* a circle's half width, top to bottom */
+    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
+    const float rx = SHOW_H * 1.02f; /* as the button's glass: twice as wide as high */
+    bscene_vtx v[2 * (N + 1)];
+    memset(v, 0, sizeof(v));
+    for (int i = 0; i <= N; i++) {
+        const float in = rx * (1.0f - half[i]), y = SHOW_Y + SHOW_H * (float)i / (float)N;
+        for (int k = 0; k < 2; k++) {
+            bscene_vtx* p = &v[2 * i + k];
+            p->x = k ? SHOW_X + SHOW_W - in : SHOW_X + in;
+            p->y = y;
+            p->invw = 0.44f;
+            p->argb = 0xB8101C38u;
+        }
+    }
+    gfx_sink()->strip(gfx_sink()->user, v, 2 * (N + 1), none);
+    for (int i = 0; i <= N / 2; i++) {
+        const uint32_t shine = 0x48u - 0x34u * (uint32_t)i / (N / 2);
+        for (int k = 0; k < 2; k++) {
+            v[2 * i + k].invw = 0.442f;
+            v[2 * i + k].argb = shine << 24 | 0xC8E8FFu;
+        }
+    }
+    gfx_sink()->strip(gfx_sink()->user, v, 2 * (N / 2 + 1), none);
 }
 
 /* The dial and what plays. */
 static void
 draw_station(void) {
     char line[160];
-    gfx_plate(TOP_X, TOP_Y, TOP_W, TOP_H, PANE_Z, GFX_PLATE_ARGB); /* the bar at the top of the File screen */
-    if (dial_on) { /* a frame around it: the buttons are the dial's */
-        const float x1 = TOP_X + TOP_W, y1 = TOP_Y + TOP_H;
-        gfx_rect(TOP_X + 6.0f, TOP_Y, TOP_W - 12.0f, 2.0f, 0.45f, YELLOW);
-        gfx_rect(TOP_X + 6.0f, y1 - 2.0f, TOP_W - 12.0f, 2.0f, 0.45f, YELLOW);
-        gfx_rect(TOP_X, TOP_Y + 6.0f, 2.0f, TOP_H - 12.0f, 0.45f, YELLOW);
-        gfx_rect(x1 - 2.0f, TOP_Y + 6.0f, 2.0f, TOP_H - 12.0f, 0.45f, YELLOW);
-    }
-    gfx_rect(TOP_X + 8.0f, TOP_Y + 6.0f, TOP_W - 16.0f, 12.0f, 0.45f, 0x60101430u);
+    /* the glass of the player's buttons, drawn out, green as the selected one while the buttons are the dial's; a dark display in it */
+    bscene_draw_glass(&menu->scene, TOP_X, TOP_Y, TOP_W, TOP_H, 1.0f, dial_on, 0, 1.0f, gfx_sink());
+    draw_display();
     const int first = (int)(-dial_slide / 16.0f), shift = dial_at * 12; /* 12 lines from a station to the next, about */
     for (int i = first - 16; i <= first + 16; i++) {
         const float x = 320.0f + (float)i * 16.0f + dial_slide, d = fabsf(x - 320.0f) * (1.0f / 340.0f);
         const int tall = ((i + shift) & 3) == 0;
-        if (d < 0.75f) {
-            gfx_rect(x - 1.0f, TOP_Y + (tall ? 6.0f : 11.0f), 2.0f, tall ? 12.0f : 7.0f, 0.455f, (uint32_t)((1.0f - d) * (tall ? 240.0f : 140.0f)) << 24 | 0xFFFFFFu);
+        if (d < 0.7f) {
+            gfx_rect(x - 1.0f, SHOW_Y + (tall ? 0.0f : 5.0f), 2.0f, tall ? 12.0f : 7.0f, 0.455f, (uint32_t)((1.0f - d) * (tall ? 240.0f : 140.0f)) << 24 | 0xFFFFFFu);
         }
     }
     for (int k = -1; k <= 1; k++) {
@@ -701,15 +742,15 @@ draw_station(void) {
         const uint32_t c = k ? GREY : YELLOW;
         const float x = 320.0f + (float)k * DIAL_STEP + dial_slide;
         if (i == DIAL_CD) {
-            dial_name("Audio CD", x, TOP_Y + 16.0f, 10, c);
+            dial_name("Audio CD", x, SHOW_Y + 12.0f, 10, c);
         } else if (i >= 0 && rl_get(genre, i, &s) == 0) {
             char starred[RL_NAME + 2];
             snprintf(starred, sizeof(starred), "%s%s", !k && np_station_starred(rl_hash(s.url)) ? "* " : "", s.name);
-            dial_name(starred, x, TOP_Y + 16.0f, k ? 11 : 24, c);
+            dial_name(starred, x, SHOW_Y + 12.0f, k ? 10 : 22, c);
         }
     }
     for (int k = 0; k < 6; k++) { /* the pointer */
-        gfx_rect(311.0f + (float)k * 1.4f, TOP_Y - 1.0f + (float)k * 3.0f, 18.0f - 2.8f * (float)k, 3.0f, 0.46f, 0xFFFFD433u);
+        gfx_rect(311.0f + (float)k * 1.4f, SHOW_Y - 5.0f + (float)k * 3.0f, 18.0f - 2.8f * (float)k, 3.0f, 0.46f, 0xFFFFD433u);
     }
     if (dial_at == DIAL_CD) {
         snprintf(line, sizeof(line), "A opens the CD player");
@@ -722,9 +763,9 @@ draw_station(void) {
     }
     const int n = (int)strlen(line);
     if (n > CHARS) {
-        walking_text(line, TOP_X + 16.0f, TOP_Y + 38.0f, WHITE);
+        walking_text(line, 106.0f, SHOW_Y + 36.0f, WHITE);
     } else {
-        gfx_text(line, 320.0f - (float)gfx_text_width(line) / 2.0f, TOP_Y + 38.0f, TEXT_Z, WHITE, 1);
+        gfx_text(line, 320.0f - (float)gfx_text_width(line) / 2.0f, SHOW_Y + 36.0f, TEXT_Z, WHITE, 1);
     }
 }
 
@@ -749,9 +790,13 @@ static void
 draw_player(void) {
     char line[80];
     draw_station();
-    if (st.state == RADIO_PLAYING && st.kbps) {
-        snprintf(line, sizeof(line), "%d kbps", st.kbps);
-        gfx_text(line, 578.0f - (float)gfx_text_width(line), 186.0f, TEXT_Z, GREY, 1); /* under TIME */
+    if (playing) { /* under the two readouts */
+        snprintf(line, sizeof(line), "of %d", rl_count(genre));
+        gfx_text(line, (station + 1 >= 100 ? 119.0f : 139.0f) - (float)gfx_text_width(line) / 2.0f, READ_Y, TEXT_Z, WHITE, 1);
+        if (st.state == RADIO_PLAYING && st.kbps) {
+            snprintf(line, sizeof(line), "%d kbps", st.kbps);
+            gfx_text(line, 504.0f - (float)gfx_text_width(line) / 2.0f, READ_Y, TEXT_Z, WHITE, 1);
+        }
     }
     if (notice_frames) {
         const float w = (float)gfx_text_width(notice);
@@ -861,8 +906,19 @@ urd_draw(void) {
     for (int i = 0; i < menu->vm.count; i++) {
         const bvm_obj* o = &menu->vm.objs[menu->vm.order[i]];
         const int readout = o->id == ID_DISC || (o->id >= ID_DIGIT_FIRST && o->id <= ID_DIGIT_LAST);
-        if (o->id == ID_REPEAT || (list_open && readout)) {
-            continue; /* the list is where they are */
+        if (o->id == ID_REPEAT || o->id == ID_TRACK || o->id == ID_TIME || (list_open && readout) || (readout && o->id != ID_DISC && !playing)) {
+            continue; /* the list is where they are; the digits only say something while a station plays */
+        }
+        if (readout && o->id != ID_DISC) { /* up to where the ovals were */
+            bvm_obj up = *o;
+            up.pos[1] += 1.4f;
+            bscene_draw_object(&menu->scene, &up, sink);
+            if (o->id == ID_TENS && station + 1 >= 100) { /* the CD player has two digits: a third for the hundreds */
+                up.pos[0] -= 3.5f;
+                up.model = up.texlist = (uint16_t)(0x15 + (station + 1) / 100 % 10);
+                bscene_draw_object(&menu->scene, &up, sink);
+            }
+            continue;
         }
         bscene_draw_object(&menu->scene, o, sink);
     }

@@ -561,6 +561,51 @@ bscene_draw_gauge(bscene* s, float x, float cy, float w, float from, float to, i
     bar->eval = eval;
 }
 
+#define GLASS_MODEL 9
+#define GLASS_RX 3.71f /* half its width and height */
+#define GLASS_RY 1.82f
+#define GLASS_Z (-351.5625f) /* where the buttons are */
+
+void
+bscene_draw_glass(bscene* s, float x, float y, float w, float h, float round, int lit, uint32_t argb, float near, const bscene_sink* sink) {
+    const float upp = -GLASS_Z / 4000.0f;
+    const float k = h * upp * (round > 0.1f ? round : 0.1f) / (2.0f * GLASS_RY); /* the round ends' size */
+    bvm_obj o;
+    memset(&o, 0, sizeof(o));
+    o.active = 1;
+    o.flags = BVM_F_MODEL;
+    o.model = o.texlist = GLASS_MODEL;
+    o.depth_mul = near;
+    o.pos[0] = (x + w / 2.0f - 320.0f) * upp;
+    o.pos[1] = (240.0f - (y + h / 2.0f)) * upp;
+    o.pos[2] = GLASS_Z;
+    o.scale_tw[0].cur = o.scale_tw[1].cur = k;
+    o.scale_tw[2].cur = 1.0f;
+    if (lit) { /* as the script of a button lights it */
+        static const float on[4] = {0.39f, 0.59f, 0.59f, -0.23f};
+        o.flags |= BVM_F_COLOUR;
+        memcpy(o.color, on, sizeof(on));
+    }
+    s->fit_kind = 4;
+    s->fit_p[0] = w * upp / 2.0f / k - GLASS_RX;
+    s->fit_p[1] = h * upp / 2.0f / k - GLASS_RY;
+    const int ovr_n = s->ovr_n;
+    if (argb && s->ovr_n < BSCENE_OVR_MAX) {
+        s->ovr[s->ovr_n].model = GLASS_MODEL;
+        s->ovr[s->ovr_n].node = 2;
+        s->ovr[s->ovr_n].poly = 0;
+        s->ovr[s->ovr_n].argb = argb;
+        s->ovr[s->ovr_n].lit = 1;
+        s->ovr_n++;
+    }
+    const unsigned saved = s->parts;
+    s->parts = BSCENE_PART_MODEL;
+    bscene_draw_object(s, &o, sink);
+    s->parts = saved;
+    s->ovr_n = ovr_n;
+    s->fit_kind = 0;
+}
+
 void
 bscene_draw_progress(bscene* s, float x, float cy, float w, int progress, float near, const bscene_sink* sink) {
     const float z = -331.25f, upp = -z / 4000.0f; /* the depth and the mesh of script 0x3B */
@@ -816,6 +861,9 @@ transform_mesh(const bscene* s, const nj_mesh* mesh, const nj_mat4* m) {
             } else if (s->fit_kind == 3) { /* the gauge: the trough as wide as asked, the bar over its part of it */
                 src.x = mesh->nverts == 4 ? src.x / 5.0f * s->fit_p[0]
                                           : 2.56016f - s->fit_p[0] / 2.0f + (s->fit_p[1] + (src.x > 1.0f ? s->fit_p[2] - s->fit_p[1] : 0.0f)) * s->fit_p[0];
+            } else if (s->fit_kind == 4) { /* the glass: its four quarters apart */
+                src.x += src.x > 0.0f ? s->fit_p[0] : -s->fit_p[0];
+                src.y += src.y > 0.0f ? s->fit_p[1] : -s->fit_p[1];
             } else if (s->fit_kind == 2 && mesh->nverts == 104) {
                 /* the frame: the bottom tabs are flattened into the straight edge, the top and bottom corners move apart rigidly and
                  * the two groove lines (y 12.5 / 13.0 and 15.75 / 16.25) go to the borders of the selected row */
@@ -1059,7 +1107,7 @@ draw_model(bscene* s, const bvm_obj* o, const nj_mat4* obj_m, const float* offs,
     s->invw_mul = o->depth_mul > 0.0f ? o->depth_mul : 1.0f;
     for (int n = 0; n < obj->count; n++) {
         const nj_mesh* mesh = obj->nodes[n].mesh;
-        if (!mesh || (obj->nodes[n].eval & NJ_EVAL_HIDE) || (s->fit_kind && s->fit_kind != 3 && n > 0)) {
+        if (!mesh || (obj->nodes[n].eval & NJ_EVAL_HIDE) || (s->fit_kind && s->fit_kind < 3 && n > 0) || (s->fit_kind == 4 && n != 2)) {
             continue;
         }
         if (s->fit_kind == 3 && (n == 0 || (n == 1 && s->fit_p[3] == 0.0f) || (n == 2 && s->fit_p[2] <= s->fit_p[1]))) {

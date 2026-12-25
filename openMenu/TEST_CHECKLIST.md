@@ -391,7 +391,8 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Quick settings is a popup in the middle; the top bar stays where it is
 
 ### Pages with one look (2026-12-25)
-- [ ] Radio: the top bar looks like the bar at the top of File; station and genre lists scroll
+- [ ] Radio: the top bar is glossy like the player's buttons and turns green when it is selected; its text is easy to read on the TV
+- [ ] Radio: number and time show while a station plays, also from station 100; station and genre lists scroll
 - [ ] Play: stars at the right end of the rows, scroll bar at the right while scrolling a long list, long starred titles stop before the star
 - [ ] Case viewer: text scrolls with Up/Down, logos under the case, the four buttons at the bottom not cut off
 - [ ] Internet: every tab, Settings and ISP settings change values and scroll; the A button says what it does
