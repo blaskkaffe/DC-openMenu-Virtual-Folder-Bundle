@@ -2,7 +2,7 @@
  * radio_test: the web radio's list and stream handling.
  *
  *   cd openMenu/src/openmenu
- *   gcc -std=gnu17 -Wall -Wextra -fsanitize=address,undefined -Isrc -Isrc/backend test/radio_test.c src/backend/radio_list.c \
+ *   gcc -std=gnu17 -Wall -Wextra -fsanitize=address,undefined -Isrc -Isrc/backend test/radio_test.c src/backend/radio_list.c src/backend/music_sd.c \
  *       src/backend/radio_proto.c src/netprefs.c -o radio_test && ./radio_test
  */
 #include <assert.h>
@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "netprefs.h"
+#include "music_sd.h"
 #include "radio_list.h"
 #include "radio_proto.h"
 
@@ -44,6 +45,33 @@ songs(void) {
     rl_set_music(many, (size_t)n, "/cd/MUSIC/");
     rl_init(NULL, 0);
     assert(rl_songs() == 60 && rl_count(1) == 1 && rl_count(47) == 14); /* the last one takes the rest */
+    /* the MUSIC folder of an SD card, behind the disc's songs */
+    if (system("rm -rf /tmp/msd_test && mkdir -p '/tmp/msd_test/Zed' /tmp/msd_test/Empty && cd /tmp/msd_test && touch '02 - The Band - A Song.mp3' '1999.mp3' ._x.mp3 note.txt Zed/B_side.MP3 'Zed/10. Alone.mp3'") == 0) {
+        size_t len = 0;
+        rl_station s;
+        char name[RL_NAME];
+        char* all = msd_list("/tmp/msd_test", "a.mp3\t61\t\tX\tFrom the disc", &len);
+        rl_set_music(all, len, "/cd/MUSIC/");
+        rl_init(NULL, 0);
+        assert(all && strlen(all) == len && rl_songs() == 5 && rl_count(1) == 1 && rl_count(2) == 2 && rl_count(3) == 2);
+        assert(!strcmp(rl_genre_name(2, name, sizeof(name)), "SD card") && !strcmp(rl_genre_name(3, name, sizeof(name)), "Zed"));
+        rl_get(1, 0, &s);
+        assert(!strcmp(s.url, "/cd/MUSIC/a.mp3") && s.seconds == 61);
+        rl_get(2, 0, &s);
+        assert(!strcmp(s.url, "/tmp/msd_test/02 - The Band - A Song.mp3") && !strcmp(s.by, "The Band") && !strcmp(s.name, "A Song") && rl_is_song(&s) && !s.seconds);
+        rl_get(2, 1, &s);
+        assert(!strcmp(s.name, "1999") && !s.by[0]);
+        rl_get(3, 0, &s);
+        assert(!strcmp(s.name, "Alone"));
+        rl_get(3, 1, &s);
+        assert(!strcmp(s.url, "/tmp/msd_test/Zed/B_side.MP3") && !strcmp(s.name, "B side"));
+        rl_set_music(NULL, 0, "");
+        rl_init(NULL, 0);
+        free(all);
+        all = msd_list("/tmp/msd_test/nothing", NULL, &len);
+        assert(len == 0);
+        free(all);
+    }
     rl_set_music(NULL, 0, "");
     rl_init(NULL, 0);
     assert(rl_songs() == 0 && rl_genres() == web);

@@ -13,7 +13,10 @@
 #include <bios_surface.h>
 #include <pad_kind.h>
 
+#include <openmenu_savefile.h>
+
 #include "clock.h"
+#include "sd_saves.h"
 #include "serial_vmu.h"
 #include "gfx.h"
 #include "sound.h"
@@ -22,15 +25,17 @@
 #include "vmu_files.h"
 
 static bfs fs;
-static bfs_card cards[BFS_SLOTS];
-static bfs_file files[BFS_SLOTS][BFS_MAX_FILES];
-static vf_file vfiles[BFS_SLOTS][BFS_MAX_FILES];
+static bfs_card cards[BFS_CARDS];
+static bfs_file files[BFS_CARDS][BFS_MAX_FILES];
+static vf_file vfiles[BFS_CARDS][BFS_MAX_FILES];
 static uint8_t bitmaps[BFS_MAX_FILES][3 * 512]; /* icons of the card being browsed */
 static int header_card = -1;
-static int need_read[BFS_SLOTS];
-static int present[BFS_SLOTS];
+static int need_read[BFS_CARDS];
+static int present[BFS_CARDS];
 static int poll_timer;
 static int left;
+static int sd_state;  /* uif_sd_state() */
+static int sd_chosen; /* the reader has been told */
 
 static void
 host_sfx(void* user, int id) {
@@ -58,7 +63,7 @@ static struct {
     int rc;
     uint16_t eye[72 * 56];
 } job;
-static unsigned slot_gen[BFS_SLOTS]; /* bumped when a card changes: an answer for an older state is thrown away */
+static unsigned slot_gen[BFS_CARDS]; /* bumped when a card changes: an answer for an older state is thrown away */
 static semaphore_t job_sem;
 static kthread_t* job_thread;
 static int eye_slot = -1, eye_file = -1, eye_state; /* the eyecatch asked for / ready (1 ok, -1 failed, 0 not yet) */
@@ -129,7 +134,7 @@ ask(int kind, int slot, int file, const vf_file* vf) {
 static int
 host_eyecatch(void* user, int slot, int file, uint16_t out[72 * 56]) {
     (void)user;
-    if (slot < 0 || slot >= BFS_SLOTS || file < 0 || file >= cards[slot].nfiles) {
+    if (slot < 0 || slot >= BFS_CARDS || file < 0 || file >= cards[slot].nfiles) {
         return -1;
     }
     if (eye_slot == slot && eye_file == file && eye_state != 0) {
@@ -245,14 +250,14 @@ apply_job(void) {
 /* The next read the screen is waiting for, if any: eyecatch of the file in view, card, then the headers one by one. */
 static void
 next_read(void) {
-    if (eye_slot >= 0 && eye_state == 0 && eye_slot < BFS_SLOTS && eye_file < cards[eye_slot].nfiles && eye_file >= 0) {
+    if (eye_slot >= 0 && eye_state == 0 && eye_slot < BFS_CARDS && eye_file < cards[eye_slot].nfiles && eye_file >= 0) {
         const bfs_file* f = &files[eye_slot][eye_file];
         job.eye_type = f->eyecatch;
         job.eye_icons = f->icons;
         ask(J_EYE, eye_slot, eye_file, &vfiles[eye_slot][eye_file]);
         return;
     }
-    for (int i = 0; i < BFS_SLOTS; i++) {
+    for (int i = 0; i < BFS_CARDS; i++) {
         if (need_read[i]) {
             need_read[i] = 0;
             ask(J_CARD, i, 0, NULL);
@@ -260,7 +265,7 @@ next_read(void) {
         }
     }
     int slot = fs.browse_card;
-    if (slot < 0 || slot >= BFS_SLOTS || cards[slot].status != BFS_CARD_READY) {
+    if (slot < 0 || slot >= BFS_CARDS || cards[slot].status != BFS_CARD_READY) {
         return;
     }
     if (header_card != slot) {
@@ -364,14 +369,14 @@ run_op(bfs_op* op) {
     }
     if (!op_checked) {
         op_checked = 1;
-        if (op->src < 0 || op->src >= BFS_SLOTS || !same_card(op)) {
+        if (op->src < 0 || op->src >= BFS_CARDS || !same_card(op)) {
             op->failed = 1;
             op->current = op->nfiles; /* nothing is written */
         }
     }
     if (op->current < op->nfiles) {
         int f = op->files[op->current];
-        if (!vf_present(op->src) || (op->kind == BFS_OP_COPY && !vf_present(op->dst))) { /* pulled out halfway */
+        if (!vf_present(op->src) || (op->kind == BFS_OP_COPY && op->dst != BFS_SD && !vf_present(op->dst))) { /* pulled out halfway */
             op->failed = 1;
             op->current = op->nfiles;
             return;
@@ -397,7 +402,7 @@ run_op(bfs_op* op) {
     /* finished: the cards as they are now */
     op_checked = 0;
     queue_card_read(op->src);
-    if (op->kind == BFS_OP_COPY && op->dst >= 0) {
+    if (op->kind == BFS_OP_COPY && op->dst >= 0 && op->dst != BFS_SD) {
         queue_card_read(op->dst);
     }
     op->done = 1;
@@ -415,7 +420,8 @@ uif_open(bmenu* m) {
     bfs_init(&fs, m, &host, cards);
     fs.date_order = clock_date_order();
     memset(present, 0, sizeof(present));
-    for (int i = 0; i < BFS_SLOTS; i++) {
+    sd_state = 0;
+    for (int i = 0; i < BFS_CARDS; i++) {
         cards[i].status = BFS_CARD_NONE;
         cards[i].files = files[i];
         cards[i].nfiles = 0;
@@ -479,7 +485,48 @@ uif_set_pad_adapter(int port, const char* name) {
 }
 
 int
+uif_grid_idle(void) {
+    return !left && bfs_grid_idle(&fs);
+}
+
+static char sd_path[SDS_PATH];
+static int sd_image;
+
+void
+uif_open_sd(const char* path, int image) {
+    snprintf(sd_path, sizeof(sd_path), "%s", path);
+    sd_image = image;
+    sd_state = 1;
+    present[BFS_SD] = 1;
+    cards[BFS_SD].status = BFS_CARD_READING;
+    cards[BFS_SD].nfiles = 0;
+    sd_chosen = 0;
+}
+
+int
+uif_sd_state(void) {
+    const int s = sd_state;
+    sd_state = s < 0 ? 0 : s;
+    return s;
+}
+
+int
+uif_sd_left(void) {
+    return bfs_sd_left(&fs);
+}
+
+int
 uif_step(void) {
+    fs.sd = savefile_sd_available();
+    if (sd_state > 0 && cards[BFS_SD].status != BFS_CARD_READING) {
+        if (cards[BFS_SD].status == BFS_CARD_READY) {
+            fs.sd_readonly = sds_is_image();
+            bfs_open_sd(&fs);
+            sd_state = 0;
+        } else {
+            sd_state = -1;
+        }
+    }
     if (!left) {
         int e = bfs_pad_event(&fs);
         if (e) {
@@ -524,6 +571,11 @@ uif_sync(void) {
     }
     if (job.state == 2) {
         apply_job();
+    }
+    if (job.state == 0 && sd_state > 0 && !sd_chosen) { /* not while the reader thread still has the one before */
+        sd_chosen = 1;
+        sds_choose(sd_path, sd_image);
+        queue_card_read(BFS_SD);
     }
     if (job.state == 0) {
         next_read();

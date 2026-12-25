@@ -9,7 +9,7 @@ ffmpeg -loglevel error -y -i "$T/a.mp3" -f s16le "$T/a.raw"
 python3 test/radio_server.py 8123 "$T/a.mp3" 128 & S=$!
 sleep 0.5; fail=0
 run() { # path, seconds, seconds of sound expected in one piece
-    echo "--- $1"; "$T/play" "$([ -f "$1" ] && echo "$1" || echo "127.0.0.1:8123$1")" $2 "$T/h.raw" $4 2>"$T/err" || { fail=1; cat "$T/err"; }
+    echo "--- $1"; "$T/play" "$([ -f "${1#/sd}" ] && echo "$1" || echo "127.0.0.1:8123$1")" $2 "$T/h.raw" $4 2>"$T/err" || { fail=1; cat "$T/err"; }
     python3 - "$T" "$3" <<'P' || fail=1
 import sys, numpy as np
 T, want = sys.argv[1], float(sys.argv[2])
@@ -33,9 +33,11 @@ python3 -c "import sys; d=open(sys.argv[1],'rb').read(); n=70000; open(sys.argv[
 cp "$T/a.raw" "$T/a.full"; cp "$T/s.raw" "$T/a.raw"
 run "$T/s.mp3" 10 6.9
 run "$T/tag.mp3" 10 6.9
+run "/sd$T/tag.mp3" 10 6.9
 run "$T/s.mp3" 8 -1 zap
 head -c 60000 /dev/zero > "$T/no.mp3"; run "$T/no.mp3" 3 0
 cp "$T/a.full" "$T/a.raw"
+run "/sd$T/a.mp3" 24 20 # read in halves of the ring
 run /live 20 16
 run /chunked 9 5
 run /moved 9 5

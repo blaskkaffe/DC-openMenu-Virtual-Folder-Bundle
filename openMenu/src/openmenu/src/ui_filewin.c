@@ -108,6 +108,9 @@ row(bfs* fs, const bfs_window* w, const up_box* b, int i, float y, const char* t
 
 static const char*
 slot_name(int slot, char* out) {
+    if (slot == BFS_SD) {
+        return strcpy(out, "SD");
+    }
     out[0] = (char)('A' + slot / 2);
     out[1] = (char)('1' + slot % 2);
     out[2] = '\0';
@@ -119,8 +122,8 @@ static void
 draw_cards(bfs* fs, const bfs_window* w, bscene* s, uint32_t accent, const char* right) {
     char title[80], name[64], slot[4], note[32];
     int shown = 0;
-    for (int i = 0; i < BFS_SLOTS; i++) {
-        shown += i != w->card && fs->card[i].status != BFS_CARD_NONE && fs->card[i].status != BFS_CARD_ERROR;
+    for (int i = 0; i < BFS_CARDS; i++) {
+        shown += i == BFS_SD ? fs->sd && w->card != BFS_SD : i != w->card && fs->card[i].status != BFS_CARD_NONE && fs->card[i].status != BFS_CARD_ERROR;
     }
     const int fit_now = w->cursor >= 0 ? bfs_copy_fit(fs, w->cursor, NULL) : 2;
     const up_box b = up_place(UP_WIDE, (float)(shown ? shown : 1) * CARD_ROW, 1, 240.0f);
@@ -132,12 +135,12 @@ draw_cards(bfs* fs, const bfs_window* w, bscene* s, uint32_t accent, const char*
     up_frame(s, &b, accent, title, right, fit_now == 0 || fit_now == 5 ? "A: Copy  B: Back" : "B: Back");
     float y = b.rows_y;
     if (!shown) {
-        up_text("There is no other memory card", b.tx, y + 7.0f, UP_SOFT, b.tw);
+        up_text(w->card == BFS_SD ? "There is no memory card" : "There is no other memory card", b.tx, y + 7.0f, UP_SOFT, b.tw);
     }
-    for (int i = 0; i < BFS_SLOTS; i++) {
+    for (int i = 0; i < BFS_CARDS; i++) {
         const bfs_card* c = &fs->card[i];
         fs->hit[i][2] = 0.0f;
-        if (i == w->card || c->status == BFS_CARD_NONE || c->status == BFS_CARD_ERROR) {
+        if (i == w->card || (i == BFS_SD ? !fs->sd : c->status == BFS_CARD_NONE || c->status == BFS_CARD_ERROR)) {
             continue;
         }
         int after = 0;
@@ -146,11 +149,13 @@ draw_cards(bfs* fs, const bfs_window* w, bscene* s, uint32_t accent, const char*
         if (on) {
             up_bar(&b, y, CARD_ROW - 4.0f);
         }
-        up_text(slot_name(i, slot), b.tx, y + 5.0f, ink, 40.0f);
-        if (c->status == BFS_CARD_READY) {
+        up_text(i == BFS_SD ? "SD card" : slot_name(i, slot), b.tx, y + 5.0f, ink, i == BFS_SD ? GAUGE_W : 40.0f);
+        if (i != BFS_SD && c->status == BFS_CARD_READY) {
             up_gauge(s, b.tx + 44.0f, y + 18.0f, GAUGE_W, c->total_blocks, c->total_blocks - c->free_blocks, ok ? c->free_blocks - after : 0);
         }
-        if (ok) {
+        if (i == BFS_SD) {
+            snprintf(note, sizeof(note), "in OPENMENU/VMU");
+        } else if (ok) {
             snprintf(note, sizeof(note), "%d -> %d free", c->free_blocks, after);
         } else {
             snprintf(note, sizeof(note), c->status == BFS_CARD_READING ? "reading.." : c->status == BFS_CARD_UNFORMATTED ? "not formatted" : fit == 3 ? "has a VMU game" : "%d free: too full",
@@ -183,13 +188,13 @@ ufw_draw(bfs* fs, bscene* s) {
                 rows++;
             }
             const up_box b = up_place(UP_WIDE, SAVE_H + (float)rows * UP_ROW_H, 1, 240.0f);
-            snprintf(title, sizeof(title), w.nprotected == 0 ? "Save on %s" : w.can_copy ? "Some are copy protected" : "Copy protected save", slot);
+            snprintf(title, sizeof(title), w.nprotected == 0 ? (w.card == BFS_SD ? "Save on the %s card" : "Save on %s") : w.can_copy ? "Some are copy protected" : "Copy protected save", slot);
             up_frame(s, &b, accent, title, right, "A: Choose  B: Back");
             draw_save(fs, &w, &b, b.rows_y);
             if (w.marked > w.nfiles) { /* the protected ones stay */
-                snprintf(line, sizeof(line), "Copy %d of the %d to another card", w.nfiles, w.marked);
+                snprintf(line, sizeof(line), "Copy %d of the %d to %s", w.nfiles, w.marked, w.card == BFS_SD ? "a memory card" : "another card");
             } else {
-                snprintf(line, sizeof(line), "Copy to another card");
+                snprintf(line, sizeof(line), w.card == BFS_SD ? "Copy to a memory card" : "Copy to another card");
             }
             for (int i = 0; i < rows; i++) {
                 const int r = bfs_file_row(&w, i);
@@ -204,6 +209,14 @@ ufw_draw(bfs* fs, bscene* s) {
             const up_box b = up_place(UP_WIDE, 34.0f + 5.0f * UP_ROW_H, 1, 240.0f);
             snprintf(title, sizeof(title), "Memory card %s", slot);
             snprintf(right, sizeof(right), c->nfiles == 1 ? "%d file" : "%d files", c->nfiles);
+            if (w.card == BFS_SD) {
+                const up_box sd = up_place(UP_WIDE, 2.0f * UP_ROW_H, 1, 240.0f);
+                snprintf(line, sizeof(line), w.nprotected ? "Copy %d of the %d saves (%d protected)" : "Copy all saves to a memory card", w.marked - w.nprotected, w.marked, w.nprotected);
+                up_frame(s, &sd, accent, "Saves on the SD card", right, "A: Choose  B: Back");
+                row(fs, &w, &sd, 0, sd.rows_y, line, 0);
+                row(fs, &w, &sd, 1, sd.rows_y + UP_ROW_H, "Cancel", 0);
+                break;
+            }
             up_frame(s, &b, accent, title, c->status == BFS_CARD_READY ? right : "not formatted", "A: Choose  B: Back");
             if (c->status == BFS_CARD_READY) {
                 up_gauge(s, b.tx, b.rows_y + 13.0f, GAUGE_W, c->total_blocks, c->total_blocks - c->free_blocks, 0);
@@ -225,9 +238,13 @@ ufw_draw(bfs* fs, bscene* s) {
             draw_save(fs, &w, &b, b.rows_y);
             const float y = b.rows_y + SAVE_H;
             up_text(slot, b.tx, y, UP_SOFT, 40.0f);
-            up_gauge(s, b.tx + 44.0f, y + 13.0f, GAUGE_W, c->total_blocks, c->total_blocks - c->free_blocks - w.blocks, w.blocks);
-            snprintf(line, sizeof(line), "%d -> %d free", c->free_blocks, c->free_blocks + w.blocks);
-            up_text(line, b.tx + b.tw - (float)gfx_text_width(line), y, UP_SOFT, 240.0f);
+            if (w.card == BFS_SD) {
+                snprintf(line, sizeof(line), "The file on the SD card is deleted.");
+            } else {
+                up_gauge(s, b.tx + 44.0f, y + 13.0f, GAUGE_W, c->total_blocks, c->total_blocks - c->free_blocks - w.blocks, w.blocks);
+                snprintf(line, sizeof(line), "%d -> %d free", c->free_blocks, c->free_blocks + w.blocks);
+            }
+            up_text(line, b.tx + b.tw - (float)gfx_text_width(line), y, UP_SOFT, 420.0f);
             row(fs, &w, &b, 0, y + 38.0f, w.nfiles > 1 ? "No, keep them" : "No, keep it", 0);
             row(fs, &w, &b, 1, y + 38.0f + UP_ROW_H, w.nfiles > 1 ? "Yes, delete them" : "Yes, delete it", 0);
             break;
@@ -285,7 +302,7 @@ ufw_draw(bfs* fs, bscene* s) {
             char name[64];
             up_text(f >= 0 && f < c->nfiles ? save_title(&c->files[f], name, sizeof(name)) : "", b.tx, b.rows_y, UP_INK, b.tw);
             up_progress(s, b.tx, b.rows_y + 38.0f, b.tw, fs->op.progress);
-            up_text(w.op == BFS_OP_COPY ? "Leave both cards plugged in" : "Leave the card plugged in", b.tx, b.rows_y + 52.0f, UP_FAINT, b.tw);
+            up_text(w.op == BFS_OP_COPY && w.card != BFS_SD && w.dst != BFS_SD ? "Leave both cards plugged in" : "Leave the card plugged in", b.tx, b.rows_y + 52.0f, UP_FAINT, b.tw);
             break;
         }
     }

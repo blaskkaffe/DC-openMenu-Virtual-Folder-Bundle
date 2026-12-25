@@ -10,8 +10,10 @@
 
 #include <bios_audio.h>
 #include <bios_cdplayer.h>
+#include <openmenu_savefile.h>
 
 #include "backend/dcnow_net.h"
+#include "backend/music_sd.h"
 #include "backend/radio.h"
 #include "gfx.h"
 #include "netprefs.h"
@@ -73,7 +75,8 @@ static bcdplayer cdp;
 static bmenu* menu;
 static int console_pal;
 static char* own; /* RADIO.M3U: stays in memory, the list points into it */
-static char* songs; /* MUSIC.LST, the same */
+static char* songs; /* MUSIC.LST, the same; the songs of the SD card after it */
+static int songs_sd; /* there was an SD card when the list was made */
 static int list_ready;
 static int web = 1; /* the online features are on: the stations are listed too */
 
@@ -151,6 +154,15 @@ static void
 load_list(void) {
     size_t n = 0, m = 0;
     songs = load_text(MUSIC_DIR "MUSIC.LST", 256 << 10, &m);
+    songs_sd = savefile_sd_available();
+    if (songs_sd) { /* and the MP3s of the serial SD card */
+        size_t both = 0;
+        char* t = msd_list(MSD_ROOT, songs, &both);
+        if (t) {
+            free(songs);
+            songs = t, m = both;
+        }
+    }
     rl_set_music(songs, m, MUSIC_DIR);
     own = load_text("/sd/OPENMENU/RADIO.M3U", 65536, &n);
     own = own ? own : load_text("/cd/RADIO.M3U", 65536, &n);
@@ -341,6 +353,12 @@ urd_open(bmenu* m, int pal, int web_allowed) {
     rl_set_web(web);
     menu = m;
     console_pal = pal;
+    if (list_ready && !playing && songs_sd != savefile_sd_available()) { /* the SD card came or went: a new list */
+        list_ready = 0;
+        free(songs);
+        free(own);
+        songs = own = NULL;
+    }
     if (!list_ready) {
         load_list();
         srand((unsigned)timer_us_gettime64());

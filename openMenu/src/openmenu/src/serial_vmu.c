@@ -1163,8 +1163,8 @@ browse_cmp(const void* a, const void* b) {
 }
 
 /* The game's name: the game list's, else TITLE.TXT (written at each restore), else the serial. */
-static void
-browse_title(const char* serial, char* out, size_t size) {
+void
+svmu_title(const char* serial, char* out, size_t size) {
     const gd_item* g = list_find_by_product(serial);
     if (g && g->name[0]) {
         snprintf(out, size, "%s", g->name);
@@ -1205,7 +1205,7 @@ browse_folder(const char* serial, int* n) {
             continue;
         }
         if (!have_title) {
-            browse_title(serial, title, sizeof(title));
+            svmu_title(serial, title, sizeof(title));
             have_title = 1;
         }
         browse_entry* b = &browse[*n];

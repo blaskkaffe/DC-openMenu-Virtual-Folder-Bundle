@@ -53,6 +53,8 @@ void svmu_finish(void);      /* the front end has acted on SVMU_LAUNCH / SVMU_CL
  * reads, then the number of saves (sorted by name, then slot); svmu_browse_name() the line to show. svmu_begin_load() asks
  * "Overwrite the VMU?" and copies (svmu_phase() as for a restore, nothing is started); svmu_take_loaded() then gives the card
  * it went to once (-1 none). svmu_browse_close() frees the list. */
+/* What a game's folder of the Serial VMU is called: the game list's name, else its TITLE.TXT, else the serial. */
+void svmu_title(const char* serial, char* out, size_t size);
 int svmu_browse_start(void);
 int svmu_browse_count(void);
 const char* svmu_browse_name(int index);

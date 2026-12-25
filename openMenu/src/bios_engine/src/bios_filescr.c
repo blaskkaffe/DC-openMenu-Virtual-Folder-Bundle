@@ -29,7 +29,7 @@
 
 #define PRIO 0x1000
 
-#define MODEL_CARD(i) (0x3E + (i))
+#define MODEL_CARD(i) (0x3E + (i) % BFS_SD)
 #define MODEL_SOCKET 0x10
 #define MODEL_PLATE 18
 #define MODEL_WINDOW 38
@@ -67,7 +67,7 @@ static const signed char browser_table[26][4] = { /* 0x8C0389B8: 0 the card (all
     {16, 24, 23, 25}, {17, 25, 24, 1},
 };
 static const signed char single_table[1][4] = {{0, 0, 0, 0}};
-static signed char popup_table[BFS_SLOTS][4];
+static signed char popup_table[BFS_CARDS][4];
 
 /* Popups (DAT_8C038EC4 ...): panel w h, text surface w h, text x y, button offset, spacing, position * 256.
  * Fields left out at the end (an item's text, the popup's lines) are zero, as C makes them: the warning for that is
@@ -103,9 +103,11 @@ static const bfs_popup_def pop_dest = {350, 212, 256, 256, 30, 116, 0, 0, 212, -
 static const bfs_popup_def pop_yes_no = {190, 140, 256, 256, 100, 115, 0, 0, 140, 0, 0, POPUP_Z, 2, 1,
                                          {{0, 0x263}, {0, 0x264}}};
 /* Drawn by the app (app_windows): the cards to copy to (a row is a slot) and a question whose first answer is No. */
-static const bfs_popup_def pop_cards = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, BFS_SLOTS, BFS_SLOTS, {{0, 0}}};
-static const bfs_popup_def pop_prot = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 3, {{0, 0}}};  /* protected files: anyway, unprotect, delete, cancel */
-static const bfs_popup_def pop_mixed = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 4, {{0, 0}}}; /* some of them: copy the others first */
+static const bfs_popup_def pop_cards = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, BFS_CARDS, BFS_CARDS, {{0, 0}}};
+/* What to do with the marked files: 2 to 5 rows (bfs_file_row), Cancel the last. */
+#define ROWS(n) {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, n, (n) - 1, {{0, 0}}}
+static const bfs_popup_def pop_rows[4] = {ROWS(2), ROWS(3), ROWS(4), ROWS(5)};
+static const bfs_popup_def pop_sd = ROWS(2); /* BFS_SD itself: copy all, cancel */
 static const bfs_popup_def pop_ask = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, {{0, 0}}};
 #pragma GCC diagnostic pop
 
@@ -276,7 +278,7 @@ bfs_mono_icon(const uint8_t bits[128], uint16_t fg, uint16_t out[32 * 32]) {
 static void
 fx_card(bfs* fs, bvm_obj* o, int sig_slot) {
     int i = o->var[0];
-    if (i < 0 || i >= BFS_SLOTS) {
+    if (i < 0 || i >= BFS_CARDS) {
         return;
     }
     const bfs_card* c = &fs->card[i];
@@ -319,7 +321,8 @@ fx_plate(bfs* fs, bvm_obj* o) {
     if (!s) {
         return;
     }
-    int ok = i >= 0 && i < BFS_SLOTS && fs->card[i].status == BFS_CARD_READY;
+    const int sd = i == BFS_SD && obj(fs, ID_WINDOW) != NULL; /* on the grid 8 is BACK */
+    int ok = i >= 0 && (i < BFS_SLOTS || sd) && fs->card[i].status == BFS_CARD_READY;
     int pad = i >= GRID_PAD0 && i < GRID_PAD0 + 4; /* a controller (this app's): its letter and what it is */
     int sig = ok ? (int)(fs->card[i].serial * 16u) + i + 1 : (pad ? 1000 + i * 64 + (int)(fs->pad_name_sig[i - GRID_PAD0] & 63u) : -1);
     if (sig == fs->plate_sig) {
@@ -340,10 +343,14 @@ fx_plate(bfs* fs, bvm_obj* o) {
         const bfs_card* c = &fs->card[i];
         char label[4] = {(char)('A' + i / 2), '-', (char)('1' + i % 2), '\0'};
         s->advance = 13;
-        bsurf_print(s, 0x30, 0x20, label);
-        bsurf_print_number(s, 0x10, 0x4B, c->free_blocks, -4);
+        bsurf_print(s, 0x30, 0x20, sd ? "SD" : label);
+        bsurf_print_number(s, 0x10, 0x4B, sd ? c->nfiles : c->free_blocks, -4);
         s->advance = 11;
-        bsurf_print(s, 0x14, 100, msg(fs, 0x275, 0));
+        if (sd) {
+            bsurf_print(s, 0x18, 100, c->nfiles == 1 ? "Save" : "Saves");
+        } else {
+            bsurf_print(s, 0x14, 100, msg(fs, 0x275, 0));
+        }
         gauge = c->total_blocks ? (float)(c->total_blocks - c->free_blocks) / (float)c->total_blocks : 0.0f;
     }
     nj_node* n = bscene_node(&fs->m->scene, MODEL_PLATE, 2);
@@ -446,7 +453,7 @@ progress_dialog(bfs* fs, int what) {
         bsurf_clear(s);
         id = fs->g_dest ? 0x67 : (fs->g_ready == 0 ? 0x11 : 0x65);
         bsurf_print(s, -256, 1, msg(fs, id, 0));
-        bsurf_print(s, -256, 0x19, msg(fs, id, 1));
+        bsurf_print(s, -256, 0x19, fs->sd && !fs->g_dest ? "Press \x16\x01\x10" " Button\x17 for the SD card." : msg(fs, id, 1));
     } else if (what == 1) {
         bsurf* b = surf(fs, ID_COPYBOX, 512, 128);
         bsurf_clear(s);
@@ -917,9 +924,9 @@ popup_close_objects(bfs* fs, int n) {
 static void
 cards_table(bfs* fs) {
     int first = -1, last = -1;
-    for (int i = 0; i < BFS_SLOTS; i++) {
+    for (int i = 0; i < BFS_CARDS; i++) {
         popup_table[i][0] = popup_table[i][1] = popup_table[i][2] = popup_table[i][3] = (signed char)i;
-        if (i == fs->src || fs->card[i].status == BFS_CARD_NONE || fs->card[i].status == BFS_CARD_ERROR) {
+        if (i == fs->src || (i == BFS_SD ? !fs->sd : fs->card[i].status == BFS_CARD_NONE || fs->card[i].status == BFS_CARD_ERROR)) {
             if (fs->cur[1].pos == i) {
                 fs->cur[1].pos = -1;
             }
@@ -1805,6 +1812,9 @@ copy_precheck(bfs* fs) {
     if (fs->nlist == 0) {
         return 1;
     }
+    if (fs->dst == BFS_SD) { /* the SD card: as good as endless, and nothing there is written over */
+        return fs->sd ? 0 : 2;
+    }
     const bfs_card* s = &fs->card[fs->src];
     const bfs_card* d = &fs->card[fs->dst];
     if (d->status != BFS_CARD_READY) {
@@ -1839,13 +1849,13 @@ copy_precheck(bfs* fs) {
 int
 bfs_copy_fit(bfs* fs, int slot, int* after) {
     const int was = fs->dst;
-    if (slot < 0 || slot >= BFS_SLOTS) {
+    if (slot < 0 || slot >= BFS_CARDS) {
         return 2;
     }
     fs->dst = slot;
     const int fit = copy_precheck(fs);
     fs->dst = was;
-    if (after) {
+    if (after && slot != BFS_SD) {
         const bfs_card *s = &fs->card[fs->src], *d = &fs->card[slot];
         *after = d->free_blocks;
         for (int k = 0; k < fs->nlist; k++) {
@@ -1861,11 +1871,21 @@ bfs_copy_fit(bfs* fs, int slot, int* after) {
 
 int
 bfs_file_row(const bfs_window* w, int pos) {
-    if (w->nprotected == 0) {
-        return pos == 0 ? BFS_ROW_COPY : pos == 1 ? BFS_ROW_DELETE : pos == 2 ? BFS_ROW_CANCEL : -1;
+    int rows[5], n = 0;
+    if (w->can_copy) {
+        rows[n++] = BFS_ROW_COPY;
     }
-    pos += !w->can_copy; /* nothing that can be copied as it is */
-    return pos >= 0 && pos <= BFS_ROW_CANCEL ? pos : -1;
+    if (w->nprotected) {
+        rows[n++] = BFS_ROW_ANYWAY;
+        if (w->card != BFS_SD) {
+            rows[n++] = BFS_ROW_UNPROTECT;
+        }
+    }
+    if (!w->readonly) {
+        rows[n++] = BFS_ROW_DELETE;
+    }
+    rows[n++] = BFS_ROW_CANCEL;
+    return pos >= 0 && pos < n ? rows[pos] : -1;
 }
 
 int
@@ -1886,7 +1906,7 @@ bfs_window_get(bfs* fs, bfs_window* w) {
         w->op = fs->op.kind;
     } else if (fs->p_state == 2) {
         const bfs_popup_def* d = fs->p_def;
-        w->kind = d == &pop_files || d == &pop_prot || d == &pop_mixed ? BFS_WIN_FILES
+        w->kind = d >= pop_rows && d < pop_rows + 4 ? BFS_WIN_FILES
                   : d == &pop_cards ? BFS_WIN_CARDS : d == &pop_extend ? BFS_WIN_EXTEND
                   : d == &pop_ask ? (fs->state == 0x32 ? BFS_WIN_DELETE : fs->state == 0x51 ? BFS_WIN_REPLACE : BFS_WIN_RESET) : BFS_WIN_CARD;
     } else {
@@ -1897,7 +1917,8 @@ bfs_window_get(bfs* fs, bfs_window* w) {
     w->cursor = fs->cur[1].pos;
     w->card = fs->src;
     w->dst = fs->dst;
-    w->can_copy = w->kind != BFS_WIN_CARD ? fs->p_def != &pop_prot : fs->p_def == &pop_card_all;
+    w->can_copy = w->kind != BFS_WIN_CARD ? fs->state != 0xC : fs->p_def == &pop_card_all || fs->p_def == &pop_sd;
+    w->readonly = fs->src == BFS_SD && fs->sd_readonly;
     if (w->kind == BFS_WIN_FILES || w->kind == BFS_WIN_CARD) {
         for (int i = 0; i < browsed_count(fs); i++) {
             const int in = w->kind == BFS_WIN_CARD || fs->marked[i];
@@ -1935,7 +1956,7 @@ bfs_pending(bfs* fs) {
 /* ---- file_screen_update 0x8C017A60 ---------------------------------------------------------------------- */
 
 void
-bfs_init(bfs* fs, bmenu* m, const bfs_host* host, bfs_card cards[BFS_SLOTS]) {
+bfs_init(bfs* fs, bmenu* m, const bfs_host* host, bfs_card cards[BFS_CARDS]) {
     memset(fs, 0, sizeof(*fs));
     fs->m = m;
     fs->rom = m->rom;
@@ -1983,7 +2004,24 @@ bfs_key(bfs* fs, int key) {
 
 static int
 watched_gone(const bfs* fs, int i) {
-    return i >= 0 && i < BFS_SLOTS && (fs->card[i].status == BFS_CARD_ERROR || fs->card[i].status == BFS_CARD_NONE);
+    return i >= 0 && i < BFS_CARDS && (fs->card[i].status == BFS_CARD_ERROR || fs->card[i].status == BFS_CARD_NONE);
+}
+
+int
+bfs_grid_idle(const bfs* fs) {
+    return fs->state == 1 && fs->g_state == 2 && fs->layer == 0 && fs->p_state == 0 && fs->m_state == 0 && fs->changed <= 0 && !fs->sd_go;
+}
+
+void
+bfs_open_sd(bfs* fs) {
+    fs->sd_go = bfs_grid_idle(fs) && fs->card[BFS_SD].status == BFS_CARD_READY;
+}
+
+int
+bfs_sd_left(bfs* fs) {
+    const int e = fs->sd_left;
+    fs->sd_left = 0;
+    return e;
 }
 
 /* The command is over: the card copied to may be pulled out again. */
@@ -2004,7 +2042,15 @@ file_command(bfs* fs) {
         prot += fs->marked[i] && file_at(fs, i)->protect == 0xFF;
     }
     memset(&w, 0, sizeof(w));
-    const int r = popup(fs, fs->state == 0xC ? &pop_prot : prot ? &pop_mixed : &pop_files, 0);
+    w.nprotected = prot;
+    w.can_copy = fs->state != 0xC;
+    w.card = fs->src;
+    w.readonly = fs->src == BFS_SD && fs->sd_readonly;
+    int rows = 0;
+    while (bfs_file_row(&w, rows) >= 0) {
+        rows++;
+    }
+    const int r = popup(fs, &pop_rows[rows - 2], 0);
     if (r == -1) {
         return;
     }
@@ -2012,8 +2058,6 @@ file_command(bfs* fs) {
         fs->state = 5; /* a card was pulled out: the browser says so */
         return;
     }
-    w.nprotected = prot;
-    w.can_copy = fs->state != 0xC;
     switch (bfs_file_row(&w, r)) {
         case BFS_ROW_COPY:
         case BFS_ROW_ANYWAY:
@@ -2072,6 +2116,15 @@ bfs_update(bfs* fs) {
             fs->changed = 0;
             fs->browse_card = -1;
             r = card_grid(fs, 0);
+            if (fs->sd_go && fs->g_state == 2) { /* what the SD card has: no card flies there */
+                fs->sd_go = 0;
+                fs->grid_last = fs->g_cursor < BFS_SLOTS ? fs->g_cursor : fs->g_last;
+                cursor_off(fs);
+                fs->g_state = 4;
+                fs->src = fs->src_watch = BFS_SD;
+                fs->state = 3;
+                break;
+            }
             if (r == -1) {
                 fs->state = 2;
             } else if (r != 0) {
@@ -2128,11 +2181,17 @@ bfs_update(bfs* fs) {
             break;
         case 6:
             fs->browse_card = -1;
-            zoom(fs, 8, fs->src);
+            if (fs->src != BFS_SD) {
+                zoom(fs, 8, fs->src);
+            }
             fs->state = 7;
             break;
         case 7:
             if (browser_leave(fs)) {
+                if (fs->src == BFS_SD) {
+                    fs->sd_left = 1;
+                    fs->src = fs->dst = fs->grid_last;
+                }
                 fs->g_last = fs->src;
                 fs->state = 0;
             }
@@ -2148,6 +2207,13 @@ bfs_update(bfs* fs) {
             int k = fs->state - 8;
             if (fs->app_windows && fs->state >= 0xB) {
                 file_command(fs);
+                break;
+            }
+            if (fs->src == BFS_SD) { /* copy all, or nothing: there is no card to reset or to paint */
+                r = fs->state == 8 ? popup(fs, &pop_sd, 0) : 1;
+                if (r != -1) {
+                    fs->state = r == 0 ? 0x2D : 5;
+                }
                 break;
             }
             r = popup(fs, defs[k], init[k]);
@@ -2228,7 +2294,7 @@ bfs_update(bfs* fs) {
                 fs->state = 5;
             } else if (r != -1) {
                 fs->dst = r;
-                fs->dst_watch = r;
+                fs->dst_watch = r == BFS_SD ? -1 : r;
                 r = copy_precheck(fs);
                 fs->state = r == 5 ? 0x51 : r == 0 ? 0x17 : 0x50;
                 if (r) {
@@ -2331,7 +2397,14 @@ bfs_update(bfs* fs) {
                     fs->state = fs->mode == 0 ? 0x1A : (fs->mode == 1 ? 0x1B : 0x1C);
                 } else {
                     sfx(fs, 4);
-                    if (fs->card[fs->src].status == BFS_CARD_READY && fs->card[fs->dst].status == BFS_CARD_READY) {
+                    if (fs->src == BFS_SD || fs->dst == BFS_SD) {
+                        fs->m_text[0] = "The files could not be copied.";
+                        fs->m_text[1] = "Please check the SD card: is it full,";
+                        fs->m_text[2] = "or was it pulled out?";
+                        fs->m_text[3] = NULL;
+                        dst_forget(fs);
+                        fs->state = 0x53;
+                    } else if (fs->card[fs->src].status == BFS_CARD_READY && fs->card[fs->dst].status == BFS_CARD_READY) {
                         fs->state = fs->mode == 0 ? 0x20 : (fs->mode == 1 ? 0x21 : 0x22);
                     } else {
                         fs->state = 0x23;
@@ -3346,10 +3419,11 @@ bfs_set_serial_slot(bfs* fs, int slot) {
 
 static void
 draw_serial_mark(bfs* fs, const bscene_sink* sink, const bvm_obj* o) {
-    if (!fs->serial_mark || !o->active || (o->flags & BVM_F_HIDE)) {
+    if (!o->active || (o->flags & BVM_F_HIDE)) {
         return;
     }
     int slot = -1;
+    const int mark = obj(fs, ID_WINDOW) && fs->b_card == BFS_SD && fs->sd_readonly ? BFS_SD + 1 : fs->serial_mark; /* an image of a card on the SD card */
     float hw = GRID_CARD_HW, hh = GRID_CARD_HH;
     if (o->id >= ID_CARD(0) && o->id <= ID_CARD(7)) {
         slot = o->var[0];
@@ -3365,7 +3439,7 @@ draw_serial_mark(bfs* fs, const bscene_sink* sink, const bvm_obj* o) {
         hw = GRID_CARD_HW + (WIN_CARD_HW - GRID_CARD_HW) * t;
         hh = GRID_CARD_HH + (WIN_CARD_HH - GRID_CARD_HH) * t;
     }
-    if (slot != fs->serial_mark - 1) {
+    if (slot < 0 || slot != mark - 1) {
         return;
     }
     float cx, cy, iw;
@@ -3418,7 +3492,8 @@ bfs_draw(bfs* fs, const bscene_sink* sink) {
     fs->anim++;
     bmenu_back_style(m, back && back->var[0], fs->anim, fs->pal);
     /* the card colours (fx_vmu_icon_texture writes them into the card models' material) */
-    for (int i = 0; i < BFS_SLOTS && m->scene.ovr_n < BSCENE_OVR_MAX; i++) {
+    const int sd_shown = obj(fs, ID_WINDOW) && fs->b_card == BFS_SD; /* it borrows the model of the first card */
+    for (int i = sd_shown; i < BFS_SLOTS + sd_shown && m->scene.ovr_n < BSCENE_OVR_MAX; i++) {
         if (fs->card[i].status == BFS_CARD_READY || fs->card[i].status == BFS_CARD_UNFORMATTED) {
             m->scene.ovr[m->scene.ovr_n].model = MODEL_CARD(i);
             m->scene.ovr[m->scene.ovr_n].node = 1;

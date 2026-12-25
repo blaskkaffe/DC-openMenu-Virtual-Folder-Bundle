@@ -398,6 +398,16 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Internet: every tab, Settings and ISP settings change values and scroll; the A button says what it does
 - [ ] Chat: sign in, join, say something; long lines not cut in a bad place
 
+### The serial SD card in File, songs from it (2026-12-25): back up the cards first
+- [ ] SD adapter: File says "Press Y Button for the SD card."; Y lists its folders. The same with the DC-PicoLink / Project Atlantis (slot card, virtual card)
+- [ ] Copy a save from a VMU to the SD card; it is under Copied saves, and the cable's web page or a PC can read OPENMENU/VMU/<name>.DCI
+- [ ] The same save again: no second file. After playing on: a second one (~2)
+- [ ] Copy it back to a VMU (also over the one that is there): it works in the game
+- [ ] Serial VMU backups, a game, a slot: its saves show with icons; copy one to a VMU, it works in the game
+- [ ] A .VMI + .VMS pair from a website in a folder of the card
+- [ ] Delete a copied save. Pull the SD card out while the list is open and while copying
+- [ ] MP3s in the card's MUSIC folder play without gaps; also while connected over the W5500: does the connection survive? =>
+
 ### Songs from the SD card (2026-12-25)
 - [ ] Folder MUSIC with MP3s on the GDEMU's SD card, save with the new Card Manager: Music lists them, also in folders
 - [ ] They play without a connection and with Online features off; the next one follows by itself, also in Play, File and Settings

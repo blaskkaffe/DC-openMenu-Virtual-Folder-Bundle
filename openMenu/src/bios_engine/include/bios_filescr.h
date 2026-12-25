@@ -18,6 +18,10 @@
 extern "C" {
 #endif
 
+/* The card after the sockets: something on an SD card that the app shows as a memory card (an image of one, a folder of saves). It is not on
+ * the card grid: bfs_open_sd() opens it. As a destination of a copy it is the SD card itself (bfs.sd). */
+#define BFS_SD 8
+#define BFS_CARDS 9
 #define BFS_SLOTS 8      /* slot = port * 2 + socket - 1: A1 A2 B1 B2 C1 C2 D1 D2 */
 #define BFS_MAX_FILES 200
 
@@ -119,7 +123,7 @@ typedef struct bfs_popup_def {
     struct {
         int grey, msg;
         const char* text; /* shown instead of message `msg` when not NULL (the entries the BIOS does not have) */
-    } item[BFS_SLOTS];
+    } item[BFS_CARDS];
     const char* const* lines; /* lines of text above the choices (this app's own popups), at (tx, line_y) and `line_h` apart */
     int nlines, line_x, line_y, line_h;
 } bfs_popup_def;
@@ -128,7 +132,11 @@ typedef struct bfs {
     bmenu* m;
     const bios_rom* rom;
     bfs_host host;
-    bfs_card* card; /* BFS_SLOTS cards */
+    bfs_card* card; /* BFS_CARDS cards */
+    int sd;         /* there is an SD card: files can be copied to it (app_windows) */
+    int sd_readonly; /* nothing can be deleted from what BFS_SD shows */
+    int sd_go, sd_left; /* bfs_open_sd() was called; BFS_SD was left: bfs_sd_left() */
+    int grid_last;  /* the card the cursor was on before BFS_SD was opened */
     int ports;      /* bit n: a controller in port n */
     int pads_ok;    /* bit n: the controller in port n can be selected; -1 (the default): every plugged one */
     int language;   /* 1 English, see btext_message() */
@@ -191,7 +199,7 @@ typedef struct bfs {
     int app_windows;
     int op_wait;    /* frames until the command is handed out: its window is on the screen by then */
     int force;      /* the copy takes protected files too */
-    float hit[BFS_SLOTS][4]; /* where the app drew the rows (x, y, w, h), for the pointer; w 0: not there */
+    float hit[BFS_CARDS][4]; /* where the app drew the rows (x, y, w, h), for the pointer; w 0: not there */
 } bfs;
 
 /* ---- windows drawn by the app (app_windows) ---- */
@@ -208,6 +216,7 @@ typedef struct bfs_window {
     int nfiles, blocks; /* what the command works on (FILES of protected files only: the marked ones) */
     int marked, nprotected; /* FILES: the files marked, and how many of them are protected; CARD: all files of the card */
     int can_copy;
+    int readonly; /* nothing can be deleted here */
     const bfs_file* file; /* the first of the files, NULL if none */
     const bfs_popup_def* def;
     const char* text[4]; /* MESSAGE: its lines, NULL after the last */
@@ -221,9 +230,15 @@ int bfs_window_get(bfs* fs, bfs_window* w);
  * are replaced. *after: its free blocks then (0, 4 and 5). */
 int bfs_copy_fit(bfs* fs, int slot, int* after);
 
-void bfs_init(bfs* fs, bmenu* m, const bfs_host* host, bfs_card cards[BFS_SLOTS]);
+void bfs_init(bfs* fs, bmenu* m, const bfs_host* host, bfs_card cards[BFS_CARDS]);
 /* Enter the screen (file_screen_enter): replaces the scene. */
 void bfs_open(bfs* fs);
+/* The card grid waits for a choice (nothing over it, no transition). */
+int bfs_grid_idle(const bfs* fs);
+/* Opens the files of BFS_SD, whose data must be there (BFS_CARD_READY), from the idle card grid. B goes back to the grid; bfs_sd_left() then
+ * says 1, once. */
+void bfs_open_sd(bfs* fs);
+int bfs_sd_left(bfs* fs);
 /* A button (BFS_KEY_*), handled on the next bfs_update(). */
 void bfs_key(bfs* fs, int key);
 /* One frame, after bmenu_update(). Returns 1 when the screen has been left. */

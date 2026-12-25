@@ -10,6 +10,15 @@
 #include <bios_surface.h>
 #include <bios_text.h>
 #include "ui_filewin.h"
+/* the list of the SD card, with a folder of this PC as the card */
+#include "sd_saves.h"
+#include "ui_sdcard.h"
+#include <stdbool.h>
+static int sd_asked;
+void uif_open_sd(const char* path, int img_) { sd_asked = 1; (void)path; (void)img_; }
+int uif_sd_state(void) { return sd_asked; }
+bool savefile_sd_available(void) { return true; }
+void svmu_title(const char* serial, char* out, size_t size) { snprintf(out, size, "%s", !strcmp(serial, "MK-51000") ? "Sonic Adventure" : !strcmp(serial, "MK-51035") ? "Crazy Taxi" : serial); }
 #include "demo_cards.inc"
 
 static bfs fs;
@@ -33,6 +42,9 @@ go(int n, int key) {
         vs_draw_waves(&menu.bg, 0, gfx_sink());
         bfs_draw(&fs, gfx_sink());
         ufw_draw(&fs, &menu.scene);
+        if (usd_is_open()) {
+            usd_draw(&menu.scene);
+        }
         gfx_end_frame();
     }
 }
@@ -64,15 +76,34 @@ main(int argc, char** argv) {
     fs.app_windows = 1;
     demo_fill(&rom);
     demo_cards[4].status = BFS_CARD_READY, demo_cards[4].total_blocks = 200, demo_cards[4].free_blocks = 3, demo_cards[4].files = demo_files[1];
+    fs.sd = 1;
+    demo_cards[BFS_SD] = demo_cards[0], demo_cards[BFS_SD].colour = 0xFF4A5470u, demo_cards[BFS_SD].total_blocks = 0;
+    bfs_mono_icon(sds_picture(), 0xF225, demo_cards[BFS_SD].icon);
     ufw_open();
     bfs_open(&fs);
     go(40, 0);
+    shot(d, "g0_grid");
+    if (system("rm -rf " SDS_ROOT "; mkdir -p " SDS_ROOT "/OPENMENU/VMU " SDS_ROOT "/OPENMENU/SAVES/MK-51000 " SDS_ROOT "/OPENMENU/SAVES/MK-51035 " SDS_ROOT "/MUSIC " SDS_ROOT "/Backups; cd " SDS_ROOT
+               "; head -c 131072 /dev/zero > MYCARD.VMU; cp MYCARD.VMU OPENMENU/SAVES/MK-51000/SLOT1.VMU; head -c 1056 /dev/zero > SONIC.DCI; cp SONIC.DCI CRAZY.DCI; head -c 3000000 /dev/zero > game.bin;"
+               "head -c 40000 /dev/zero > readme.txt; for i in 1 2 3 4 5; do head -c 9000 /dev/zero > OPENMENU/OPTION$i.CFG; done; touch -d 2026-12-20 MYCARD.VMU OPENMENU/SAVES/MK-51000/SLOT1.VMU")) return 1;
+    usd_open(); go(4, 0); shot(d, "g1_sd");
+    for (int i = 0; i < 8; i++) usd_handle(BTN_DOWN);
+    go(4, 0); shot(d, "g2_sd_end");
+    *usd_row() = 2, usd_handle(BTN_A); go(2, 0); shot(d, "g3_games");
+    usd_handle(BTN_DOWN), usd_handle(BTN_A); go(2, 0); shot(d, "g4_game");
+    usd_handle(BTN_A); go(2, 0); shot(d, "g5_reading");
+    sd_asked = 0, usd_step();
+    bfs_open_sd(&fs); go(80, 0); shot(d, "g6_saves");
+    keys("RA"); shot(d, "g7_save"); keys("A"); shot(d, "g8_to"); keys("B");
+    for (int i = 0; i < 12 && fs.b_cursor; i++) keys("L");
+    keys("A"); shot(d, "g9_all"); keys("B"); go(100, BFS_KEY_B); go(60, 0);
+    for (int i = 0; i < 3 && fs.g_cursor; i++) keys("L");
     go(60, BFS_KEY_A);
     shot(d, "f0_card");
     keys("RRA"); shot(d, "f1_files");
     keys("A"); shot(d, "f2_cards");
-    keys("DD"); shot(d, "f2_cards_full");
-    keys("UU"); keys("A");
+    keys("DDD"); shot(d, "f2_cards_full");
+    keys("UUU"); keys("A");
     fs.op.progress = 400;
     go(2, 0); shot(d, "f3_copying");
     fs.op.done = 1; go(30, 0); shot(d, "f4_copied");

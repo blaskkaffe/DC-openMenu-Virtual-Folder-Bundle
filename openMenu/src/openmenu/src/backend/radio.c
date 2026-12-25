@@ -292,7 +292,7 @@ serve(unsigned g, const rl_station* s, char* buf, int size) {
     }
 }
 
-/* A song from the disc: the file into the ring, as the drive gives it. */
+/* A song from the disc or the SD card: the file into the ring, as the drive gives it. */
 static void
 serve_song(unsigned g, const rl_station* s, uint8_t* buf, int size) {
     file_t f = fs_open(s->url, O_RDONLY);
@@ -309,7 +309,14 @@ serve_song(unsigned g, const rl_station* s, uint8_t* buf, int size) {
     set_state(g, RADIO_BUFFERING, NULL);
     uint32_t skip = 0, at = 0;
     ring_gen = g;
+    const int serial = !strncmp(s->url, "/sd/", 4);
     while (!net_abort && !quit) {
+        if (serial && RING - (ring_in - ring_out) < (uint32_t)size) { /* the serial port is shared with the network: read half a ring at a
+                                                                         time, some seconds apart, instead of a little all the time */
+            while (ring_in - ring_out > RING / 2 && !net_abort && !quit) {
+                thd_sleep(50);
+            }
+        }
         const ssize_t n = fs_read(f, buf, (size_t)size); /* whole sectors: the drive's data comes straight into buf */
         if (n <= 0) {
             break;
@@ -322,6 +329,9 @@ serve_song(unsigned g, const rl_station* s, uint8_t* buf, int size) {
             ring_put(buf + from, (int)(n - (ssize_t)from));
         }
         at += (uint32_t)n;
+        if (serial && skip > at && fs_seek(f, (off_t)skip, SEEK_SET) == (off_t)skip) { /* not a picture's worth of serial port */
+            at = skip;
+        }
     }
     fs_close(f);
     ring_end = 1;

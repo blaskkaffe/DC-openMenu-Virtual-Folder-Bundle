@@ -127,8 +127,9 @@ heard_off(void) {
     return -1;
 }
 
-/* the disc */
-file_t fs_open(const char* path, int mode) { return open(path, mode); }
+/* the disc, and with /sd in front the serial SD card */
+file_t fs_open(const char* path, int mode) { return open(strncmp(path, "/sd/", 4) ? path : path + 3, mode); }
+off_t fs_seek(file_t f, off_t at, int whence) { return lseek(f, at, whence); }
 ssize_t fs_read(file_t f, void* buf, size_t n) { assert(!((uintptr_t)buf & 31)); usleep(3000); return read(f, buf, n); }
 int fs_close(file_t f) { return close(f); }
 

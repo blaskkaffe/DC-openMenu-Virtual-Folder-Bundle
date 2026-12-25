@@ -323,6 +323,24 @@ real devices; `BIOS_PREVIEW_PADLABELS="Keyboard,Mouse"` shows the pills' place o
   unused become free space). Untested on hardware: do it on a spare card first. A memory reset keeps the extended size (the root block is
   kept), a card that already uses it says so.
 
+## The serial SD card in File (2026-12-25)
+Y on the card grid opens the list of the serial SD card (an SD adapter or the DC-PicoLink / Project Atlantis cable; `ui_sdcard.c`, a popup;
+the second line of the grid's message says so while there is a card). It shows the folders, the images of memory cards (131072 bytes, `.VMU` /
+`.BIN`) and "Saves in this folder"; at the top "Copied saves" (`OPENMENU/VMU`) and "Serial VMU backups" (`OPENMENU/SAVES`, with the games'
+names). Other files are listed grey with their size. B goes a folder up, Y closes.
+
+An image or a folder of saves opens in the BIOS's own file browser, as a ninth card (`BFS_SD`; `bfs_open_sd`): icons, eyecatch, X / Y for the
+files of a game, ALL. From there saves are copied to a memory card with the same windows as between two cards. In every "Copy to" list of a
+memory card the SD card is the last row.
+
+- What is read and written is in `sd_saves.c` (portable, `test/sd_saves_test.c`): images (their FAT and directory), `.DCI`, `.VMI` + `.VMS`.
+- A save copied to the SD card becomes `/sd/OPENMENU/VMU/<name>.DCI`: one file, with the date and flags of the original, which the cable's web
+  page takes as well. Nothing is written over: the same save again is left alone (its date does not count), another version is `<name>~2.DCI`.
+  A write that fails leaves no half file.
+- An image is read only: a save can be taken out of it, not put in or deleted. (The Serial VMU writes its images; a whole image goes to a card
+  with X on the card, "Load a Serial VMU save".) Single saves can be deleted.
+- `vmu_files.c` takes `VF_SD` where it takes a card's slot, so the File screen's reader thread, commands and checks are the same.
+
 ## Serial VMU saves (decision needed)
 
 Leaning (not decided): loading a game's VMU stays in the games picker, as in Derek's fork (compatible, easy to use); the File menu does not
@@ -554,6 +572,11 @@ line for each: file, seconds, folder, artist, title, tabs between, ASCII. 999 so
 `radio_list.c` makes a genre of each folder ("My music": the ones in none), `radio.c` plays them (`serve_song`: the file into the same ring;
 at its end silence follows until the last sample was heard, then RADIO_ENDED), `urd_tick` goes on to the next one on every screen. Shuffle is
 in More (not saved). No network is needed. Test: `test/radio_play_test.sh` compares what would be heard with the file.
+
+Songs also come from the `MUSIC` folder of the serial SD card (`music_sd.c`): plain MP3s, no Card Manager; its folders, one level deep, follow the
+disc's in the list, loose files are under "SD card". Artist and title are from the file name ("03 - Artist - Title.mp3"), the length is not known.
+At most 600. The port is shared with the W5500, so the file is read half a ring at a time (4 s of 128 kbit/s), and a tag with a picture is jumped
+over. The list is made again when the card came or went and nothing plays.
 
 The screen (`ui_radio.c`) is the BIOS's CD player without its TRACK and TIME ovals: while a station plays its number in the genre (with a
 third digit from 100) and how long it has played, with "of n" and the bit rate under them, the buttons play,

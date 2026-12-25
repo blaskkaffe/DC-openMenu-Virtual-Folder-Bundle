@@ -61,6 +61,7 @@
 #include "ui_buttons.h"
 #include "ui_popup.h"
 #include "ui_radio.h"
+#include "ui_sdcard.h"
 #include "visuals.h"
 #include "bg_palette.h"
 #include "ui_settings.h"
@@ -2660,6 +2661,9 @@ draw_screen(void) {
         if (browse_open) {
             draw_browse();
         }
+        if (usd_is_open()) {
+            usd_draw(&menu.scene);
+        }
     } else if (screen == SCREEN_CTRL) {
         draw_background(gfx_sink());
         uic_draw();
@@ -4061,6 +4065,7 @@ bench_apply(const bench_cmd* c) {
         if (browse_open) {
             close_browse();
         }
+        usd_close();
         if (screen == SCREEN_SETTINGS || screen == SCREEN_DATETIME) {
             uis_edit_end(0);
             uis_commit();
@@ -4330,6 +4335,10 @@ apply_hover(void) {
     } else if (browse_open && screen == SCREEN_FILE) {
         popup_rows = svmu_browse_count() > 0 ? svmu_browse_count() : 0;
         popup_cur = &browse_row;
+        popup_w = UP_WIDE;
+    } else if (usd_is_open() && screen == SCREEN_FILE) {
+        popup_rows = usd_rows();
+        popup_cur = usd_row();
         popup_w = UP_WIDE;
     }
     if (popup_cur) {
@@ -4666,10 +4675,22 @@ ui_bios_run(const bios_rom* rom) {
             if (b == BTN_A && pointer.clicked && !files_over) {
                 b = BTN_NONE; /* a click on nothing does nothing */
             }
-            if (browse_open) {
+            if (usd_is_open()) {
+                const int sfx = usd_handle(b);
+                if (sfx >= 0) {
+                    sound_sfx(sfx);
+                }
+            } else if (browse_open) {
                 handle_browse(b);
             } else if (vmu_menu_open) {
                 handle_vmu_menu(b);
+            } else if (b == BTN_Y && uif_grid_idle()) { /* what is on the serial SD card */
+                if (usd_open() == 0) {
+                    sound_sfx(BAUDIO_SFX_ENTER);
+                } else {
+                    sound_sfx(BAUDIO_SFX_ERROR);
+                    show_notice("Serial SD card not found");
+                }
             } else if (b == BTN_X && uif_grid_slot() >= 0) {
                 vmu_menu_slot = uif_grid_slot();
                 vmu_menu_row = svmu_slot() == vmu_menu_slot ? 1 : 0;
@@ -4768,6 +4789,13 @@ ui_bios_run(const bios_rom* rom) {
             }
         }
         if (screen == SCREEN_FILE) {
+            if (usd_step() < 0) {
+                sound_sfx(BAUDIO_SFX_ERROR);
+                show_notice("This is not a formatted memory card");
+            }
+            if (uif_sd_left()) {
+                usd_open(); /* B in the files of the SD card: back to its list */
+            }
             int picked = uif_pad_picked(); /* A on a controller in the top row of the card grid: one hello to its controller unit */
             if (picked) {
                 if (uic_open(&menu, picked - 1, console_is_pal())) {

@@ -1,10 +1,12 @@
 /*
  * vmu_files: the files on the memory cards for the Files screen. A slot is a socket as in the BIOS:
- * 0..7 = ports A..D, two sockets each (A1 A2 B1 B2 C1 C2 D1 D2).
+ * 0..7 = ports A..D, two sockets each (A1 A2 B1 B2 C1 C2 D1 D2). VF_SD is what sd_saves.c has open on the serial SD card (a card's image
+ * or a folder with single saves) as a source, and the SD card's folder for saves as a destination of vf_copy().
  */
 #pragma once
 
 #define VF_MAX_FILES 200
+#define VF_SD 8
 
 typedef struct vf_file {
     char name[13];

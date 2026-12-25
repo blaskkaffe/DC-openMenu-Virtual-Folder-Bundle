@@ -40,6 +40,12 @@ int uif_hover(float x, float y);
 /* The memory card slot (0 A1 ... 7 D2) the cursor is on while the card grid waits for a choice, with a formatted card in it; -1 at any other
  * time. X there opens the Serial VMU menu. */
 int uif_grid_slot(void);
+/* The card grid waits for a choice, whatever the cursor is on. */
+int uif_grid_idle(void);
+/* Opens a card's image (image 1) or a folder with saves of the SD card in the file browser; its files are read first. */
+void uif_open_sd(const char* path, int image);
+int uif_sd_state(void); /* 1 being read, 0 open (or nothing asked for), -1 it could not be read (said once) */
+int uif_sd_left(void);  /* 1 once after it was left with B */
 /* The card in `slot` changed behind the screen's back (a Serial VMU save copied onto it): read it again. */
 void uif_reload_card(int slot);
 

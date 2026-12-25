@@ -45,12 +45,15 @@ set(OPENMENU_SOURCES
         src/vmu_art.c
         src/vmu_carousel.c
         src/vmu_files.c
+        src/sd_saves.c
+        src/ui_sdcard.c
         src/online.c
         src/backend/aica_pair.c
         src/backend/bgm.c
         src/backend/heard.c
         src/backend/radio.c
         src/backend/radio_list.c
+        src/backend/music_sd.c
         src/backend/radio_proto.c
         src/backend/gdemu_sdk.c
         src/backend/dcnow_net.c

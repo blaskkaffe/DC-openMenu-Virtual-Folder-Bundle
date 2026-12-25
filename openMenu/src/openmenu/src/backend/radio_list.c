@@ -160,9 +160,9 @@ entry_get(int e, rl_station* out) {
     out->by[0] = '\0';
     out->seconds = 0;
     if (e < own_first) {
-        char field[RL_NAME];
+        char field[RL_URL];
         music_copy(s, 0, field, sizeof(field));
-        snprintf(out->url, sizeof(out->url), "%s%s", music_dir, field);
+        snprintf(out->url, sizeof(out->url), "%s%.*s", field[0] == '/' ? "" : music_dir, RL_URL - 1, field); /* on the SD card: its whole path */
         music_copy(s, 1, field, sizeof(field));
         out->seconds = atoi(field);
         music_copy(s, 3, out->by, sizeof(out->by));

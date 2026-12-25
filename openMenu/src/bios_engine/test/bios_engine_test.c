@@ -770,7 +770,7 @@ test_cache_screen(const bios_rom* rom, int screen) {
 
 /* CD player: cursor table 0x8C038610 and the TRACK / TIME digits of cdplayer_display_update */
 /* The File screen: grid -> browser -> delete one file (the op), and a card pulled while browsing */
-static bfs_card fsc_cards[BFS_SLOTS];
+static bfs_card fsc_cards[BFS_CARDS];
 static bfs_file fsc_files[BFS_MAX_FILES];
 
 static void
@@ -830,6 +830,86 @@ test_pad_kind(void) {
 }
 
 /* The File screen with its windows drawn by the app: copying to a card chosen in a window, over a file of the same name; delete. */
+/* What an SD card holds, shown as a ninth card, and files copied to it. */
+static void
+test_filescr_sd(const bios_rom* rom) {
+    static bmenu m;
+    static bfs fs;
+    static bfs_file sd[BFS_MAX_FILES];
+    bfs_window w;
+    bmenu_init(&m, rom, NULL);
+    memset(fsc_cards, 0, sizeof(fsc_cards));
+    memset(fsc_files, 0, sizeof(fsc_files));
+    for (int c = 0; c < BFS_CARDS; c++) {
+        fsc_cards[c].files = c == BFS_SD ? sd : fsc_files;
+        fsc_cards[c].total_blocks = 200;
+    }
+    fsc_cards[2].status = BFS_CARD_READY, fsc_cards[2].nfiles = 1, fsc_cards[2].free_blocks = 100; /* B1, the only card */
+    strcpy(fsc_files[0].name, "FILEA"), fsc_files[0].blocks = 12;
+    bfs_init(&fs, &m, NULL, fsc_cards);
+    fs.app_windows = 1;
+    fs.sd = 1;
+    bfs_open(&fs);
+    CHECK(!bfs_grid_idle(&fs));
+    fs_steps(&m, &fs, 40, 0);
+    CHECK(bfs_grid_idle(&fs) && fs.g_cursor == 2);
+    bfs_open_sd(&fs); /* nothing has been read: nothing opens */
+    fs_steps(&m, &fs, 60, 0);
+    CHECK(bfs_grid_idle(&fs));
+    /* from a card to the SD card: the only one there is */
+    fs_steps(&m, &fs, 60, BFS_KEY_A);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_CARDS && w.cursor == BFS_SD && bfs_copy_fit(&fs, BFS_SD, NULL) == 0);
+    fs_steps(&m, &fs, 2, BFS_KEY_DOWN);
+    CHECK(bfs_window_get(&fs, &w) && w.cursor == BFS_SD);
+    fs_steps(&m, &fs, 10, BFS_KEY_A);
+    CHECK(bfs_pending(&fs) && fs.op.kind == BFS_OP_COPY && fs.op.src == 2 && fs.op.dst == BFS_SD);
+    fs.op.done = 1, fs.op.failed = 1;
+    fs_steps(&m, &fs, 5, 0);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_MESSAGE && strstr(w.text[1], "SD card"));
+    fs_steps(&m, &fs, 10, BFS_KEY_A);
+    CHECK(fs.state == 5 && fs.b_state == 2);
+    fs_steps(&m, &fs, 80, BFS_KEY_B);
+    CHECK(bfs_grid_idle(&fs) && !bfs_sd_left(&fs));
+    /* a folder of saves */
+    strcpy(sd[0].name, "SAVE1"), sd[0].blocks = 5;
+    strcpy(sd[1].name, "SAVE2"), sd[1].blocks = 200, sd[1].protect = 0xFF;
+    fsc_cards[BFS_SD].status = BFS_CARD_READY, fsc_cards[BFS_SD].nfiles = 2;
+    bfs_open_sd(&fs);
+    fs_steps(&m, &fs, 80, 0);
+    CHECK(fs.state == 5 && fs.b_state == 2 && fs.src == BFS_SD && fs.browse_card == BFS_SD);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_FILES && w.card == BFS_SD && bfs_file_row(&w, 0) == BFS_ROW_COPY && bfs_file_row(&w, 1) == BFS_ROW_DELETE && bfs_file_row(&w, 2) == BFS_ROW_CANCEL);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_CARDS && w.cursor == 2); /* not onto itself */
+    fs_steps(&m, &fs, 10, BFS_KEY_A);
+    CHECK(bfs_pending(&fs) && fs.op.src == BFS_SD && fs.op.dst == 2 && fs.op.files[0] == 0);
+    fs.op.done = 1;
+    fs_steps(&m, &fs, 5, 0);
+    fs_steps(&m, &fs, 10, BFS_KEY_A);
+    /* an image: nothing is deleted there; the protected one has no "remove" */
+    fs.sd_readonly = 1;
+    fs_steps(&m, &fs, 2, BFS_KEY_RIGHT);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_FILES && w.readonly && bfs_file_row(&w, 0) == BFS_ROW_ANYWAY && bfs_file_row(&w, 1) == BFS_ROW_CANCEL && bfs_file_row(&w, 2) == -1);
+    fs_steps(&m, &fs, 5, BFS_KEY_DOWN);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(fs.state == 5 && fs.b_state == 2);
+    /* all of it */
+    fs_steps(&m, &fs, 2, BFS_KEY_LEFT);
+    fs_steps(&m, &fs, 2, BFS_KEY_LEFT);
+    CHECK(fs.b_cursor == 0);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_CARD && w.card == BFS_SD && w.can_copy && w.marked == 2 && w.nprotected == 1);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_CARDS && w.nfiles == 1);
+    fs_steps(&m, &fs, 5, BFS_KEY_B);
+    fs_steps(&m, &fs, 80, BFS_KEY_B);
+    CHECK(bfs_grid_idle(&fs) && fs.g_cursor == 2 && fs.src == 2 && bfs_sd_left(&fs) && !bfs_sd_left(&fs));
+    bmenu_free(&m);
+}
+
 static void
 test_filescr_windows(const bios_rom* rom) {
     static bmenu m;
@@ -1178,6 +1258,7 @@ test_real_rom(const char* path) {
     test_cdplayer_real(&rom);
     test_filescr_real(&rom);
     test_filescr_windows(&rom);
+    test_filescr_sd(&rom);
     test_header_logo(&rom);
     test_strips(&rom);
     test_cache_screen(&rom, 0);

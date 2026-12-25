@@ -494,7 +494,7 @@ text(void* user, const bvm_obj* o, float x, float y, float invw) {
 
 
 /* File screen demo (-14): A1 a blue card with files, B1 a plain card, B2 unformatted, controllers A and B */
-static bfs_card demo_cards[BFS_SLOTS];
+static bfs_card demo_cards[BFS_CARDS];
 static bfs_file demo_files[2][BFS_MAX_FILES];
 static uint8_t demo_bits[BFS_MAX_FILES][512];
 static bfs demo_fs;

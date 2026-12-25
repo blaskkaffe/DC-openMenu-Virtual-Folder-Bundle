@@ -19,7 +19,8 @@ typedef struct rl_station {
     int seconds;      /* a song: how long it is, 0 when not known */
 } rl_station;
 
-/* The songs: the text of MUSIC.LST, which must stay, or NULL; dir: the folder their files are in, with a slash at its end. Before rl_init(). */
+/* The songs: the text of MUSIC.LST, which must stay, or NULL; dir: the folder their files are in, with a slash at its end
+ * (a file that starts with a slash is its whole path). Before rl_init(). */
 void rl_set_music(const char* text, size_t len, const char* dir);
 /* Without the web (0) the list has only the favorites and the songs. */
 void rl_set_web(int on);

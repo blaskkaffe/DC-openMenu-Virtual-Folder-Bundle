@@ -9,6 +9,7 @@
 #include <dc/vmufs.h>
 
 #include "rom_access.h"
+#include "sd_saves.h"
 #include "vmu_files.h"
 
 static maple_device_t*
@@ -22,7 +23,7 @@ card(int slot) {
 
 int
 vf_present(int slot) {
-    return card(slot) != NULL;
+    return slot == VF_SD ? sds_open() : card(slot) != NULL;
 }
 
 int
@@ -33,6 +34,9 @@ vf_free_blocks(int slot) {
 
 int
 vf_list(int slot, vf_file* out, int max) {
+    if (slot == VF_SD) {
+        return sds_list(out, max);
+    }
     maple_device_t* dev = card(slot);
     vmu_dir_t* dir = NULL;
     int count = 0;
@@ -115,8 +119,18 @@ int
 vf_copy(int src, const vf_file* file, int dst, int overwrite, int force) {
     maple_device_t* from = card(src);
     maple_device_t* to = card(dst);
-    if (!from) {
+    if (!from && src != VF_SD) {
         return VF_ERR_SOURCE;
+    }
+    if (dst == VF_SD) {
+        void* data = NULL;
+        int size = 0;
+        if (!from || vmufs_read(from, file->name, &data, &size) < 0 || !data) {
+            return VF_ERR_SOURCE;
+        }
+        const int rc = sds_store(file, data, size);
+        free(data);
+        return rc < 0 ? VF_ERR_WRITE : VF_OK;
     }
     if (!to) {
         return VF_ERR_DEST;
@@ -129,7 +143,7 @@ vf_copy(int src, const vf_file* file, int dst, int overwrite, int force) {
     }
     void* data = NULL;
     int size = 0;
-    if (vmufs_read(from, file->name, &data, &size) < 0 || !data) {
+    if (src == VF_SD ? sds_read(file, (unsigned char**)&data, &size) != 0 : vmufs_read(from, file->name, &data, &size) < 0 || !data) {
         return VF_ERR_SOURCE;
     }
     int flags = VMUFS_OVERWRITE | (file->is_game ? VMUFS_VMUGAME : 0) | (file->protect ? VMUFS_NOCOPY : 0);
@@ -159,6 +173,9 @@ vf_write_named(int slot, const char* name, const void* data, int size) {
 
 int
 vf_delete(int slot, const vf_file* file) {
+    if (slot == VF_SD) {
+        return sds_delete(file);
+    }
     maple_device_t* dev = card(slot);
     return dev && vmufs_delete(dev, file->name) >= 0 ? 0 : -1;
 }
@@ -570,6 +587,24 @@ vf_card_info_read(int slot, vf_card_info* out) {
     vmu_root_t root;
     memset(out, 0, sizeof(*out));
     out->colour = 0xFFFFFFFFu;
+    if (slot == VF_SD) {
+        const uint8_t* g;
+        if (sds_load() != 0) {
+            return out->status = VF_CARD_ERROR;
+        }
+        if (sds_is_image()) {
+            sds_look(&out->shape, &out->colour, &out->free_blocks, &out->total_blocks);
+            out->shape = out->shape < VF_ICON_SHAPES ? out->shape : 0;
+            g = ICON_TABLE + (out->shape + 5) * 128;
+        } else {
+            g = sds_picture();
+            out->colour = 0xFF4A5470u; /* the grey-blue of the SD card mark */
+        }
+        for (int i = 0; i < 32 * 32; i++) {
+            out->icon[i] = mono_px(g, i % 32, i / 32, 0xF225);
+        }
+        return out->status = VF_CARD_READY;
+    }
     if (!dev) {
         return out->status = VF_CARD_NONE;
     }
@@ -675,6 +710,23 @@ copy_text(char* dst, const uint8_t* src, int n) {
     }
 }
 
+/* The same of a save on the SD card, from its header on */
+static int
+sd_blocks(const vf_file* file, int count, uint8_t* out) {
+    unsigned char* data;
+    int size;
+    if (sds_read(file, &data, &size) != 0) {
+        return 0;
+    }
+    int got = size / 512 - file->hdroff;
+    got = got > count ? count : got;
+    if (got > 0) {
+        memcpy(out, data + file->hdroff * 512, (size_t)got * 512);
+    }
+    free(data);
+    return got;
+}
+
 int
 vf_file_header(int slot, const vf_file* file, vf_header* out) {
     maple_device_t* dev = card(slot);
@@ -682,11 +734,11 @@ vf_file_header(int slot, const vf_file* file, vf_header* out) {
     memset(out->vmdesc, ' ', 16);
     memset(out->desc, ' ', 32);
     memset(out->app, ' ', 16);
-    if (!dev || !strncmp(file->name, "ICONDATA_VMS", 12)) {
+    if ((!dev && slot != VF_SD) || !strncmp(file->name, "ICONDATA_VMS", 12)) {
         return -1;
     }
     uint8_t buf[4 * 512];
-    int got = read_file_blocks(dev, file->firstblk, file->hdroff, 4, buf);
+    int got = slot == VF_SD ? sd_blocks(file, 4, buf) : read_file_blocks(dev, file->firstblk, file->hdroff, 4, buf);
     if (got < 1) {
         return -1;
     }
@@ -717,7 +769,7 @@ int
 vf_file_eyecatch(int slot, const vf_file* file, int type, int icons, unsigned short out[72 * 56]) {
     static const int sizes[4] = {0, 72 * 56 * 2, 512 + 72 * 56, 32 + 72 * 56 / 2};
     maple_device_t* dev = card(slot);
-    if (!dev || type < 1 || type > 3) {
+    if ((!dev && slot != VF_SD) || type < 1 || type > 3) {
         return -1;
     }
     int start = 0x80 + icons * 512, len = sizes[type];
@@ -727,7 +779,7 @@ vf_file_eyecatch(int slot, const vf_file* file, int type, int icons, unsigned sh
         return -1;
     }
     int rc = -1;
-    if (read_file_blocks(dev, file->firstblk, file->hdroff, blocks, buf) == blocks) {
+    if ((slot == VF_SD ? sd_blocks(file, blocks, buf) : read_file_blocks(dev, file->firstblk, file->hdroff, blocks, buf)) == blocks) {
         const uint8_t* d = buf + start;
         for (int i = 0; i < 72 * 56; i++) {
             if (type == 1) {
