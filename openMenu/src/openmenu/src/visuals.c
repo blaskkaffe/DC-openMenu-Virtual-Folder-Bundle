@@ -136,6 +136,7 @@ load(void) {
 void
 vs_plugged(int pads, int cards) {
     rv_around(np_around() ? pads : 0, np_around() ? cards : 0);
+    rv_rings(np_rings());
 }
 
 void

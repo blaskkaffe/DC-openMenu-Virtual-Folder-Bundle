@@ -617,6 +617,7 @@ Y stars the station, X opens More (shuffle, full screen visualizer, which one, v
   `tools/sh4_cost`'s model) and writes 16 bit sound into the last two channels' ring of 0.7 s (`backend/aica_pair.c`, which bgm.c uses as well: one
   of the two plays). It starts with 2.5 s received, connects again by itself, and stops cleanly instead of repeating when the network is late.
 - `backend/radio_proto.c`: redirects, M3U and PLS answers, chunked bodies, the song titles (`Icy-MetaData`).
+- The rings the sound makes on the water can be switched off (`np_rings`): More > Sound rings on water, or Settings > Display > Sound rings.
 - Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 35 of them; 29 are the ones dcplaya has: enfilade's 3D set (tunnel, city, halo,
   pulse, ridges, galaxy, helix) and his 18 flat ones, and Benjamin Gerard's and Vincent Penne's landscape (fftvlr), pipe (hyperpipe), objects
   (lpo) and flight (fime). Written anew after them, not copied: dcplaya's draw through its own library and load models; Objects and Flight use

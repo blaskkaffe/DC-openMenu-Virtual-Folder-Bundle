@@ -17,7 +17,7 @@ static int star_game_n;
 static uint32_t star_event[NP_STAR_EVENTS];
 static uint32_t star_station[NP_STAR_STATIONS];
 static int star_station_n;
-static uint8_t visualizer = 29, saver_minutes = 10, around; /* what a card without a file starts with, as in the reset below */
+static uint8_t visualizer = 29, saver_minutes = 10, around, rings = 1; /* what a card without a file starts with, as in the reset below */
 static int star_event_n;
 /* what quick settings starts with: Background, Dark mode, Sound and Serial VMU (row numbers of ui_settings.c) */
 static const uint8_t quick_first[NP_QUICK] = {17, 18, 2, 29};
@@ -41,6 +41,7 @@ np_reset(void) {
     visualizer = 29; /* Ripples and tunnel */
     saver_minutes = 10;
     around = 0;
+    rings = 1;
     memcpy(quick, quick_first, sizeof(quick));
     memset(chat_nick, 0, sizeof(chat_nick));
     memset(chat_pass, 0, sizeof(chat_pass));
@@ -120,7 +121,8 @@ np_pack(uint8_t* out, int room) {
     out[n++] = visualizer; /* and later */
     out[n++] = saver_minutes;
     out[n++] = around; /* and this one: a file without it is from when Falling things was number 6 of the visualizers */
-    memcpy(out + n, quick, NP_QUICK), n += NP_QUICK; /* 638 bytes when everything is full */
+    memcpy(out + n, quick, NP_QUICK), n += NP_QUICK;
+    out[n++] = rings; /* 639 bytes when everything is full */
     return n;
 }
 
@@ -202,6 +204,9 @@ np_unpack(const uint8_t* in, int len) {
                 around = in[n++] & 1;
                 if (n + NP_QUICK <= len) {
                     memcpy(quick, in + n, NP_QUICK), n += NP_QUICK;
+                    if (n < len) {
+                        rings = in[n++] & 1;
+                    }
                 }
             } else if ((visualizer & 127) == 5) { /* now the blob with the controllers around it */
                 visualizer = (uint8_t)((visualizer & 128) | 31);
@@ -359,6 +364,19 @@ void
 np_set_around(int on) {
     if ((on != 0) != around) {
         around = on != 0;
+        changed();
+    }
+}
+
+int
+np_rings(void) {
+    return rings;
+}
+
+void
+np_set_rings(int on) {
+    if ((on != 0) != rings) {
+        rings = on != 0;
         changed();
     }
 }

@@ -72,6 +72,7 @@ static rom_tex rom_texes[MAX_TEXTURES];
 static int num_rom_texes;
 static rom_tex logo_tex;
 static rom_tex logo_dcnet_tex;  /* the BIOS logo cropped to its swirl (mode 2: swirl + the D; "CNET" is drawn after it) */
+static float logo_x1, logo_y1; /* its bottom right */
 static float logo_ox, logo_oy; /* top left of the header logo's quad this frame (it slides in with the bar) */
 static int logo_seen;
 static uint32_t logo_argb = 0xFFFFFFFFu; /* the colour the header logo's polygon is drawn with this frame (shading and the bar's fade) */
@@ -794,6 +795,10 @@ static rom_tex* get_rom_texture_uncached(bscene_texref ref);
 #define LOGO_W 128
 #define LOGO_H 32
 #define LOGO_SWIRL_W 29 /* columns of the logo texture that are the swirl; the wordmark starts at 30 */
+#define LOGO_WORD_ON_DARK 0xCCCCDDu /* the wordmark on the dark bar */
+#define LOGO_BLUE_ON_DARK 0x6699DDu /* the PAL blue there, lighter: swirl and "Now!" */
+#define LOGO_TM_Y 20    /* the small TM: rows 20 to 24, from column 122 (row 23, the foot of the t: from 124) */
+#define LOGO_NOW_X 124  /* "Now!" starts here: a gap as between the wordmark's letters, on whole columns of the logo */
 #define LOGO_D_END 46 /* the wordmark's D ends here; "CNET" starts (the D is kept from the BIOS logo) */
 
 static void
@@ -824,6 +829,7 @@ upload_argb4444(const unsigned short* px, int w, int h, rom_tex* g) {
  * gfx_load_logo_texts from the masks of logo_letters.inc; and the ROM logo with a light wordmark. */
 static rom_tex logo_now_tex[2]; /* [0] orange, [1] blue */
 static rom_tex logo_dcnet_text_tex;
+static rom_tex logo_now_base_tex, logo_now_base_dark_tex; /* the logo without its TM, before "Now!" */
 static rom_tex logo_now_dark_tex[2], logo_cnet_dark_tex, logo_dark_tex, logo_dcnet_dark_tex;
 static int logo_dark;
 static unsigned logo_swirl_rgb = 0xFFFFFF; /* the swirl's colour, 0xRRGGBB: picks the orange or the blue "Now!" */
@@ -839,7 +845,8 @@ make_letters(const uint8_t* mask, unsigned rgb, int dark, rom_tex* out) {
     unsigned short px[64 * 32];
     for (int i = 0; i < 64 * 32; i++) {
         unsigned a = mask[i], v = 0;
-        if (a) {
+        { /* a transparent pixel too: the PVR mixes it into the edge next to it, and black there is a dark seam around the letters. White, as in
+           * the ROM's logo; on the dark bar the letters' colour */
             v = a << 12;
             for (int ch = 0; ch < 3; ch++) {
                 unsigned t = (rgb >> (16 - 8 * ch)) & 0xFF;
@@ -861,11 +868,11 @@ gfx_load_logo_texts(void) {
         return;
     }
     make_letters(logo_mask_cnet, 0x444444u, 0, &logo_dcnet_text_tex);
-    make_letters(logo_mask_cnet, 0xCDCDD0u, 1, &logo_cnet_dark_tex);
+    make_letters(logo_mask_cnet, LOGO_WORD_ON_DARK, 1, &logo_cnet_dark_tex);
     make_letters(logo_mask_now, 0xEE4400u, 0, &logo_now_tex[0]);
     make_letters(logo_mask_now, 0x4477BBu, 0, &logo_now_tex[1]);
     make_letters(logo_mask_now, 0xEE4400u, 1, &logo_now_dark_tex[0]);
-    make_letters(logo_mask_now, 0x6096E1u, 1, &logo_now_dark_tex[1]);
+    make_letters(logo_mask_now, LOGO_BLUE_ON_DARK, 1, &logo_now_dark_tex[1]);
     build_logo_variants(); /* the cropped and dark logos now, not in the frame that first needs them */
 }
 
@@ -874,8 +881,10 @@ gfx_logo_texts_loaded(void) {
     return (logo_now_tex[0].valid ? 1 : 0) | (logo_now_tex[1].valid ? 2 : 0) | (logo_dcnet_text_tex.valid ? 4 : 0);
 }
 
-/* Pictures made from the ROM's logo while the menu runs (nothing of it is kept anywhere): the swirl with the wordmark's D, the
- * wordmark's D (and the colour of the swirl). Nothing is made when a LOGO.PVR of the user's own is in use. */
+/* Pictures made from the ROM's logo while the menu runs (nothing of it is kept anywhere): for "CNET" the swirl with the wordmark's D, for
+ * "Now!" the logo without the small TM where the N comes, and each of the three for the dark bar. There the swirl and the wordmark have one
+ * colour each and only their coverage: the ROM's edge pixels are mixed with white, a light seam on the dark bar. Nothing is made when a
+ * LOGO.PVR of the user's own is in use. */
 static void
 build_logo_variants(void) {
     if (logo_variants_tried || logo_tex.valid || !g_rom) {
@@ -884,45 +893,45 @@ build_logo_variants(void) {
     logo_variants_tried = 1;
     bios_texture t;
     uint32_t* argb = malloc(sizeof(uint32_t) * LOGO_W * LOGO_H);
-    unsigned short* swirl_d = calloc((size_t)LOGO_W * LOGO_H, sizeof(unsigned short));
-    unsigned short* full_dark = calloc((size_t)LOGO_W * LOGO_H, sizeof(unsigned short));
-    unsigned short* swirl_d_dark = calloc((size_t)LOGO_W * LOGO_H, sizeof(unsigned short));
-    if (argb && swirl_d && full_dark && swirl_d_dark && bios_header_logo(g_rom, GFX_REGION_BYTE & 0xF, &t) == 0 && t.width == LOGO_W
-        && t.height == LOGO_H && bios_texture_decode(&t, argb) == 0) {
+    unsigned short* px = malloc(sizeof(unsigned short) * LOGO_W * LOGO_H);
+    if (argb && px && bios_header_logo(g_rom, GFX_REGION_BYTE & 0xF, &t) == 0 && t.width == LOGO_W && t.height == LOGO_H
+        && bios_texture_decode(&t, argb) == 0) {
+        rom_tex* const out[2][3] = {{NULL, &logo_now_base_tex, &logo_dcnet_tex}, {&logo_dark_tex, &logo_now_base_dark_tex, &logo_dcnet_dark_tex}};
         int best = -1;
-        for (int y = 0; y < LOGO_H; y++) {
-            for (int x = 0; x < LOGO_W; x++) { /* the whole logo, light-wordmark copy for dark mode: the wordmark's pixels become light grey, same alpha */
-                uint32_t c = argb[y * LOGO_W + x];
-                uint32_t dc = x < LOGO_SWIRL_W ? c : (c & 0xFF000000u) | 0xCDCDD0u;
-                full_dark[y * LOGO_W + x] = (unsigned short)((((dc >> 24) & 0xFF) >> 4) << 12 | (((dc >> 16) & 0xFF) >> 4) << 8
-                                                             | (((dc >> 8) & 0xFF) >> 4) << 4 | ((dc & 0xFF) >> 4));
-                if (x < LOGO_D_END) {
-                    swirl_d_dark[y * LOGO_W + x] = full_dark[y * LOGO_W + x];
-                }
-            }
-            for (int x = 0; x < LOGO_D_END; x++) { /* the swirl and the D */
-                uint32_t c = argb[y * LOGO_W + x];
-                swirl_d[y * LOGO_W + x] = (unsigned short)((((c >> 24) & 0xFF) >> 4) << 12 | (((c >> 16) & 0xFF) >> 4) << 8
-                                                          | (((c >> 8) & 0xFF) >> 4) << 4 | ((c & 0xFF) >> 4));
-                if (x < LOGO_SWIRL_W) {
-                    /* the swirl's colour: the most saturated opaque pixel (orange on NTSC and PAL-J, blue on PAL) */
-                    int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
-                    int hi = r > g ? (r > b ? r : b) : (g > b ? g : b), lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
-                    if ((c >> 24) >= 0xF0 && hi - lo > best) {
-                        best = hi - lo;
-                        logo_swirl_rgb = (unsigned)(((r + 8) / 17) * 17) << 16 | (unsigned)(((g + 8) / 17) * 17) << 8 | (unsigned)(((b + 8) / 17) * 17);
-                    }
-                }
+        for (int i = 0; i < LOGO_W * LOGO_H; i++) {
+            /* the swirl's colour: the most saturated opaque pixel (orange on NTSC and PAL-J, blue on PAL) */
+            const uint32_t c = argb[i];
+            int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+            int hi = r > g ? (r > b ? r : b) : (g > b ? g : b), lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            if (i % LOGO_W < LOGO_SWIRL_W && (c >> 24) >= 0xF0 && hi - lo > best) {
+                best = hi - lo;
+                logo_swirl_rgb = (unsigned)(((r + 8) / 17) * 17) << 16 | (unsigned)(((g + 8) / 17) * 17) << 8 | (unsigned)(((b + 8) / 17) * 17);
             }
         }
-        upload_argb4444(swirl_d, LOGO_W, LOGO_H, &logo_dcnet_tex);
-        upload_argb4444(full_dark, LOGO_W, LOGO_H, &logo_dark_tex);
-        upload_argb4444(swirl_d_dark, LOGO_W, LOGO_H, &logo_dcnet_dark_tex);
+        for (int dark = 0; dark < 2; dark++) {
+            for (int kind = 0; kind < 3; kind++) {
+                if (!out[dark][kind]) {
+                    continue; /* the ROM's own picture */
+                }
+                for (int y = 0; y < LOGO_H; y++) {
+                    for (int x = 0; x < LOGO_W; x++) {
+                        uint32_t c = argb[y * LOGO_W + x];
+                        if (dark) {
+                            c = (c & 0xFF000000u) | (x < LOGO_SWIRL_W ? (logo_swirl_rgb == 0x4477BBu ? LOGO_BLUE_ON_DARK : logo_swirl_rgb) : LOGO_WORD_ON_DARK);
+                        }
+                        /* left out: transparent, in the colour its edges run into */
+                        if ((kind == 2 && x >= LOGO_D_END) || (kind == 1 && y >= LOGO_TM_Y && x >= (y == LOGO_TM_Y + 3 ? 124 : 122))) {
+                            c = dark ? c & 0xFFFFFFu : 0xFFFFFFu;
+                        }
+                        px[y * LOGO_W + x] = (unsigned short)((c >> 28) << 12 | ((c >> 20) & 0xF) << 8 | ((c >> 12) & 0xF) << 4 | ((c >> 4) & 0xF));
+                    }
+                }
+                upload_argb4444(px, LOGO_W, LOGO_H, out[dark][kind]);
+            }
+        }
     }
     free(argb);
-    free(swirl_d);
-    free(full_dark);
-    free(swirl_d_dark);
+    free(px);
 }
 
 void
@@ -1919,7 +1928,7 @@ get_rom_texture_uncached(bscene_texref ref) {
     if (logo_tex.valid && ref.kind == BSCENE_TEX_TEXLIST && ref.a == BMENU_HEADER_MODEL && ref.b == BMENU_LOGO_SLOT) {
         return &logo_tex;
     }
-    if ((logo_mode == 2 || logo_dark) && ref.kind == BSCENE_TEX_TEXLIST && ref.a == BMENU_HEADER_MODEL && ref.b == BMENU_LOGO_SLOT) {
+    if ((logo_mode || logo_dark) && ref.kind == BSCENE_TEX_TEXLIST && ref.a == BMENU_HEADER_MODEL && ref.b == BMENU_LOGO_SLOT) {
         build_logo_variants();
         if (logo_mode == 2) {
             rom_tex* word = logo_dark ? &logo_cnet_dark_tex : &logo_dcnet_text_tex;
@@ -1927,7 +1936,9 @@ get_rom_texture_uncached(bscene_texref ref) {
             if (cropped->valid && word->valid) {
                 return cropped;
             }
-        } else if (logo_dark_tex.valid) {
+        } else if (logo_mode == 1 && logo_now_base_tex.valid && logo_now_base_dark_tex.valid) {
+            return logo_dark ? &logo_now_base_dark_tex : &logo_now_base_tex;
+        } else if (logo_dark && logo_dark_tex.valid) {
             return &logo_dark_tex;
         }
     }
@@ -2239,6 +2250,8 @@ note_logo(const bscene_vtx* v, int n, bscene_texref ref) {
     for (int i = 0; i < n; i++) {
         if (!logo_seen || v[i].x < logo_ox) logo_ox = v[i].x;
         if (!logo_seen || v[i].y < logo_oy) logo_oy = v[i].y;
+        if (!logo_seen || v[i].x > logo_x1) logo_x1 = v[i].x;
+        if (!logo_seen || v[i].y > logo_y1) logo_y1 = v[i].y;
         logo_seen = 1;
     }
     logo_argb = v[0].argb;
@@ -2904,7 +2917,7 @@ gfx_dyn_valid(int id) {
 /* Where the header logo is on the screen (measured on the preview: the 128x32 texture covers x 27..165, y 28..61). */
 void
 gfx_logo_badge(void) {
-    const float sx = 139.0f / 128.0f, sy = 34.0f / 32.0f;
+    const float sx = (logo_x1 - logo_ox) / (float)LOGO_W, sy = (logo_y1 - logo_oy) / (float)LOGO_H; /* the logo's own scale and pixel grid: as sharp as it is */
     if (!logo_seen) {
         return; /* the logo is not drawn this frame (the bar is off the screen or not there): neither are its letters */
     }
@@ -2919,7 +2932,7 @@ gfx_logo_badge(void) {
     }
     /* drawn with the colour of the logo's own polygon, so the letters are shaded and fade exactly as the logo is */
     const uint32_t tint = logo_argb;
-    float x = logo_mode == 1 ? ox + 127.0f * sx - 2.0f : ox + (float)LOGO_D_END * sx, y = oy;
+    float x = ox + (float)(logo_mode == 1 ? LOGO_NOW_X : LOGO_D_END) * sx, y = oy;
     float w = (float)text->w * sx, h = (float)LOGO_H * sy;
     picture_quad(text, x, y, w, h, 0.5f, tint);
 }

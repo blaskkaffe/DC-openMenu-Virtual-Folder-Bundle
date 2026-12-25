@@ -72,6 +72,8 @@ static const char* const saver_modes[] = {"Off", "1 minute", "3 minutes", "5 min
 static const uint8_t saver_minutes[] = {0, 1, 3, 5, 10, 20, 30}; /* kept in netprefs.h's part of the file */
 static uint8_t saver_byte[1];
 static uint8_t* saver_var = saver_byte;
+static uint8_t rings_byte[1];
+static uint8_t* rings_var = rings_byte; /* in netprefs.h's part of the file too */
 static uint8_t bg_byte[1], dark_byte[1], jplogo_byte[1], beat_byte[1];
 static uint8_t* beat_var = beat_byte;
 static uint8_t* bg_var = bg_byte;
@@ -106,6 +108,7 @@ static const row_def rows[] = {
     {0, 18, "Display", "Dark mode", "Dim the background", &dark_var, 2, on_off},
     {0, 19, "Display", "Aspect ratio", "16:9 is squeezed for wide TVs", &sf_aspect, ASPECT_END + 1, aspect_modes},
     {0, 20, "Display", "Screensaver", "Time without input; follows the music", &saver_var, 7, saver_modes},
+    {0, 39, "Display", "Sound rings", "Rings on the water while music plays", &rings_var, 2, on_off},
     {0, 21, "Display", "Japanese logos", "Players, VMU and other logos shown with Japanese games", &jplogo_var, 2, jp_logo_modes},
     {0, 22, "Games", "Game order", "Order of the games", &sf_sort, 3, sort_modes},
     {0, 23, "Games", "Multi-disc games", "List every disc or one entry per set", &sf_multidisc, MULTIDISC_END + 1,
@@ -411,6 +414,9 @@ uis_get(int row) {
     if (VALID(row) && rows[row].var == &jplogo_var) {
         return (favorites_flags() & FORK_FLAG_JP_LOGOS_EN) != 0;
     }
+    if (VALID(row) && rows[row].var == &rings_var) {
+        return np_rings();
+    }
     if (VALID(row) && rows[row].var == &saver_var) {
         int c = 0;
         while (c + 1 < rows[row].count && saver_minutes[c] < np_saver_minutes()) {
@@ -445,6 +451,10 @@ set_row(int row, int choice) {
     }
     if (VALID(row) && rows[row].var == &jplogo_var && choice >= 0 && choice < rows[row].count) {
         favorites_set_flags(choice ? favorites_flags() | FORK_FLAG_JP_LOGOS_EN : favorites_flags() & ~(unsigned)FORK_FLAG_JP_LOGOS_EN);
+        return;
+    }
+    if (VALID(row) && rows[row].var == &rings_var && choice >= 0 && choice < 2) {
+        np_set_rings(choice);
         return;
     }
     if (VALID(row) && rows[row].var == &saver_var && choice >= 0 && choice < rows[row].count) {
@@ -704,7 +714,7 @@ cfg_handler(void* user, const char* section, const char* name, const char* value
     }
     for (int r = 0; r < NUM_ROWS; r++) {
         if (!rows[r].var || rows[r].sysoff || rows[r].var == &sf_honor_defaults || rows[r].var == &bg_var ||
-            rows[r].var == &dark_var || rows[r].var == &jplogo_var || rows[r].var == &beat_var || rows[r].var == &saver_var) { /* those live in the favorites file, which is read after this */
+            rows[r].var == &dark_var || rows[r].var == &jplogo_var || rows[r].var == &beat_var || rows[r].var == &saver_var || rows[r].var == &rings_var) { /* those live in the favorites file, which is read after this */
             continue;
         }
         cfg_norm(rows[r].label, have, sizeof(have));

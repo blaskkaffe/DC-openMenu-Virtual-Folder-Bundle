@@ -59,6 +59,8 @@ int main(void) {
         CHECK(np_saver_minutes() == 3);
         int m = np_pack(buf, NP_MAX_BYTES);
         CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 3 && np_visualizer() == 5 && np_around());
+        m--; /* the rings came last */
+        CHECK(np_unpack(buf, m) == 0 && np_rings() && np_quick(0) == 17);
         m -= NP_QUICK; /* the quick settings came after these */
         CHECK(np_unpack(buf, m) == 0 && np_quick(0) == 17 && np_around());
         /* from before that byte: Falling things was number 5 (from 0), those after it one further */
@@ -70,8 +72,9 @@ int main(void) {
         CHECK(np_unpack(buf, m - 2) == 0 && np_saver_minutes() == 10 && np_visualizer() == 4 && !np_around());
         CHECK(np_unpack(buf, m - 3) == 0 && np_saver_minutes() == 10 && np_visualizer() == 29 && !np_around());
         np_set_saver_minutes(0);
+        np_set_rings(0);
         m = np_pack(buf, NP_MAX_BYTES);
-        CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 0);
+        CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 0 && !np_rings());
         CHECK(np_unpack(buf, n) == 0);
     }
     { /* quick settings: four to start with, six at most, in the order they were starred */
@@ -99,7 +102,7 @@ int main(void) {
     /* garbage and short files leave the defaults */
     CHECK(np_unpack(buf, 5) == -1 && np_iface() == 0);
     buf[0] = 'X'; CHECK(np_unpack(buf, n) == -1);
-    buf[0] = 'N'; CHECK(np_unpack(buf, n - NP_QUICK - 2 * NP_CHAT_LEN - 5) == -1 && np_star_player_count() == 0); /* truncated tail */
+    buf[0] = 'N'; CHECK(np_unpack(buf, n - 1 - NP_QUICK - 2 * NP_CHAT_LEN - 5) == -1 && np_star_player_count() == 0); /* truncated tail */
     printf(bad ? "%d failed\n" : "netprefs ok\n", bad);
     return bad != 0;
 }

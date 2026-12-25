@@ -60,7 +60,7 @@ def N(ox):
     g = Glyph(ox)
     stem(g, 1.45, TOP, BOT, TS)
     stem(g, 14.3, TOP, BOT, TS)
-    g.poly([(0.0, TOP), (3.5, TOP), (15.75, BOT), (12.25, BOT)])   # the diagonal
+    g.poly([(0.0, TOP), (3.0, TOP), (15.75, BOT), (12.75, BOT)])   # the diagonal
     return g, 15.75
 def E(ox):
     g = Glyph(ox)
@@ -79,17 +79,17 @@ def o(ox):
     ring(g, 6.4, (XT + BOT) / 2, 6.4, (BOT - XT) / 2, SIDE - 0.2, RTB - 0.1)
     return g, 12.8
 def w(ox):
-    g = Glyph(ox)
-    g.poly([(0.0, XT), (3.3, XT), (7.0, BOT), (3.9, BOT)])
-    g.poly([(3.9, BOT), (7.0, BOT), (9.9, XT + 1.2), (7.3, XT + 1.2)])
-    g.poly([(7.3, XT + 1.2), (9.9, XT + 1.2), (13.8, BOT), (10.7, BOT)])
-    g.poly([(10.7, BOT), (13.8, BOT), (17.4, XT), (14.1, XT)])
-    return g, 17.4
+    g = Glyph(ox)            # strokes 2.45 px across, as the wordmark's small letters
+    g.poly([(0.0, XT), (2.6, XT), (6.4, BOT), (3.9, BOT)])
+    g.poly([(3.9, BOT), (6.4, BOT), (10.35, XT), (7.95, XT)])
+    g.poly([(7.95, XT), (10.35, XT), (14.4, BOT), (11.9, BOT)])
+    g.poly([(11.9, BOT), (14.4, BOT), (18.3, XT), (15.7, XT)])
+    return g, 18.3
 def bang(ox):
     g = Glyph(ox)
-    g.poly([(0.0, TOP), (2.9, TOP), (2.9, 19.2), (0.0, 19.2)])
-    g.ellipse(1.45, BOT - 1.5, 1.5, 1.5)
-    return g, 2.9
+    g.poly([(0.0, TOP), (2.7, TOP), (2.5, 19.6), (0.2, 19.6)])
+    g.ellipse(1.35, BOT - 1.45, 1.45, 1.45)
+    return g, 2.7
 
 def render(glyphs, width, gaps, x0=0.8):
     from PIL import ImageChops
@@ -157,8 +157,9 @@ BLUE = (68, 119, 187)     # the PAL swirl (what the menu's blue swirl comes to)
 if __name__ == '__main__':
     here = os.path.dirname(os.path.abspath(__file__))
     outdir = os.environ.get('LOGO_OUT', os.path.join(here, '..', '..', 'GD MENU Card Manager', 'src', 'GDMENUCardManager.Core', 'tools', 'openMenu', 'menu_data'))
-    # CNET starts 1.5 px right of where the wordmark's D ends (the D's bowl reaches column 44.9; the menu draws it from column 46)
-    cnet = render([C, N, E, T], 64, [1.5, 1.5, 1.5, 0], x0=1.2)
+    # The D's bowl reaches column 44.9; the menu draws the picture from column 46. The gaps are optical: two stems (N E) stand furthest apart,
+    # round against round (D C), the open C before the N (its picture has 2 px of its own there) and the E under the arm of the T closer.
+    cnet = render([C, N, E, T], 64, [-0.1, 2.6, 1.3, 0], x0=0.7)
     now = render([N, o, w, bang], 64, [1.5, 1.2, 1.4, 0], x0=0.8)
     pics = {'CNET.PVR': baked_text(cnet, 64, GREY), 'NOWO.PVR': baked_text(now, 64, ORANGE), 'NOWB.PVR': baked_text(now, 64, BLUE),
             # the same for dark mode (dark grey header bar)

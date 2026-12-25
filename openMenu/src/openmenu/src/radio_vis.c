@@ -1363,6 +1363,8 @@ d_flight(void) {
 #define FL_STAY 20.0f /* seconds as one of them, then the next beat */
 #define FL_TURN 8.0f  /* seconds from one to the other */
 static float flow_m, flow_clock; /* 0 water ... 1 tunnel */
+static int rings_on = 1;     /* the lines of the sound on the water are wanted (rv_rings) ... */
+static float rings_in = 1.0f; /* ... and how much of them there is */
 static float flow_over, flow_deep; /* how far the camera is over the water, then how far it has sunk */
 static int flow_to, flow_count;
 /* What the water turns into: nothing, the tunnel, a blob that grows spikes (after Pulse), winds into a helix, or takes the shapes of Objects;
@@ -1477,7 +1479,11 @@ flow_draw(int colours) {
     if (cs[0] == 0) {
         round_table(cs, sn, FL_N);
     }
-    const float over = flow_over, m = flow_deep, skin = ease(m * 1.7f), line = (1.0f - ease(m * 1.35f)) * (1.0f - 0.55f * ease(blob_m));
+    rings_in += ((float)rings_on - rings_in) * 0.06f;
+    if (fabsf((float)rings_on - rings_in) < 0.01f) {
+        rings_in = (float)rings_on;
+    }
+    const float over = flow_over, m = flow_deep, skin = ease(m * 1.7f), line = (1.0f - ease(m * 1.35f)) * (1.0f - 0.55f * ease(blob_m)) * rings_in;
     const float pitch = SEA_PITCH + over * (PI * 0.5f - SEA_PITCH), sp = sinf(pitch), cp = cosf(pitch), mid = 334.0f + (240.0f - 334.0f) * over;
     const uint32_t end = colours ? hsv(mu.t * 0.025f + 0.30f, 0.85f, 0.09f, 1) : sea_ground;
     const float du = colours ? 4.0f / FL_N : 2.0f / FL_N, dv = colours ? 0.25f : 0.125f; /* the water's picture is larger */
@@ -1584,6 +1590,10 @@ static int around_pads, around_cards; /* bits: ports A to D; A1 A2 B1 ... D2 */
 void
 rv_set_things(const rv_things* t) {
     thing = t;
+}
+void
+rv_rings(int on) {
+    rings_on = on != 0;
 }
 void
 rv_around(int pads, int cards) {

@@ -39,6 +39,7 @@ typedef struct {
     void (*draw)(int slot, float x, float y, float half, float roll, float invw, float alpha, const bscene_sink* sink);
 } rv_things;
 void rv_set_things(const rv_things* things);
+void rv_rings(int on); /* the rings the sound makes on the water (the Ripples and Water ones); 0: only the waves */
 void rv_around(int pads, int cards); /* bits: ports A to D; sockets A1, A2, B1 ... D2; 0, 0: nothing */
 
 /* The screensaver while music plays (after rv_step): the BIOS's lights, moved by the sound. `balls`: where the BIOS's six are, in pixels, the

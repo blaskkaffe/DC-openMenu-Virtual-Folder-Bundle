@@ -86,3 +86,6 @@ int np_quick_toggle(int id);
 /* The controllers and memory cards that are plugged in go round the visualizers' blob (off at first). */
 int np_around(void);
 void np_set_around(int on);
+/* The sound's rings on the water of the visualizers (on at first). */
+int np_rings(void);
+void np_set_rings(int on);

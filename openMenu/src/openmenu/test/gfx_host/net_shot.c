@@ -143,6 +143,7 @@ static void net_frames(int n, float down) { /* down: 0..1 */
         uin_draw();
         gfx_set_shift_y(dy);
         menu.scene.parts = BSCENE_PART_ALL; bscene_draw_object(&menu.scene, bar, gfx_sink());
+        gfx_logo_badge();
         gfx_set_shift_y(0); gfx_set_on_top(GFX_TOP_NONE);
         gfx_end_frame();
         gfx_stats gs; gfx_stats_take(&gs); most = gs.vertices > most ? gs.vertices : most;
@@ -163,6 +164,7 @@ int main(int argc, char** argv) {
     frags = calloc(640 * 480, sizeof(*frags));
     frag_n = calloc(640 * 480, 1);
     for (int i = 0; i < N(card); i++) { strcpy(items[i].name, card[i]); snprintf(items[i].product, 12, "T%05d", i); strcpy(items[i].type, i == 5 || i == 9 ? "other" : "game"); strcpy(items[i].disc, "1/1"); items[i].slot_num = i + 2; }
+    if (getenv("REGION")) host_region = (unsigned char)atoi(getenv("REGION")); /* 1 America, 2 Europe; LOGO_MODE 0, 1 Now!, 2 CNET */
     gfx_init(&rom);
     bmenu_init(&menu, &rom, NULL);
     bmenu_init(&net, &rom, NULL);
@@ -173,6 +175,8 @@ int main(int argc, char** argv) {
     gfx_set_label(BMENU_ID_HEADER, "23/12/2026 21:38");
     where = MAIN; frames(90); shot(argv[2], "n0_main");
     cs.state = DCNOW_CONN_ONLINE;
+    gfx_load_logo_texts();
+    gfx_set_logo_mode(getenv("LOGO_MODE") ? atoi(getenv("LOGO_MODE")) : 1);
     uin_open(&net);
     net_frames(20, 0.3f); shot(argv[2], "n1_sliding");
     net_frames(1, 0.75f); shot(argv[2], "n2_sliding");

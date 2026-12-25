@@ -105,7 +105,7 @@ static float dial_slide; /* pixels the stations still have to move */
 
 static int shuffle; /* the songs of a folder in any order: Previous, Next and what follows a song */
 
-enum { MORE_SHUFFLE, MORE_FULL, MORE_VIS, MORE_AUTO, MORE_AROUND, MORE_VOLUME, MORE_LIST, MORE_SAVER, MORE_ROWS };
+enum { MORE_SHUFFLE, MORE_FULL, MORE_VIS, MORE_AUTO, MORE_RINGS, MORE_AROUND, MORE_VOLUME, MORE_LIST, MORE_SAVER, MORE_ROWS };
 static int more_open, more_row;
 
 /* the visualizer over the whole screen */
@@ -560,6 +560,8 @@ handle_more(button_t b) {
                 vs_choose(vs_which() + by);
             } else if (more_row == MORE_AUTO) {
                 vs_set_auto(!vs_auto());
+            } else if (more_row == MORE_RINGS) {
+                np_set_rings(!np_rings());
             } else if (more_row == MORE_AROUND) { /* what is plugged in, around the blob */
                 np_set_around(!np_around());
             } else if (more_row == MORE_VOLUME) {
@@ -914,7 +916,7 @@ draw_player(void) {
 /* X: what there is no button for */
 static void
 draw_more(void) {
-    static const char* const names[MORE_ROWS] = {"Shuffle songs", "Full screen", "Visualizer", "Change by itself", "Controllers on blob", "Volume", "Song and station list", "Screensaver"};
+    static const char* const names[MORE_ROWS] = {"Shuffle songs", "Full screen", "Visualizer", "Change by itself", "Sound rings on water", "Controllers on blob", "Volume", "Song and station list", "Screensaver"};
     const up_box b = more_box();
     char volume[8];
     snprintf(volume, sizeof(volume), "%d%%", radio_volume());
@@ -924,6 +926,7 @@ draw_more(void) {
         const char* v = r == MORE_SHUFFLE  ? (shuffle ? "On" : "Off")
                         : r == MORE_VIS    ? rv_name(vs_which())
                         : r == MORE_AUTO   ? (vs_auto() ? "On" : "Off")
+                        : r == MORE_RINGS  ? (np_rings() ? "On" : "Off")
                         : r == MORE_AROUND ? (np_around() ? "On" : "Off")
                         : r == MORE_VOLUME ? volume
                                            : NULL;
