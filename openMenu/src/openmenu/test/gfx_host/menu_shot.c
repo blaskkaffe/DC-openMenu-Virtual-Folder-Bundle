@@ -17,6 +17,7 @@
 #include "netprefs.h"
 #include "ui_settings.h"
 #include "ui_buttons.h"
+#include "ui_popup.h"
 #include "ui_list.h"
 
 static blist glist;
@@ -71,14 +72,22 @@ int uis_choice_count(int i) { return set_rows[R(i)].n; }
 /* ---- a frame ---- */
 static enum { GAMES, SETTINGS, DATETIME } scr;
 static void (*over)(void);
-static const char* opt_name(int i) { return ((const char*[]){"Start game", "Disc  < 1 of 2 >", "Favorite  < On >", "Game information", "Use cheats", "Exit to BIOS"})[i]; }
+static const char* opt_name(int i) { return ((const char*[]){"Start game", "Disc", "Favorite", "Game information", "Use cheats", "Exit to BIOS"})[i]; }
 static const char* game_name(int i) { return names[i * 2 % 13]; }
 static const char* vmu_name(int i) { return ((const char*[]){"Set as Serial VMU", "Serial VMU Off", "Load a Serial VMU save"})[i]; }
-static void o_options(void) { draw_popup(names[cursor], "A: select   B: back", 6, sel_opt, opt_name, NULL); }
-static void o_recent(void) { draw_popup("Recently played", "A: start  Y: remove  X: clear", 13, sel_opt, game_name, NULL); }
-static void o_favorites(void) { draw_popup("Favorites", "A: start  Y: remove  B: close", 5, sel_opt, game_name, NULL); }
+static const char* none_name(int i) { return "None on the SD card"; }
+static int vmu_dim(int i) { return i == 0; }
+static const char* opt_value(int i, int* step) { *step = 1; return i == 1 ? "1 of 2" : i == 2 ? "On" : NULL; }
+static void o_options(void) { draw_popup(names[cursor], NULL, "A: Choose  B: Back", UP_NARROW, 6, sel_opt, opt_name, opt_value, NULL); }
+static void o_recent(void) { draw_popup("Recently played", NULL, "A: Start  Y: Remove  X: Clear  B: Back", UP_WIDE, 13, sel_opt, game_name, NULL, NULL); }
+static void o_favorites(void) { draw_popup("Favorites", NULL, "A: Start  Y: Remove  B: Back", UP_WIDE, 5, sel_opt, game_name, NULL, NULL); }
 static void o_quick(void) { draw_quick(); }
-static void o_view(void) { draw_popup("View", "A: choose   B: close", 5, sel_opt, viewmenu_name, NULL); }
+static void o_view(void) { draw_popup("View", NULL, "A: Choose  B: Back", UP_NARROW, 5, sel_opt, viewmenu_name, viewmenu_value, NULL); }
+
+static const char* save_name(int i) { return ((const char*[]){"Alpine Circuit  S1  2026-12-20", "Alpine Circuit  S2  2026-12-02", "Four Kingdoms  S1  2026-11-28", "Lantern Quest  S1  2026-10-03"})[i % 4]; }
+static void o_vmu(void) { accent = BMENU_ACCENT_FILE; draw_popup("VMU A1", "Serial VMU", "A: Choose  B: Back", UP_NARROW, 3, sel_opt, vmu_name, NULL, vmu_dim); }
+static void o_browse(void) { accent = BMENU_ACCENT_FILE; draw_popup("Serial VMU saves", NULL, "A: Copy to A1  B: Back", UP_WIDE, 11, sel_opt, save_name, NULL, NULL); }
+static void o_browse0(void) { accent = BMENU_ACCENT_FILE; draw_popup("Serial VMU saves", NULL, "B: Back", UP_WIDE, 1, -1, none_name, NULL, NULL); }
 
 static void go(int n) {
     while (n--) {
@@ -131,10 +140,16 @@ int main(int argc, char** argv) {
     go(90); shot(d, "list_top");
     cursor = 5; go(60); shot(d, "list_two_discs");
     cursor = 12; go(60); shot(d, "list_scrolled");
-    cursor = 5; sel_opt = 0; over = o_options; go(30); shot(d, "list_options");
+    cursor = 5; sel_opt = 1; over = o_options; go(30); shot(d, "list_options");
     over = o_recent; sel_opt = 10; go(3); shot(d, "list_recent"); over = o_favorites; sel_opt = 1; go(3); shot(d, "list_favorites"); over = o_view; sel_opt = 3; go(3); shot(d, "list_view");
     LINES(WIN_EXIT, "Exit to BIOS", "*Create/Restore Serial VMU", "+  + Mount disc + Exit to BIOS", "*Create/Restore Serial VMU", "+  + Exit to BIOS", "*Mount disc + Exit to BIOS", "*Exit to BIOS", "*Close", "", "Region and VGA patching are not applied", "when launching games from the BIOS. Select", "\"Disc Image Options\" in GD MENU Card", "Manager to patch instead.");
-    go(3); shot(d, "list_exit"); over = NULL;
+    go(3); shot(d, "list_exit");
+    LINES(WIN_CHEATS, "Use cheats", "*Launch selected disc with CodeBreaker", "*Close"); go(3); shot(d, "win_cheats");
+    LINES(WIN_RECENT_REMOVE, "Remove entry", "Four Kingdoms", "", "Remove this entry from the", "Recently Played list?", "", "*Yes", "*No"); go(3); shot(d, "win_remove");
+    LINES(WIN_WARN_CLOCK, "Clock sync", "Flashrom's system settings storage", "is full.", "", "Exit to BIOS and set the date/time", "once to free space.", "", "VMU Clock Sync, Online Clock Sync,", "and Clock Checkpoint Extender", "will work again.", "", "If you chose not to perform this", "action, all openMenu clock sync", "features will be non-functional.", "", "*Exit to BIOS", "*Close"); go(3); shot(d, "win_clock_full");
+    LINES(WIN_EXIT, "Serial VMU", "No VMU in Port A Socket 1.", "", "Select a VMU for this backup.", "", "*Port A - Socket 1: None", "*           Socket 2: Jump Pack", "*Port B - Socket 1: VMU <", "*           Socket 2: None", "", "*Use selected", "*Skip for now (ask again on next boot)", "*Skip entirely"); go(3); shot(d, "win_serial_pick");
+    LINES(WIN_EXIT, "Serial VMU", "Select a Serial VMU slot to restore.", "", "*Slot 1 (2026-12-20 21:14:08)", "+before the last boss", "*Slot 2 (2026-12-02 19:40:51)", "+all cars", "*Slot 3 (2026-11-28 22:05:33)", "+second player", "*Slot 4 (EMPTY)", "+(no description)", "*Slot 5 (EMPTY)", "+(no description)", "", "*Launch without Serial VMU restore/backup", "*Cancel launch"); go(3); shot(d, "win_serial_slots");
+    LINES(WIN_EXIT, "Serial VMU", "Restoring Serial VMU...", "", "Block 96 / 256 (48 KB)"); go(3); shot(d, "win_serial_busy"); over = NULL;
     viewer_open = 1; go(60); shot(d, "viewer"); viewer_open = 0;
     scr = SETTINGS; bpage_open_tabs(&page, &menu, UIS_GROUPS);
     for (int g = 0; g < UIS_GROUPS; g++) { char name[32]; tab(g); page.on_tabs = 1; go(25); snprintf(name, sizeof(name), "settings_tab_%s", groups[g].name); shot(d, name); }
@@ -143,6 +158,9 @@ int main(int argc, char** argv) {
     tab(4); bpage_set_cursor(&page, 0); go(20); shot(d, "settings_two_lines"); page.on_tabs = 1; page.back_selected = 1; go(20); shot(d, "settings_back"); page.back_selected = 0; page.on_tabs = 0;
     for (int i = 0; i < SET_ROWS; i++) { const int n = set_rows[i].id; if (n == 17 || n == 18 || n == 2 || n == 29) quick_rows[quick_n++] = 1000 + i; }
     quick_sel = 1; over = o_quick; go(3); shot(d, "quick"); quick_n = 0; go(3); shot(d, "quick_empty"); over = NULL;
+    LINES(WIN_SAVELOAD, "Save and load settings", "*Port A - Socket 1: VMU (loaded)", "*Port B - Socket 1: VM2 (old v7)", "*Serial SD card (saved)", "", "*Close"); go(3); shot(d, "win_saveload");
+    LINES(WIN_SAVELOAD_DO, "Port A - Socket 1", "*Save to selected", "*Load from selected", "*Close"); go(3); shot(d, "win_saveload_do"); 
+    accent = BMENU_ACCENT_FILE; sel_opt = 2; over = o_vmu; go(3); shot(d, "file_vmu"); over = o_browse; sel_opt = 2; go(3); shot(d, "file_browse"); over = o_browse0; go(3); shot(d, "file_browse_none"); over = NULL;
     tab(0); about_open = 1; go(20); shot(d, "settings_about"); about_open = 0;
     credits_open = 1; go(5); shot(d, "credits"); credits_top = CREDITS_N - CREDITS_ROWS; go(5); shot(d, "credits_end"); credits_open = 0;
     dark = 1; go(20); shot(d, "settings_dark"); over = o_quick; quick_n = 4; go(3); shot(d, "quick_dark"); over = NULL; dark = 0; for (back_colour = 0; back_colour < BG_PALETTE_COUNT; back_colour++) { char name[32]; go(20); snprintf(name, sizeof(name), "colour_%d", back_colour); shot(d, name); } back_colour = 0;

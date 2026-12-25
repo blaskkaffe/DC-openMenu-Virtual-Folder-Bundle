@@ -389,3 +389,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Internet > Settings > ISP settings > Dial number: the on-screen keyboard opens (it ended the program since KOS 2.2.2)
 - [ ] Background: Green, Orange, Purple, Red and Grey read as well as the BIOS blue, the waves are light on them too
 - [ ] Quick settings is a popup in the middle; the top bar stays where it is
+
+### Popups with one look (2026-12-25)
+- [ ] All popups readable on the TV, nothing cut at the edges (tallest: Serial VMU with Slots on, the Clock sync warning)
+- [ ] Mouse: the rows light up under the pointer in game options, Recently played, Quick settings, Exit to BIOS and the radio's More

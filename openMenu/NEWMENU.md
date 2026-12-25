@@ -110,6 +110,25 @@ Recently played (Off, 5, 10, 15, 20, 25, 50), Remember place. In the game list, 
 recently played popup. Remember place restores folder and cursor the first time the
 browser is opened after start-up. Later: genre filter (needs better genre data), most played.
 
+## Popups (one look, 2026-12-25)
+
+Every popup and message window is drawn by `ui_popup.c/.h`: game options, Recently played, Favorites, View, the VMU menu and its save browser,
+Quick settings, About, Credits, all warnings, Exit to BIOS, Cheats, Serial VMU, Save/Load, the radio's More, and on the Internet sheet the
+games, next event, leaderboards and on-screen keyboard. A new popup uses the same calls and none of its own colours or measures.
+
+- The BIOS's window panel in the middle of the screen, its rim in the colour of the screen, darkened so that what is behind does not
+  disturb. Two widths: 420 px (menus, questions) and 520 px (lists of names, rows with long values). At most 416 px tall (24 px free at the top,
+  40 at the bottom); lines stand closer when they would not fit.
+- Title white at the left, at the right in grey the place in a list that scrolls ("3/11") or a word; a thin line under both.
+- Rows 27 px apart, eight at most, then a scroll bar at the right. Grey, the selected one white on a light bar, dark grey what cannot be chosen
+  now. Yellow is not used for selection. A value stands in the middle column; small arrows beside it when Left / Right change it.
+- Messages 24 px a line, the choices under them as rows.
+- The buttons as ovals on the last line, at the left, A first and B last. B is always called "Back".
+- Titles are written "Like this", not "Like This" (the Serial VMU's texts are 1.7.3's).
+
+Not popups: the File screen's own windows (they are the BIOS's objects), the date editor, the radio's station list. Pictures of all of them:
+`test/gfx_host/menu_shot.sh`, `net_shot.sh`, `ui_shot.c`.
+
 ## Settings screen (icon tabs, 2026-12-25)
 
 The groups are tabs: six BIOS-style icons in a box of their own at the left (`bpage_open_tabs` in `bios_engine/bios_page`), the open group's

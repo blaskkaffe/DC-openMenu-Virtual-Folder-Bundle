@@ -42,6 +42,7 @@
 #include "online.h"
 #include "sound.h"
 #include "ui_buttons.h"
+#include "ui_popup.h"
 #include "ui_internet.h"
 #include "ui_settings.h"
 
@@ -73,21 +74,14 @@
 #define ROWS 9 /* they end just above the panel's edge */
 
 /* A popup in the middle of the screen, as the keyboard's: coloured border, dark fill. The lists draw inside it. */
-#define POP_W 520.0f
-#define POP_H 304.0f
+#define POP_W UP_WIDE
+#define POP_H (UP_HEAD_H + (float)UP_ROWS * UP_ROW_H + UP_FOOT_H)
 #define POP_CY (PANE_Y + PANE_H / 2.0f) /* popups are in the middle of the window */
-
-/* Where the buttons of the popup on the screen are (set when they are drawn): what a click on one does is what its button does. */
-static struct {
-    float x0, x1, y0, y1;
-    button_t b;
-} pbtn[4];
-static int npbtn;
 
 #define ITEM_H 48.0f /* events and news: two lines per item */
 #define ITEM_ROWS 5
-#define POPUP_ROWS 9 /* rows of a list in a popup */
-#define POPUP_ROW_H 24.0f
+#define POPUP_ROWS UP_ROWS /* rows of a list in a popup */
+#define POPUP_ROW_H UP_ROW_H
 #define STATUS_Y (PANE_Y + PANE_H + 7.0f) /* the connection and the buttons, between the window and the bar */
 #define CHAR_W 11 /* the BIOS font's advance */
 
@@ -1493,11 +1487,11 @@ uin_hover(float x, float y) {
     }
     const int popup = page == PAGE_ONLINE;
     const float lx = popup ? 320.0f - POP_W / 2.0f + 8.0f : PANE_X, rx = popup ? 320.0f + POP_W / 2.0f - 8.0f : PANE_X + PANE_W;
-    const float y0 = popup ? POP_CY - POP_H / 2.0f + 40.0f : LIST_Y, h = popup ? POPUP_ROW_H : ROW_H;
-    if (l == LIST_EVENTS || l == LIST_NEWS || x < lx || x > rx || y < y0 - 2.0f) {
+    const float y0 = popup ? POP_CY - POP_H / 2.0f + UP_HEAD_H : LIST_Y, h = popup ? POPUP_ROW_H : ROW_H;
+    if (l == LIST_EVENTS || l == LIST_NEWS || x < lx || x > rx || y < y0 - (popup ? 0.0f : 2.0f)) {
         return;
     }
-    int row = (int)((y - y0 + 2.0f) / h);
+    int row = (int)((y - y0 + (popup ? 0.0f : 2.0f)) / h);
     if (row >= list_visible(l) || top[l] + row >= list_rows(l)) {
         return;
     }
@@ -1516,11 +1510,6 @@ uin_click(float x, float y, button_t b) {
     const char key = ub_line_at(x, y);
     if (key) {
         return key == 'A' ? BTN_A : key == 'B' ? BTN_B : key == 'X' ? BTN_X : BTN_Y;
-    }
-    for (int i = 0; i < npbtn; i++) {
-        if (x >= pbtn[i].x0 && x <= pbtn[i].x1 && y >= pbtn[i].y0 && y <= pbtn[i].y1) {
-            return pbtn[i].b;
-        }
     }
     if (y >= UIN_SHEET_H) {
         return BTN_START; /* on the bar: the sheet goes up */
@@ -1825,8 +1814,8 @@ row_bar(float x, float w, float y) {
 #define STAR_W 22.0f /* the column of the star mark */
 
 /* Where the lists draw: in the panel, or in a popup (draw_popup_frame moves them) */
-static float lay_x = PANE_X + PAD, lay_head = HEAD_Y, lay_list = LIST_Y, lay_right = PANE_X + PANE_W - PAD, lay_foot = PANE_Y + PANE_H - 31.0f;
-#define LAY_W (lay_right - lay_x - 12.0f)
+static float lay_x = PANE_X + PAD, lay_list = LIST_Y, lay_right = PANE_X + PANE_W - PAD;
+static up_box pop; /* the popup that is open */
 
 /* The Online page, players: who is online, the game they are in, the network. A starred player has a star. */
 static void
@@ -1966,8 +1955,6 @@ static void
 draw_ogames(void) {
     float x = lay_x;
     char line[64];
-    snprintf(line, sizeof(line), "Games being played: %d", nogames);
-    gfx_text(line, x, lay_head, TEXT_Z, WHITE, 1);
     if (nogames == 0) {
         text_cut(conn.state != DCNOW_CONN_ONLINE ? "Connect to see what is being played" : "Nobody is playing right now", 44, x, lay_list, GREY);
     }
@@ -1977,19 +1964,19 @@ draw_ogames(void) {
         int is_sel = i == sel[LIST_OGAMES];
         const ogame_row* g = &ogames[i];
         if (is_sel) {
-            row_bar(x, LAY_W, y);
+            up_bar(&pop, y, lay_row_h);
         }
         if (g->item && np_game_starred(item_hash(g->item))) {
             gfx_text("*", x, y, TEXT_Z, YELLOW, 1);
         }
         snprintf(line, sizeof(line), "%2d", g->players);
         gfx_text(line, x + STAR_W, y, TEXT_Z, YELLOW, 1);
-        text_cut(g->title, 34, x + STAR_W + 34.0f, y, is_sel ? YELLOW : g->item ? WHITE : DIM);
+        text_cut(g->title, 34, x + STAR_W + 34.0f, y, is_sel ? UP_INK : g->item ? UP_SOFT : UP_OFF);
         if (!g->item) {
             gfx_text("not on card", lay_right - 11.0f * CHAR_W - 4.0f, y, TEXT_Z, DIM, 1);
         }
     }
-    draw_arrows(LIST_OGAMES);
+    up_scroll(&pop, top[LIST_OGAMES], POPUP_ROWS, nogames, (float)POPUP_ROWS * UP_ROW_H);
 }
 
 /* The Play page: the card's online games (the ones being played now highlighted), each with the network it will use, the browsers last. */
@@ -2386,7 +2373,7 @@ draw_chat(int w) {
 
 /* The on-screen keyboard: a popup with a coloured border, the text with its cursor, and a grid of keys. */
 #define KB_W 520.0f
-#define KB_H 290.0f
+#define KB_H 308.0f
 #define KB_X (320.0f - KB_W / 2.0f)
 #define KB_Y (POP_CY - KB_H / 2.0f)
 #define KB_CELL_W 38.0f
@@ -2578,20 +2565,21 @@ static void
 draw_keyboard(const char* title) {
     const float gx = KB_X + (KB_W - (10.0f * KB_CELL_W + 9.0f * KB_GAP)) / 2.0f; /* the keys, in the middle */
     const float fx = KB_X + 18.0f; /* the text field */
-    const float gy = KB_Y + 72.0f;
+    const float gy = KB_Y + 82.0f;
     const osk_key_t cur = osk_key(&kb);
     const int hide = ed.kind == ED_KN_PASS || ed.kind == ED_CHAT_PASS;
     int from = ed.pos > KB_SHOWN - 2 ? ed.pos - (KB_SHOWN - 2) : 0; /* the text scrolls along with the cursor */
 
     const int grid = !input_keyboard_present(); /* a plugged-in keyboard types the text: only the field */
-    const float h = grid ? KB_H : 118.0f;
-    const float top = POP_CY - h / 2.0f;
+    const float h = grid ? KB_H : 124.0f;
+    pop = up_place(KB_W, h - UP_HEAD_H - UP_FOOT_H, 1, POP_CY);
+    const float top = pop.y;
 
     popup_panel(KB_W, h);
-    gfx_text(title, KB_X + 14.0f, top + 6.0f, TEXT_Z, YELLOW, 1);
+    up_head(&pop, title, NULL, grid ? "A: Key  X: Space  Y: Delete  B: Back" : "Enter: Done  Esc: Back");
 
     /* the text */
-    gfx_rect(fx, top + 36.0f, KB_W - 36.0f, 30.0f, 0.4f, 0xC0050810u); /* in front of the panel */
+    gfx_rect(fx, top + 46.0f, KB_W - 36.0f, 30.0f, 0.4f, 0xC0050810u); /* in front of the panel */
     {
         char shown[KB_SHOWN + 1];
         char before[KB_SHOWN + 1];
@@ -2601,12 +2589,11 @@ draw_keyboard(const char* title) {
         }
         shown[n] = '\0';
         snprintf(before, sizeof(before), "%.*s", ed.pos - from, shown);
-        gfx_text(shown, fx + 8.0f, top + 37.0f, TEXT_Z, WHITE, 1);
-        gfx_rect(fx + 8.0f + (float)gfx_text_width(before), top + 40.0f, 2.0f, 22.0f, 0.46f, YELLOW);
+        gfx_text(shown, fx + 8.0f, top + 47.0f, TEXT_Z, WHITE, 1);
+        gfx_rect(fx + 8.0f + (float)gfx_text_width(before), top + 50.0f, 2.0f, 22.0f, 0.46f, YELLOW);
     }
 
     if (!grid) {
-        gfx_text("Enter: done   Esc: cancel", KB_X + 18.0f, top + h - 34.0f, TEXT_Z, DIM, 1);
         return;
     }
 
@@ -2640,7 +2627,6 @@ draw_keyboard(const char* title) {
             c = key.col + key.span;
         }
     }
-    gfx_text("A key  X space  Y del  OK done  B back", KB_X + 20.0f, KB_Y + KB_H - 34.0f, TEXT_Z, DIM, 1); /* one row (a text is cut at 42 characters) */
 }
 
 /* The editor over the panel: the value, the cursor, the keys. */
@@ -2712,82 +2698,28 @@ online_value(int i, char* out, size_t size) {
     }
 }
 
-/* A popup in the middle of the screen, as the keyboard's: coloured border, dark fill. The lists draw inside it. */
-/* The buttons of a popup, the way the Say button is: a green oval of the clock screen under the first letter of the word, the rest of it
- * beside it. `words` are separated by '|'. A notice takes their place for a moment. */
-#define BTN_LEFT 22.0f /* the oval sticks out this far left of its word */
-#define BTN_GAP 34.0f  /* from a word to the next oval */
-static button_t
-popup_button_for(const char* word) {
-    if (!strcmp(word, "Close") || !strcmp(word, "Back")) {
-        return BTN_B;
-    }
-    return !strcmp(word, "Star") ? BTN_Y : BTN_A; /* Refresh, Join, Open, Reload */
-}
-
+/* A popup in the middle of the screen, as all popups are (ui_popup.h); the panel is the page's own object. The lists draw inside it. A notice
+ * takes the place of the buttons for a moment. */
 static void
-draw_popup_buttons(const char* words) {
-    npbtn = 0;
-    if (notice_frames > 0) {
-        text_cut(notice, 44, lay_x, lay_foot, WHITE);
-        return;
-    }
-    char word[24];
-    float total = -BTN_GAP; /* the row of buttons, from the left of the first oval to the end of the last word: in the middle */
-    for (const char* p = words; p && *p;) {
-        const char* bar = strchr(p, '|');
-        int n = bar ? (int)(bar - p) : (int)strlen(p);
-        snprintf(word, sizeof(word), "%.*s", n, p);
-        total += BTN_LEFT + (float)gfx_text_width(word) + BTN_GAP;
-        p += n + (bar ? 1 : 0);
-    }
-    float x = 320.0f - total / 2.0f + BTN_LEFT;
-    for (const char* p = words; p && *p;) {
-        const char* bar = strchr(p, '|');
-        int n = bar ? (int)(bar - p) : (int)strlen(p);
-        snprintf(word, sizeof(word), "%.*s", n, p);
-        {
-            button_t pb = popup_button_for(word); /* the colour of the controller button that does it: A red, B blue, X yellow, Y green */
-            uint32_t pc = pb == BTN_A ? 0xF0E03C3Cu : pb == BTN_B ? 0xF02F6FE0u : pb == BTN_X ? 0xF0E0C030u : 0xF02FB050u;
-            key_oval(x - 6.0f, lay_foot + 14.0f, 0.68f, 0.68f, 1, pc); /* the oval as it always was (never stretched), beside its word */
-            gfx_text(word, x, lay_foot, TEXT_Z, WHITE, 1);
-        }
-        if (npbtn < 4) {
-            pbtn[npbtn].x0 = x - BTN_LEFT;
-            pbtn[npbtn].x1 = x + (float)gfx_text_width(word) + BTN_GAP / 2.0f;
-            pbtn[npbtn].y0 = lay_foot - 6.0f;
-            pbtn[npbtn].y1 = lay_foot + 32.0f;
-            pbtn[npbtn++].b = popup_button_for(word);
-        }
-        x += (float)gfx_text_width(word) + BTN_GAP + BTN_LEFT;
-        p += n + (bar ? 1 : 0);
-    }
-}
-
-static void
-draw_popup_frame(const char* title, const char* buttons) {
-    const float px = 320.0f - POP_W / 2.0f, py = POP_CY - POP_H / 2.0f; /* in the middle, as the file screen's popups */
-    popup_panel(POP_W, POP_H);
-    lay_x = px + 16.0f;
-    lay_head = py + 8.0f;
-    lay_list = py + 40.0f;
-    lay_right = px + POP_W - 14.0f;
-    lay_foot = py + POP_H - 42.0f;
+draw_popup_frame(const char* title, const char* right, const char* keys) {
+    pop = up_place(UP_WIDE, (float)UP_ROWS * UP_ROW_H, 1, POP_CY);
+    popup_panel(pop.w, pop.h);
+    lay_x = pop.tx;
+    lay_list = pop.rows_y;
+    lay_right = pop.tx + pop.tw + 12.0f;
     lay_rows = POPUP_ROWS;
     lay_row_h = POPUP_ROW_H;
-    if (title) {
-        gfx_text(title, lay_x, lay_head, TEXT_Z, YELLOW, 1);
+    up_head(&pop, title, right, notice_frames > 0 ? NULL : keys);
+    if (notice_frames > 0) {
+        text_cut(notice, 44, pop.tx, pop.foot_y, WHITE);
     }
-    draw_popup_buttons(buttons);
 }
 
 static void
 reset_layout(void) {
     lay_x = PANE_X + PAD;
-    lay_head = HEAD_Y;
     lay_list = LIST_Y;
     lay_right = PANE_X + PANE_W - PAD;
-    lay_foot = PANE_Y + PANE_H - 31.0f;
     lay_rows = ROWS;
     lay_row_h = ROW_H;
 }
@@ -2796,7 +2728,7 @@ reset_layout(void) {
 static void
 draw_next_event(void) {
     char line[96], rel[24];
-    float x = lay_x, y = lay_list - 4.0f;
+    float x = lay_x, y = lay_list;
     if (nev_rows == 0) {
         text_cut(conn.state != DCNOW_CONN_ONLINE ? "Connect to see the events" : "No events coming", 44, x, lay_list, GREY);
         return;
@@ -2883,7 +2815,7 @@ draw_players_page(void) {
 }
 
 /* Leaderboards popup: the boards (and the card's browsers after them), then the lines of the one opened. */
-#define BOARD_W 476.0f /* the width of the lines in the popup */
+#define BOARD_W 472.0f /* the width of the lines in the popup */
 
 /* Where the columns of every table of the board start (x from the popup's left edge): each column as wide as its widest cell, the last takes
  * what is left; when they do not fit, the widest are cut to one width. Run when a board has arrived. */
@@ -2947,30 +2879,24 @@ static void
 draw_board(void) {
     char line[96];
     if (lb_open < 0) {
-        draw_popup_frame("Leaderboards", "Open|Close");
+        draw_popup_frame("Leaderboards", NULL, "A: Open  B: Back");
         int n = lb_source_count() + board_count();
         for (int r = 0; r < lay_rows && top[LIST_BOARD] + r < n; r++) {
             int i = top[LIST_BOARD] + r;
             float y = lay_list + (float)r * lay_row_h;
             int is_sel = i == sel[LIST_BOARD];
-            if (is_sel) {
-                row_bar(lay_x, LAY_W, y);
-            }
+            const int flags = is_sel ? UP_ON : 0;
             if (i < lb_source_count()) {
-                snprintf(line, sizeof(line), "%s", lb_source(i)->game);
-                text_cut(line, 24, lay_x, y, is_sel ? YELLOW : WHITE);
-                text_cut(lb_source(i)->label, 22, lay_x + 270.0f, y, is_sel ? YELLOW : GREY);
+                up_row(&pop, y, lb_source(i)->game, lb_source(i)->label, flags);
             } else {
-                text_cut(board_item(i - lb_source_count())->name, 24, lay_x, y, is_sel ? YELLOW : WHITE);
-                text_cut("browser", 22, lay_x + 270.0f, y, DIM);
+                up_row(&pop, y, board_item(i - lb_source_count())->name, "Browser", flags);
             }
         }
-        draw_arrows(LIST_BOARD);
+        up_scroll(&pop, top[LIST_BOARD], POPUP_ROWS, n, (float)POPUP_ROWS * UP_ROW_H);
         return;
     }
     snprintf(line, sizeof(line), "%s: %s", lb_source(lb_open)->game, lb_source(lb_open)->label);
-    draw_popup_frame(NULL, "Reload|Back");
-    text_cut(line, 42, lay_x, lay_head, YELLOW);
+    draw_popup_frame(line, NULL, "A: Reload  B: Back");
     if (lbst.source != lb_open || (lbst.state != LB_DONE && lbst.state != LB_FAILED)) {
         text_cut(lbst.state == LB_RUNNING ? lbst.line : "Loading...", 42, lay_x, lay_list, GREY);
         return;
@@ -2991,26 +2917,23 @@ draw_board(void) {
             text_cut(l->cell[c], (int)((x1 - x0 - (last ? 0.0f : 6.0f)) / CHAR_W), lay_x + x0, y, col);
         }
     }
-    if (lb_top > 0) {
-        gfx_text("^", lay_right - 11.0f, lay_list - 4.0f, TEXT_Z, GREY, 1);
-    }
-    if (lb_top + POPUP_ROWS < nlb) {
-        gfx_text("v", lay_right - 11.0f, lay_list + (float)(POPUP_ROWS - 1) * lay_row_h, TEXT_Z, GREY, 1);
-    }
+    up_scroll(&pop, lb_top, POPUP_ROWS, nlb, (float)POPUP_ROWS * UP_ROW_H);
 }
 
 static void
 draw_online(void) {
+    char games_n[12];
     switch (view[PAGE_ONLINE]) {
         case ON_PLAYERS:
             draw_players_page();
             break;
         case ON_GAMES:
-            draw_popup_frame(NULL, "Join|Star|Close");
+            snprintf(games_n, sizeof(games_n), "%d", nogames);
+            draw_popup_frame("Games being played", games_n, "A: Join  Y: Star  B: Back");
             draw_ogames();
             break;
         case ON_EVENT:
-            draw_popup_frame("Next event", "Close");
+            draw_popup_frame("Next event", NULL, "B: Back");
             draw_next_event();
             break;
         case ON_BOARD:
@@ -3129,7 +3052,6 @@ draw_footer(void) {
 
 void
 uin_draw(void) {
-    npbtn = 0; /* the popups that are drawn set their buttons again */
     const bscene_sink* sink = gfx_sink();
     if (ed.active || page != PAGE_ONLINE) { /* the Online page has the globe */
         gfx_pane(PANE_X, PANE_Y, PANE_W, PANE_H, PANE_Z, WINDOW_ARGB);

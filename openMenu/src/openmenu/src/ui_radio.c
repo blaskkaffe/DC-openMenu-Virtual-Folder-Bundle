@@ -17,6 +17,7 @@
 #include "radio_vis.h"
 #include "sound.h"
 #include "ui_buttons.h"
+#include "ui_popup.h"
 #include "ui_radio.h"
 #include "visuals.h"
 
@@ -50,11 +51,6 @@
 #define SIDE_DY 40.0f
 
 /* X: more */
-#define MORE_X 130.0f
-#define MORE_Y 108.0f
-#define MORE_W 380.0f
-#define MORE_ROW_H 31.0f
-#define MORE_Z 0.7f
 
 #define ID_LIST_BUTTON 0x1305 /* the CD player's repeat button */
 #define ID_DISC 0x1200
@@ -573,6 +569,11 @@ urd_handle(button_t b) {
     return URD_STAY;
 }
 
+static up_box
+more_box(void) {
+    return up_place(UP_WIDE, (float)MORE_ROWS * UP_ROW_H, 1, 240.0f);
+}
+
 void
 urd_hover(float x, float y) {
     if (list_open) {
@@ -588,8 +589,9 @@ urd_hover(float x, float y) {
         return;
     }
     if (more_open) {
-        const int r = (int)((y - MORE_Y - 42.0f) / MORE_ROW_H);
-        if (x >= MORE_X && x < MORE_X + MORE_W && y >= MORE_Y + 42.0f && r < MORE_ROWS && r != more_row) {
+        const up_box box = more_box();
+        const int r = (int)((y - box.rows_y) / UP_ROW_H);
+        if (x >= box.x && x < box.x + box.w && y >= box.rows_y && r < MORE_ROWS && r != more_row) {
             more_row = r;
             sound_sfx(BAUDIO_SFX_CURSOR);
         }
@@ -766,33 +768,19 @@ draw_player(void) {
 static void
 draw_more(void) {
     static const char* const names[MORE_ROWS] = {"Full screen", "Visualizer", "Change by itself", "Controllers on blob", "Volume", "Station list", "Screensaver"};
-    const float h = 42.0f + (float)MORE_ROWS * MORE_ROW_H + 40.0f;
-    char val[48];
+    const up_box b = more_box();
+    char volume[8];
+    snprintf(volume, sizeof(volume), "%d%%", radio_volume());
     gfx_set_on_top(GFX_TOP_POPUP);
-    bscene_draw_panel(&menu->scene, MORE_X - 8.0f, MORE_Y - 8.0f, MORE_W + 16.0f, h + 16.0f, BMENU_ACCENT_MUSIC, gfx_sink());
-    gfx_text("More", MORE_X + 14.0f, MORE_Y + 8.0f, MORE_Z, YELLOW, 1);
+    up_frame(&menu->scene, &b, BMENU_ACCENT_MUSIC, "More", NULL, "A: Choose  B: Back");
     for (int r = 0; r < MORE_ROWS; r++) {
-        const float y = MORE_Y + 42.0f + (float)r * MORE_ROW_H;
-        const uint32_t c = r == more_row ? YELLOW : WHITE;
-        if (r == more_row) {
-            gfx_rect(MORE_X + 6.0f, y - 2.0f, MORE_W - 12.0f, MORE_ROW_H - 2.0f, MORE_Z - 0.05f, 0x40FFFFFFu);
-        }
-        val[0] = '\0';
-        if (r == MORE_VIS) {
-            const char* v = rv_name(vs_which());
-            snprintf(val, sizeof(val), "%.17s%s", v, strlen(v) > 17 ? ".." : "");
-        } else if (r == MORE_AUTO) {
-            snprintf(val, sizeof(val), "%s", vs_auto() ? "On" : "Off");
-        } else if (r == MORE_AROUND) {
-            snprintf(val, sizeof(val), "%s", np_around() ? "On" : "Off");
-        } else if (r == MORE_VOLUME) {
-            snprintf(val, sizeof(val), "%d%%", radio_volume());
-        }
-        gfx_text(names[r], MORE_X + 14.0f, y, MORE_Z, c, 1);
-        gfx_text(val, MORE_X + MORE_W - 14.0f - (float)gfx_text_width(val), y, MORE_Z, c, 1);
+        const char* v = r == MORE_VIS      ? rv_name(vs_which())
+                        : r == MORE_AUTO   ? (vs_auto() ? "On" : "Off")
+                        : r == MORE_AROUND ? (np_around() ? "On" : "Off")
+                        : r == MORE_VOLUME ? volume
+                                           : NULL;
+        up_row(&b, b.rows_y + (float)r * UP_ROW_H, names[r], v, (r == more_row ? UP_ON : 0) | UP_STEP);
     }
-    static const char keys[] = "A: Choose  B: Close";
-    ub_line(keys, 320.0f - ub_line_width(keys) / 2.0f, MORE_Y + h - 34.0f, MORE_Z, WHITE);
     gfx_set_on_top(GFX_TOP_NONE);
 }
 

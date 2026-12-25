@@ -60,6 +60,7 @@
 #include <bios_cdplayer.h>
 #include "ui_list.h"
 #include "ui_buttons.h"
+#include "ui_popup.h"
 #include "ui_radio.h"
 #include "visuals.h"
 #include "bg_palette.h"
@@ -674,7 +675,16 @@ viewmenu_long(int lbtn) {
 
 static const char*
 viewmenu_name(int row) {
-    return viewmenu_long(viewmenu_order[row]);
+    const int lbtn = viewmenu_order[row];
+    return lbtn == LBTN_SORT ? "Sort" : lbtn == LBTN_GROUP ? "Group" : viewmenu_long(lbtn);
+}
+
+/* What it is now: the words after "Sort " and "Group ". */
+static const char*
+viewmenu_value(int row, int* step) {
+    const int lbtn = viewmenu_order[row];
+    (void)step;
+    return lbtn == LBTN_SORT || lbtn == LBTN_GROUP ? strchr(viewmenu_long(lbtn), ' ') + 1 : NULL;
 }
 
 static void
@@ -1487,9 +1497,7 @@ handle_viewer(button_t b) {
     }
 }
 
-#define POPUP_X 120.0f /* centred on the screen */
-#define POPUP_W 400.0f
-#define POPUP_ROWS 8
+#define POPUP_ROWS UP_ROWS
 
 /* The window panels take the colour of their screen, as in the BIOS (the colour of the main menu
  * item the screen belongs to): orange Play, green File, blue Music / online, magenta Settings. */
@@ -1511,103 +1519,121 @@ screen_accent(void) {
 typedef const char* (*popup_name_fn)(int index);
 typedef int (*popup_dim_fn)(int index); /* nonzero: the row is shown greyed (not available yet) */
 
-/* y of the first row of a popup with `rows` rows: the popup panel is centred on the screen. */
-static float
-popup_rows_y(int rows) {
-    float panel_h = (float)(rows + 2) * GFX_LINE_H + 16.0f + 20.0f;
-    return 240.0f - panel_h / 2.0f + 50.0f;
+/* The box of a popup with a list of `count` rows. */
+static up_box
+popup_box(float width, int count) {
+    return up_place(width, (float)(count < POPUP_ROWS ? count : POPUP_ROWS) * UP_ROW_H, 1, 240.0f);
 }
 
-/* A BIOS-style popup list: title, a few rows with the selected one highlighted, its buttons at the bottom. */
+/* A popup with a list (ui_popup.h has the look). value (may be NULL): the text beside a row, NULL for none; `*step` is set to 1 when Left / Right
+ * change it. right: a word at the title's right, NULL for the place in a list that scrolls. */
+typedef const char* (*popup_value_fn)(int index, int* step);
+
 static void
-draw_popup(const char* title, const char* hint, int count, int sel, popup_name_fn name, popup_dim_fn dim) {
-    char line[64];
-    int first = sel >= POPUP_ROWS ? sel - POPUP_ROWS + 1 : 0;
-    int rows = count < POPUP_ROWS ? count : POPUP_ROWS;
-    float h = (float)(rows + 2) * GFX_LINE_H + 16.0f;
-    const float rows_y = popup_rows_y(rows);
-    gfx_set_on_top(GFX_TOP_POPUP); /* over the screen's 3D objects (memory cards, covers) whatever their depth */
-    bscene_draw_panel(&menu.scene, POPUP_X - 10.0f, rows_y - 50.0f, POPUP_W + 20.0f, h + 20.0f, screen_accent(), gfx_sink());
-    gfx_text(title, POPUP_X + 16.0f, rows_y - 32.0f, 0.7f, 0xFFFFFFFFu, 1);
-    for (int i = 0; i < rows; i++) {
-        float y = rows_y + (float)i * GFX_LINE_H;
-        int is_sel = first + i == sel;
-        if (is_sel) {
-            gfx_rect(POPUP_X + 8.0f, y, POPUP_W - 16.0f, (float)GFX_LINE_H, 0.65f, 0x60FFFFFFu);
-        }
-        snprintf(line, sizeof(line), "%.38s", name(first + i));
-        uint32_t col = dim && dim(first + i) ? 0xFF707070u : (is_sel ? 0xFFFFFFFFu : 0xFFC0C0C0u);
-        gfx_text(line, POPUP_X + 16.0f, y, 0.7f, col, is_sel);
+draw_popup(const char* title, const char* right, const char* keys, float width, int count, int sel, popup_name_fn name, popup_value_fn value,
+           popup_dim_fn dim) {
+    char place[16];
+    const int first = up_first(sel, POPUP_ROWS), rows = count < POPUP_ROWS ? count : POPUP_ROWS;
+    const up_box b = popup_box(width, count);
+    if (!right && count > POPUP_ROWS) {
+        snprintf(place, sizeof(place), "%d/%d", sel + 1, count);
+        right = place;
     }
-    ub_line(hint, POPUP_X + 16.0f, rows_y + (float)rows * GFX_LINE_H + 2.0f, 0.7f, 0xFFA0A0A0u);
+    gfx_set_on_top(GFX_TOP_POPUP); /* over the screen's 3D objects (memory cards, covers) whatever their depth */
+    up_frame(&menu.scene, &b, screen_accent(), title, right, keys);
+    for (int i = 0; i < rows; i++) {
+        const int k = first + i;
+        int step = 0;
+        const char* v = value ? value(k, &step) : NULL;
+        up_row(&b, b.rows_y + (float)i * UP_ROW_H, name(k), v, (k == sel ? UP_ON : 0) | (step ? UP_STEP : 0) | (dim && dim(k) ? UP_DIM : 0));
+    }
+    up_scroll(&b, first, rows, count, (float)rows * UP_ROW_H);
     gfx_set_on_top(GFX_TOP_NONE);
 }
 
-/* ---- A window of text lines with choices among them (Serial VMU, warnings, Exit to BIOS, Save/Load): BIOS panel, as wide and as tall as
- * its lines. A line is plain text (row -1) or belongs to a choice; "" is a gap. ---- */
-#define WINDOW_LINE_H 24.0f
-#define WINDOW_GAP_H 10.0f
-#define WINDOW_HEAD_H 32.0f
-#define WINDOW_PAD 18.0f
+/* ---- A window of text lines with choices among them (Serial VMU, warnings, Exit to BIOS, Save/Load, About): the popups' look, as tall as
+ * its lines. A line is plain text (row -1) or belongs to a choice; "" is a gap. Too many lines for the screen stand closer. ---- */
 #define WINDOW_LARGE 12 /* lines from which the text behind the window is left out */
 
 typedef const char* (*window_line_fn)(int index, int* row);
 
 typedef struct {
-    float x, y, w, h; /* the inside: title, then the lines */
+    up_box box;
+    float text_h, row_h; /* the height of a line of text and of a choice */
 } window_box;
 
 static window_box
-window_measure(const char* title, int lines, window_line_fn line) {
+window_measure(int lines, window_line_fn line) {
     window_box b;
-    float w = (float)gfx_text_width(title);
-    b.h = WINDOW_HEAD_H;
+    float w = 0, gaps = 0;
+    int texts = 0, rows = 0, last = -1;
     for (int i = 0, row; i < lines; i++) {
         const char* t = line(i, &row);
-        float lw = (float)gfx_text_width(t);
+        const float lw = (float)gfx_text_width(t);
         w = lw > w ? lw : w;
-        b.h += t[0] ? WINDOW_LINE_H : WINDOW_GAP_H;
+        if (!t[0]) {
+            gaps += UP_GAP_H;
+        } else if (row >= 0 && row != last) {
+            rows++;
+        } else {
+            texts++; /* and the further lines of a choice */
+        }
+        last = row;
     }
-    b.w = w < 260.0f ? 260.0f : w;
-    b.x = 320.0f - b.w / 2.0f;
-    b.y = 240.0f - b.h / 2.0f;
+    b.text_h = UP_TEXT_H, b.row_h = UP_ROW_H;
+    const float most = UP_MOST_H - UP_HEAD_H - (rows ? UP_FOOT_H : UP_END_H) - gaps;
+    float h = (float)texts * b.text_h + (float)rows * b.row_h;
+    if (h > most) {
+        b.text_h = b.row_h = most / (float)(texts + rows);
+        h = most;
+    }
+    b.box = up_place(w > UP_NARROW - 2.0f * UP_PAD ? UP_WIDE : UP_NARROW, h + gaps, rows > 0, 240.0f);
     return b;
+}
+
+/* The height of line i, whose choice is `row` and the one before it `last`. */
+static float
+window_line_h(const window_box* b, const char* text, int row, int last) {
+    return !text[0] ? UP_GAP_H : row >= 0 && row != last ? b->row_h : b->text_h;
 }
 
 static void
 draw_window(const char* title, int lines, window_line_fn line, int sel) {
-    window_box b = window_measure(title, lines, line);
-    float y = b.y + WINDOW_HEAD_H;
-    gfx_set_on_top(GFX_TOP_POPUP);
-    bscene_draw_panel(&menu.scene, b.x - WINDOW_PAD, b.y - WINDOW_PAD, b.w + 2.0f * WINDOW_PAD, b.h + 2.0f * WINDOW_PAD, screen_accent(),
-                      gfx_sink());
-    gfx_text(title, b.x, b.y, 0.7f, 0xFFFFFFFFu, 1);
+    const window_box b = window_measure(lines, line);
+    float y = b.box.rows_y;
+    int choices = 0;
     for (int i = 0, row; i < lines; i++) {
+        line(i, &row);
+        choices |= row >= 0;
+    }
+    gfx_set_on_top(GFX_TOP_POPUP);
+    up_frame(&menu.scene, &b.box, screen_accent(), title, NULL, choices ? "A: Choose  B: Back" : NULL);
+    for (int i = 0, row, last = -1; i < lines; i++, last = row) {
         const char* t = line(i, &row);
-        if (!t[0]) {
-            y += WINDOW_GAP_H;
-            continue;
+        const float h = window_line_h(&b, t, row, last);
+        const int on = row >= 0 && row == sel;
+        if (t[0] && on) {
+            up_bar(&b.box, y, h);
         }
-        int on = row >= 0 && row == sel;
-        if (on) {
-            gfx_rect(b.x - 8.0f, y - 1.0f, b.w + 16.0f, WINDOW_LINE_H, 0.65f, 0x60FFFFFFu);
+        if (t[0]) {
+            up_text(t, b.box.tx, y + (h - 25.0f) * 0.5f, on ? UP_INK : row >= 0 ? UP_SOFT : 0xFFE0E0E0u, b.box.tw + 10.0f);
         }
-        gfx_text(t, b.x, y, 0.7f, on ? 0xFFFFFFFFu : (row >= 0 ? 0xFFC0C0C0u : 0xFFE0E0E0u), on);
-        y += WINDOW_LINE_H;
+        y += h;
     }
     gfx_set_on_top(GFX_TOP_NONE);
 }
 
 /* The choice under a point, -1 for none. */
 static int
-window_row_at(const char* title, int lines, window_line_fn line, float px, float py) {
-    window_box b = window_measure(title, lines, line);
-    float y = b.y + WINDOW_HEAD_H;
-    if (px < b.x - 8.0f || px > b.x + b.w + 8.0f) {
+window_row_at(int lines, window_line_fn line, float px, float py) {
+    const window_box b = window_measure(lines, line);
+    float y = b.box.rows_y;
+    if (px < b.box.x || px > b.box.x + b.box.w) {
         return -1;
     }
-    for (int i = 0, row; i < lines; i++) {
-        float h = line(i, &row)[0] ? WINDOW_LINE_H : WINDOW_GAP_H;
+    for (int i = 0, row, last = -1; i < lines; i++, last = row) {
+        const char* t = line(i, &row);
+        const float h = window_line_h(&b, t, row, last);
         if (py >= y && py < y + h) {
             return row;
         }
@@ -1669,24 +1695,28 @@ static void
 draw_vmu_menu(void) {
     char slot[3], title[32];
     vmu_slot_name(vmu_menu_slot, slot);
-    snprintf(title, sizeof(title), "VMU %s%s", slot, svmu_slot() == vmu_menu_slot ? "  (Serial VMU)" : "");
-    draw_popup(title, "A: select   B: back", VMU_MENU_ROWS, vmu_menu_row, vmu_menu_name, vmu_menu_dim);
+    snprintf(title, sizeof(title), "VMU %s", slot);
+    draw_popup(title, svmu_slot() == vmu_menu_slot ? "Serial VMU" : NULL, "A: Choose  B: Back", UP_NARROW, VMU_MENU_ROWS, vmu_menu_row, vmu_menu_name,
+               NULL, vmu_menu_dim);
+}
+
+static const char*
+browse_message(int index) {
+    (void)index;
+    return svmu_browse_count() < 0 ? "Reading the SD card..." : "None on the SD card";
 }
 
 static void
 draw_browse(void) {
-    char title[40], hint[40], slot[3];
-    int n = svmu_browse_count();
+    char keys[40], slot[3];
+    const int n = svmu_browse_count();
     vmu_slot_name(vmu_menu_slot, slot);
-    if (n < 0) {
-        draw_popup("Serial VMU saves", "Reading the SD card...", 0, 0, svmu_browse_name, NULL);
-    } else if (n == 0) {
-        draw_popup("Serial VMU saves", "None on the SD card   B: back", 0, 0, svmu_browse_name, NULL);
-    } else {
-        snprintf(title, sizeof(title), "Serial VMU saves  %d/%d", browse_row + 1, n);
-        snprintf(hint, sizeof(hint), "A: copy to %s   B: back", slot);
-        draw_popup(title, hint, n, browse_row, svmu_browse_name, NULL);
+    if (n <= 0) {
+        draw_popup("Serial VMU saves", NULL, "B: Back", UP_WIDE, 1, -1, browse_message, NULL, NULL);
+        return;
     }
+    snprintf(keys, sizeof(keys), "A: Copy to %s  B: Back", slot);
+    draw_popup("Serial VMU saves", NULL, keys, UP_WIDE, n, browse_row, svmu_browse_name, NULL, NULL);
 }
 
 static void
@@ -1811,28 +1841,34 @@ settings_sync(void) {
     bpage_sync(&page, page_row, NULL);
 }
 
-static void
-draw_about(void) {
-    char line[48];
-    gfx_set_on_top(GFX_TOP_POPUP); /* the closing gfx_set_on_top(0) is at the end */
-    bscene_draw_panel(&menu.scene, 110.0f, 90.0f, 420.0f, 270.0f, screen_accent(), gfx_sink());
-    gfx_text("About", 144.0f, 108.0f, 0.7f, 0xFFFFFFFFu, 1);
+static const char*
+about_line(int index, int* row) {
+    static char line[48];
+    *row = -1;
+    switch (index) {
+        case 0:
 #ifdef OPENMENU_BUILD_VERSION
-    snprintf(line, sizeof(line), "openMenu  %.24s", OPENMENU_BUILD_VERSION);
+            snprintf(line, sizeof(line), "openMenu  %.24s", OPENMENU_BUILD_VERSION);
 #else
-    snprintf(line, sizeof(line), "openMenu");
+            snprintf(line, sizeof(line), "openMenu");
 #endif
-    gfx_text(line, 144.0f, 148.0f, 0.7f, 0xFFFFFFFFu, 0);
-    snprintf(line, sizeof(line), "BIOS %.30s", g_rom ? g_rom->revision : "?");
-    gfx_text(line, 144.0f, 180.0f, 0.7f, 0xFFC0C0C0u, 0);
-    gfx_text(sound_status(), 144.0f, 212.0f, 0.7f, 0xFFC0C0C0u, 0);
-    gfx_text("A 3D menu made from the", 144.0f, 252.0f, 0.7f, 0xFFA0A0A0u, 0);
-    gfx_text("Dreamcast BIOS menu.", 144.0f, 280.0f, 0.7f, 0xFFA0A0A0u, 0);
-    ub_line("A: Close", 144.0f, 316.0f, 0.7f, 0xFFA0A0A0u);
-    gfx_set_on_top(GFX_TOP_NONE);
+            return line;
+        case 1: snprintf(line, sizeof(line), "BIOS %.30s", g_rom ? g_rom->revision : "?"); return line;
+        case 2: return sound_status();
+        case 3: return "";
+        case 4: return "A 3D menu made from the";
+        case 5: return "Dreamcast BIOS menu.";
+        case 6: return "";
+        default: *row = 0; return "Close";
+    }
 }
 
-/* ---- Credits (Settings > Other > Credits): who this menu is built on, Derek Pascarella (ateam) first. Up / Down scroll. ---- */
+static void
+draw_about(void) {
+    draw_window("About", 8, about_line, 0);
+}
+
+/* ---- Credits (Settings > Console > Credits): who this menu is built on, Derek Pascarella (ateam) first. Up / Down scroll. ---- */
 static const struct {
     char head; /* a name (white) or what they did (grey) */
     const char* text;
@@ -1877,30 +1913,17 @@ static const struct {
     {1, "This version: blaskkaffe"},
 };
 #define CREDITS_N ((int)(sizeof(credits_lines) / sizeof(credits_lines[0])))
-#define CREDITS_ROWS 8
-#define CREDITS_X 90.0f
-#define CREDITS_W 460.0f
-#define CREDITS_Y 92.0f /* the title's line */
+#define CREDITS_ROWS UP_ROWS
 
 static void
 draw_credits(void) {
-    const float h = (float)(CREDITS_ROWS + 2) * GFX_LINE_H + 16.0f;
-    bscene_draw_panel(&menu.scene, CREDITS_X - 10.0f, CREDITS_Y - 18.0f, CREDITS_W + 20.0f, h + 20.0f, screen_accent(), gfx_sink());
-    gfx_text("Credits", CREDITS_X + 16.0f, CREDITS_Y, 0.7f, 0xFFFFFFFFu, 1);
-    const float rows_y = CREDITS_Y + (float)GFX_LINE_H + 6.0f;
+    const up_box b = popup_box(UP_WIDE, CREDITS_ROWS);
+    up_frame(&menu.scene, &b, screen_accent(), "Credits", NULL, "Up/Down: Scroll  B: Back");
     for (int i = 0; i < CREDITS_ROWS && credits_top + i < CREDITS_N; i++) {
-        const int k = credits_top + i;
-        const int head = credits_lines[k].head;
-        gfx_text(credits_lines[k].text, CREDITS_X + (head ? 16.0f : 32.0f), rows_y + (float)i * GFX_LINE_H, 0.7f,
-                 head ? 0xFFFFFFFFu : 0xFFB0B0B0u, head);
+        const int k = credits_top + i, head = credits_lines[k].head;
+        up_text(credits_lines[k].text, b.tx + (head ? 0.0f : 16.0f), b.rows_y + (float)i * UP_ROW_H + 1.0f, head ? UP_INK : UP_SOFT, b.tw);
     }
-    /* the scroll bar on the right */
-    const float bar_h = (float)CREDITS_ROWS * GFX_LINE_H;
-    const float th = bar_h * (float)CREDITS_ROWS / (float)CREDITS_N;
-    const float ty = rows_y + (bar_h - th) * (float)credits_top / (float)(CREDITS_N - CREDITS_ROWS);
-    gfx_rect(CREDITS_X + CREDITS_W - 12.0f, rows_y, 4.0f, bar_h, 0.66f, 0x40FFFFFFu);
-    gfx_rect(CREDITS_X + CREDITS_W - 12.0f, ty, 4.0f, th, 0.67f, 0xC0FFFFFFu);
-    ub_line("Up/Down: Scroll  B: Back", CREDITS_X + 16.0f, rows_y + (float)CREDITS_ROWS * GFX_LINE_H + 2.0f, 0.7f, 0xFFA0A0A0u);
+    up_scroll(&b, credits_top, CREDITS_ROWS, CREDITS_N, (float)CREDITS_ROWS * UP_ROW_H);
 }
 
 /* Draw `text` in the menu font at its own size, in at most `max_w` pixels: a longer text is cut and ends in "..". */
@@ -2024,39 +2047,30 @@ draw_settings(void) {
     }
 }
 
-/* ---- Quick settings: X on the main menu or in Settings opens a popup with the starred rows, as the other popups but wider for the values.
+/* ---- Quick settings: X on the main menu or in Settings opens a popup with the starred rows, as the other popups.
  * Left / Right change a value, Y takes a row out, X or B close it. ---- */
-#define QUICK_X 88.0f
-#define QUICK_W 464.0f
-#define QUICK_VALUE_X 318.0f
 static int quick_rows[NP_QUICK]; /* as UIS_KEY numbers */
 static int quick_n;
 static int quick_sel;
 
+static const char*
+quick_name(int index) {
+    return quick_n ? uis_label(quick_rows[index]) : index == 0 ? "Nothing here yet. Press Y on a" : "row in Settings to star it.";
+}
+
+static const char*
+quick_value(int index, int* step) {
+    *step = 1;
+    return uis_value(quick_rows[index]);
+}
+
 static void
 draw_quick(void) {
-    const int rows = quick_n ? quick_n : 2;
-    const float rows_y = popup_rows_y(rows);
-    gfx_set_on_top(GFX_TOP_POPUP);
-    bscene_draw_panel(&menu.scene, QUICK_X - 10.0f, rows_y - 50.0f, QUICK_W + 20.0f, (float)(rows + 2) * GFX_LINE_H + 36.0f, BMENU_ACCENT_SETTINGS,
-                      gfx_sink());
-    gfx_text("Quick settings", QUICK_X + 16.0f, rows_y - 32.0f, 0.7f, 0xFFFFFFFFu, 1);
-    for (int i = 0; i < quick_n; i++) {
-        const float y = rows_y + (float)i * GFX_LINE_H;
-        const int on = i == quick_sel;
-        if (on) {
-            gfx_rect(QUICK_X + 8.0f, y, QUICK_W - 16.0f, (float)GFX_LINE_H, 0.65f, 0x60FFFFFFu);
-        }
-        gfx_text(uis_label(quick_rows[i]), QUICK_X + 16.0f, y, 0.7f, on ? 0xFFFFFFFFu : 0xFFC0C0C0u, on);
-        gfx_text(uis_value(quick_rows[i]), QUICK_VALUE_X, y, 0.7f, on ? 0xFFFFFFFFu : 0xFFC0C0C0u, on);
+    if (quick_n) {
+        draw_popup("Quick settings", NULL, "A: Change  Y: Remove  B: Back", UP_WIDE, quick_n, quick_sel, quick_name, quick_value, NULL);
+    } else {
+        draw_popup("Quick settings", NULL, "B: Back", UP_NARROW, 2, -1, quick_name, NULL, NULL);
     }
-    if (!quick_n) {
-        gfx_text("Nothing here yet. Press Y on a", QUICK_X + 16.0f, rows_y, 0.7f, 0xFFC0C0C0u, 1);
-        gfx_text("row in Settings to star it.", QUICK_X + 16.0f, rows_y + (float)GFX_LINE_H, 0.7f, 0xFFC0C0C0u, 1);
-    }
-    ub_line(quick_n ? "Left/Right: Change  Y: Remove  B: Close" : "B: Close", QUICK_X + 16.0f, rows_y + (float)rows * GFX_LINE_H + 2.0f, 0.7f,
-            0xFFA0A0A0u);
-    gfx_set_on_top(GFX_TOP_NONE);
 }
 
 static void
@@ -2688,16 +2702,16 @@ draw_screen(void) {
             draw_games();
             if (recent_open) {
                 if (popup_favorites) {
-                    draw_popup("Favorites", "A: start  Y: remove  B: close", favorites_count(), recent_row, recent_name, NULL);
+                    draw_popup("Favorites", NULL, "A: Start  Y: Remove  B: Back", UP_WIDE, favorites_count(), recent_row, recent_name, NULL, NULL);
                 } else {
-                    draw_popup("Recently played", "A: start  Y: remove  X: clear", history_recent_count(), recent_row, recent_name, NULL);
+                    draw_popup("Recently played", NULL, "A: Start  Y: Remove  X: Clear  B: Back", UP_WIDE, history_recent_count(), recent_row, recent_name, NULL, NULL);
                 }
             }
             if (options_open) {
                 draw_options();
             }
             if (viewmenu_open) {
-                draw_popup("View", "A: choose   B: close", 5, viewmenu_row, viewmenu_name, NULL);
+                draw_popup("View", NULL, "A: Choose  B: Back", UP_NARROW, 5, viewmenu_row, viewmenu_name, viewmenu_value, NULL);
             }
         }
     }
@@ -3076,10 +3090,10 @@ next_warning(void) {
                                          "or saving settings to the SD card.", NULL};
     const char* const* text;
     if (clock_sync_warning_pending()) {
-        win_begin(WIN_WARN_CLOCK, "Clock Sync");
+        win_begin(WIN_WARN_CLOCK, "Clock sync");
         text = clock_full;
     } else if (vmu_time_sync_warning_pending()) {
-        win_begin(WIN_WARN_VMU_TIME, "VMU Clock Sync");
+        win_begin(WIN_WARN_VMU_TIME, "VMU clock sync");
         text = vmu_time;
     } else if (warn_bad_sd) {
         win_begin(WIN_WARN_BAD_SD, "Serial SD");
@@ -3159,7 +3173,7 @@ exit_choose(int what) {
 
 static void
 open_cheats(const gd_item* g) {
-    win_begin(WIN_CHEATS, "Use Cheats");
+    win_begin(WIN_CHEATS, "Use cheats");
     win.game = g;
     if (g && launch_cheats_available()) {
         win_choice("Launch selected disc with CodeBreaker", 1);
@@ -3189,7 +3203,7 @@ open_recent_confirm(int all) {
     if (history_recent_count() == 0) {
         return;
     }
-    win_begin(all ? WIN_RECENT_CLEAR : WIN_RECENT_REMOVE, all ? "Clear List" : "Remove Entry");
+    win_begin(all ? WIN_RECENT_CLEAR : WIN_RECENT_REMOVE, all ? "Clear list" : "Remove entry");
     if (all) {
         win_text("Remove all entries from the");
     } else {
@@ -3246,7 +3260,7 @@ sl_place(int device, char* out, size_t size) {
 
 static void
 open_saveload(void) {
-    win_begin(WIN_SAVELOAD, "Save and Load Settings");
+    win_begin(WIN_SAVELOAD, "Save and load settings");
     savefile_refresh_device_info();
     if (savefile_sd_available()) {
         savefile_refresh_sd_status();
@@ -3295,7 +3309,7 @@ sl_open_device(int device) {
 
 static void
 sl_result(const char* text) {
-    win_begin(WIN_SAVELOAD_DONE, "Save and Load Settings");
+    win_begin(WIN_SAVELOAD_DONE, "Save and load settings");
     win_text(text);
     win_text("");
     win_choice("Close", 0);
@@ -3364,7 +3378,7 @@ sl_choose(int action) {
     } else if ((action == SL_SAVE && none) || (action == SL_LOAD && status == CRAYON_SF_STATUS_CURRENT_SF)) {
         sl_run();
     } else {
-        win_begin(WIN_SAVELOAD_SURE, "Save and Load Settings");
+        win_begin(WIN_SAVELOAD_SURE, "Save and load settings");
         if (action == SL_SAVE) {
             snprintf(line, sizeof(line), "Overwrite existing save?");
         } else if (status == CRAYON_SF_STATUS_FUTURE_SF) {
@@ -3471,13 +3485,13 @@ static void
 window_hover(float ux, float uy) {
     int row;
     if (svmu_active()) {
-        row = window_row_at("Serial VMU", svmu_line_count(), svmu_line, ux, uy);
+        row = window_row_at(svmu_line_count(), svmu_line, ux, uy);
         if (row >= 0 && svmu_set_row(row)) {
             sound_sfx(BAUDIO_SFX_CURSOR);
         }
         window_over = row >= 0 && row == svmu_row();
     } else {
-        row = window_row_at(win.title, win.lines, win_line, ux, uy);
+        row = window_row_at(win.lines, win_line, ux, uy);
         if (row >= 0 && row != win.row) {
             win.row = row;
             sound_sfx(BAUDIO_SFX_CURSOR);
@@ -3604,18 +3618,27 @@ options_build(void) {
 
 static const char*
 options_name(int index) {
-    static char disc[32];
     switch (index >= 0 && index < opt_count ? opt_ids[index] : -1) {
         case OPT_START: return "Start game";
-        case OPT_DISC:
-            snprintf(disc, sizeof(disc), "Disc  < %d of %d >", uil_disc_index() + 1, uil_disc_total(uil_item(uil_cursor())));
-            return disc;
-        case OPT_EMU: return launch_psx_emulator() ? "Emulator  < Bloom >" : "Emulator  < Bleem! >";
-        case OPT_FAVORITE: return favorites_is(uil_item(uil_cursor())) ? "Favorite  < On >" : "Favorite  < Off >";
+        case OPT_DISC: return "Disc";
+        case OPT_EMU: return "Emulator";
+        case OPT_FAVORITE: return "Favorite";
         case OPT_INFO: return "Game information";
         case OPT_CHEATS: return "Use cheats";
         case OPT_EXIT: return "Exit to BIOS";
         default: return "?";
+    }
+}
+
+static const char*
+options_value(int index, int* step) {
+    static char disc[16];
+    *step = 1;
+    switch (index >= 0 && index < opt_count ? opt_ids[index] : -1) {
+        case OPT_DISC: snprintf(disc, sizeof(disc), "%d of %d", uil_disc_index() + 1, uil_disc_total(uil_item(uil_cursor()))); return disc;
+        case OPT_EMU: return launch_psx_emulator() ? "Bloom" : "Bleem!";
+        case OPT_FAVORITE: return favorites_is(uil_item(uil_cursor())) ? "On" : "Off";
+        default: return NULL;
     }
 }
 
@@ -3627,10 +3650,8 @@ options_dim(int index) {
 
 static void
 draw_options(void) {
-    char title[24];
     const gd_item* cur = uil_item(uil_cursor());
-    snprintf(title, sizeof(title), "%.22s", cur ? cur->name : "");
-    draw_popup(title, "A: select   B: back", opt_count, options_row, options_name, options_dim);
+    draw_popup(cur ? cur->name : "", NULL, "A: Choose  B: Back", UP_NARROW, opt_count, options_row, options_name, options_value, options_dim);
 }
 
 static void
@@ -4361,10 +4382,12 @@ apply_hover(void) {
         return;
     }
     int popup_rows = 0, popup_sel = -1;
+    float popup_w = UP_NARROW;
     int* popup_cur = NULL;
     if (recent_open) {
         popup_rows = popup_count();
         popup_cur = &recent_row;
+        popup_w = UP_WIDE;
     } else if (options_open && screen == SCREEN_GAMES) {
         options_build();
         popup_rows = opt_count;
@@ -4378,23 +4401,22 @@ apply_hover(void) {
     } else if (browse_open && screen == SCREEN_FILE) {
         popup_rows = svmu_browse_count() > 0 ? svmu_browse_count() : 0;
         popup_cur = &browse_row;
+        popup_w = UP_WIDE;
     }
     if (popup_cur) {
-        int sel = *popup_cur;
-        int first = sel >= POPUP_ROWS ? sel - POPUP_ROWS + 1 : 0;
-        int rows = popup_rows < POPUP_ROWS ? popup_rows : POPUP_ROWS;
-        const float rows_y = popup_rows_y(rows);
-        if (ux >= POPUP_X && ux <= POPUP_X + POPUP_W && uy >= rows_y && uy < rows_y + (float)rows * GFX_LINE_H) {
-            popup_sel = first + (int)((uy - rows_y) / GFX_LINE_H);
+        const int first = up_first(*popup_cur, POPUP_ROWS), rows = popup_rows < POPUP_ROWS ? popup_rows : POPUP_ROWS;
+        const up_box box = popup_box(popup_w, popup_rows);
+        if (ux >= box.x && ux <= box.x + box.w && uy >= box.rows_y && uy < box.rows_y + (float)rows * UP_ROW_H) {
+            popup_sel = first + (int)((uy - box.rows_y) / UP_ROW_H);
             *popup_cur = popup_sel;
         }
         files_over = popup_sel >= 0; /* for the VMU menu: a click outside its rows does nothing */
         return;
     }
     if (quick_open) {
-        const float top = popup_rows_y(quick_n);
-        const int i = (int)((uy - top) / GFX_LINE_H);
-        if (ux >= QUICK_X && ux <= QUICK_X + QUICK_W && uy >= top && i < quick_n && i != quick_sel) {
+        const up_box box = popup_box(UP_WIDE, quick_n);
+        const int i = (int)((uy - box.rows_y) / UP_ROW_H);
+        if (ux >= box.x && ux <= box.x + box.w && uy >= box.rows_y && i < quick_n && i != quick_sel) {
             end_edit(1);
             quick_sel = i;
             sound_sfx(BAUDIO_SFX_CURSOR);

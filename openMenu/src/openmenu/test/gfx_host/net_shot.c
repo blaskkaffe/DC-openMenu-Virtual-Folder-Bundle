@@ -78,10 +78,13 @@ int news_fetch_copy(news_item_t* o, int max) { memset(o, 0, sizeof(*o) * 2); str
 static const lb_source_t board = {"Toy Racer", "Best laps", "", ""};
 int lb_source_count(void) { return 1; }
 const lb_source_t* lb_source(int i) { return &board; }
-void lb_fetch_start(int s) {}
+static int lb_boards = 1;
+void lb_fetch_start(int s) { lb_boards++; }
 void lb_fetch_abort(void) {}
-void lb_fetch_poll(lb_status_t* o) { memset(o, 0, sizeof(*o)); }
-int lb_fetch_copy(lb_line_t* o, int max) { return 0; }
+void lb_fetch_poll(lb_status_t* o) { memset(o, 0, sizeof(*o)); o->state = LB_DONE; o->generation = lb_boards; o->count = 11; }
+static const lb_line_t scores[] = {{{"Coast track"}, 1, LB_HEAD}, {{"", "Name", "Time", "Car"}, 4, LB_COLS}, {{"1", "Ryo_H", "0:41.22", "Red racer"}, 4, LB_ROW}, {{"2", "vyse", "0:41.90", "Blue racer"}, 4, LB_ROW}, {{"3", "PSO_Rico", "0:42.03", "Van"}, 4, LB_ROW},
+    {{"City track"}, 1, LB_HEAD}, {{"", "Name", "Time", "Car"}, 4, LB_COLS}, {{"1", "blaskkaffe", "0:55.10", "Van"}, 4, LB_ROW}, {{"2", "Gum", "0:55.47", "Red racer"}, 4, LB_ROW}, {{"3", "DCdave", "0:56.00", "Truck"}, 4, LB_ROW}, {{"4", "vyse", "0:56.32", "Van"}, 4, LB_ROW}};
+int lb_fetch_copy(lb_line_t* o, int max) { memcpy(o, scores, sizeof(scores)); return N(scores); }
 
 void dc99_kosnet_start(void) {}
 void dc99_irc_start(const char* n, const char* p) {}
@@ -182,6 +185,9 @@ int main(int argc, char** argv) {
     net_press("DDDDDDDDDDDD"); net_frames(120, 1); shot(argv[2], "n4_players_scrolled");
     net_press("BDA"); net_frames(2, 1); shot(argv[2], "n4_games");
     
+    net_press("BDA"); net_frames(2, 1); shot(argv[2], "n4_next_event");
+    net_press("BDA"); net_frames(2, 1); shot(argv[2], "n4_boards");
+    net_press("A"); net_frames(2, 1); shot(argv[2], "n4_board"); net_press("B");
     net_press("BR"); net_frames(2, 1); shot(argv[2], "n5_play");
     net_press("DDDDDDDDDDDDD"); net_frames(2, 1); shot(argv[2], "n5_play_scrolled");
     net_press("R"); net_frames(2, 1); shot(argv[2], "n6_events");
