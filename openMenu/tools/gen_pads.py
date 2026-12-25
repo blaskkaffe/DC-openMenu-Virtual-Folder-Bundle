@@ -9,23 +9,36 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAMES = ["mouse", "keyboard", "lightgun", "fishingrod", "maracas", "steeringwheel", "fightstick", "twinsticks", "traincontroller"]  # as BMODEL_PAD_*
 
+# One colour for one thing on every device: what is close to a colour of the controller is that colour. The others (orange, navy, cream and the
+# near black of the wheel and the reel) are on no controller and stay.
+SAME = {"grip": "lilac", "pad": "lilac", "bright_red": "red"}
+
 def argb(c): return "0xFF%02X%02X%02Xu" % tuple(int(float(x) * 255 + 0.5) for x in c)
 
-out = ["/* Made by tools/gen_pads.py from tools/peripherals: do not edit. */"]
-rows = []
-for name in NAMES:
+def materials(name):
     mats, cur = {}, None
     for l in open(os.path.join(HERE, "peripherals", name + ".mtl")):
         p = l.split()
         if p[:1] == ["newmtl"]: cur = mats.setdefault(p[1], {})
         elif p and p[0] in ("Ka", "Kd"): cur[p[0]] = argb(p[1:4])
+    return mats
+
+palette = {}
+for name in ["gamepad"] + NAMES:  # the controller's colours first: they win
+    for m, c in materials(name).items():
+        if m not in SAME:
+            assert palette.setdefault(m, c) == c, "%s of %s is not the %s of the others" % (m, name, m)
+
+out = ["/* Made by tools/gen_pads.py from tools/peripherals: do not edit. */"]
+rows = []
+for name in NAMES:
     v, n, faces, m = [], [], {}, None
     for l in open(os.path.join(HERE, "peripherals", name + ".obj")):
         p = l.split()
         if not p: continue
         if p[0] == "v": v.append([round(float(x) * 1000) for x in p[1:4]])
         elif p[0] == "vn": n.append([max(-127, min(127, round(float(x) * 127))) for x in p[1:4]])
-        elif p[0] == "usemtl": m = p[1]
+        elif p[0] == "usemtl": m = SAME.get(p[1], p[1])
         elif p[0] == "f":
             k = [tuple(int(x) for x in c.split("//")) for c in p[1:]]
             assert len(k) == 3
@@ -36,7 +49,7 @@ for name in NAMES:
     idx = [i for ts in f.values() for t in ts for i in t]
     out.append("static const pad_vtx pad_%s_v[%d] = {\n%s};" % (name, len(verts), "".join(",".join(verts[i:i + 8]) + ",\n" for i in range(0, len(verts), 8))))
     out.append("static const uint16_t pad_%s_i[%d] = {\n%s};" % (name, len(idx), "".join(",".join(map(str, idx[i:i + 30])) + ",\n" for i in range(0, len(idx), 30))))
-    out.append("static const pad_mat pad_%s_m[%d] = {%s};" % (name, len(f), ", ".join("{%s, %s, %d}" % (mats[m]["Kd"], mats[m]["Ka"], len(t)) for m, t in f.items())))
+    out.append("static const pad_mat pad_%s_m[%d] = {%s};" % (name, len(f), ", ".join("{%s, %s, %d}" % (palette[m]["Kd"], palette[m]["Ka"], len(t)) for m, t in f.items())))
     rows.append("    {pad_%s_v, pad_%s_i, pad_%s_m, %d, %d}," % (name, name, name, len(verts), len(f)))
 out.append("static const pad_model pad_models[%d] = {\n%s\n};" % (len(rows), "\n".join(rows)))
 open(os.path.join(HERE, "../src/bios_engine/src/bios_pads.inc"), "w").write("\n".join(out) + "\n")

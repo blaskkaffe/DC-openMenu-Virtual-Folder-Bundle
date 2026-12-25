@@ -368,9 +368,8 @@ fx_plate(bfs* fs, bvm_obj* o) {
 static void
 pad_look(const bfs* fs, bvm_obj* o, int port) {
     const int model = fs->pad_model[port], on = fs->g_cursor == GRID_PAD0 + port;
-    const float size = bmodel_pad_scale(model);
     o->model = (uint16_t)(model ? model : MODEL_PAD);
-    o->model_scale = on ? size * PAD_SELECT_SCALE : model ? size : 0.0f;
+    o->model_scale = on ? PAD_SELECT_SCALE : 0.0f;
     o->model_off[1] = fs->pad_lift[port] + (on ? PAD_SELECT_LIFT : 0.0f);
     o->model_off[2] = on ? PAD_SELECT_NEAR : 0.0f;
 }

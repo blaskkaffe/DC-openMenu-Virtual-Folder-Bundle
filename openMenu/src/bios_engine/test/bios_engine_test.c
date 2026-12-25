@@ -843,7 +843,7 @@ test_pad_models(const bios_rom* rom) {
         nj_object o;
         CHECK(id == BMODEL_PAD_MOUSE + i && bmodel_build(id, &o) == 0);
         const nj_mesh* q = o.nodes[0].mesh;
-        const float s = bmodel_pad_scale(id), up = bmodel_pad_lift(id);
+        const float up = bmodel_pad_lift(id);
         int tris = 0, ok = 1;
         for (int p = 0; p < q->npolys; p++) {
             tris += q->polys[p].ntris;
@@ -852,12 +852,12 @@ test_pad_models(const bios_rom* rom) {
             }
         }
         for (int v = 0; v < q->nverts; v++) {
-            ok &= fabsf(q->verts[v].pos.x * s) <= 4.0f && q->verts[v].pos.y * s + up >= -2.95f && q->verts[v].pos.y * s + up <= 3.6f;
+            ok &= fabsf(q->verts[v].pos.x) <= 4.0f && q->verts[v].pos.y + up >= -2.95f && q->verts[v].pos.y + up <= 3.6f;
         }
         CHECK(ok && tris > 200 && tris <= 620);
         nj_object_free(&o);
     }
-    CHECK(pad_kind_model(NULL) == 0 && pad_kind_model("Panther") == 0 && bmodel_pad_scale(0) == 1.0f && bmodel_pad_lift(0) == 0.0f);
+    CHECK(pad_kind_model(NULL) == 0 && pad_kind_model("Panther") == 0 && bmodel_pad_lift(0) == 0.0f);
     bmenu_init(&m, rom, NULL);
     memset(fsc_cards, 0, sizeof(fsc_cards));
     bfs_init(&fs, &m, NULL, fsc_cards);
@@ -866,7 +866,7 @@ test_pad_models(const bios_rom* rom) {
     bfs_set_pad_model(&fs, 1, BMODEL_PAD_KEYBOARD);
     fs_steps(&m, &fs, 40, 0);
     const bvm_obj *a = bvm_find(&m.vm, 0x1002), *b = bvm_find(&m.vm, 0x1003);
-    CHECK(a && b && a->model == 17 && a->model_scale == 0.0f && b->model == BMODEL_PAD_KEYBOARD && b->model_scale == bmodel_pad_scale(BMODEL_PAD_KEYBOARD));
+    CHECK(a && b && a->model == 17 && a->model_scale == 0.0f && b->model == BMODEL_PAD_KEYBOARD && b->model_scale == 0.0f /* lit as the controller is */);
     bfs_set_pad_model(&fs, 1, 0); /* a controller is plugged in instead */
     fs_steps(&m, &fs, 2, 0);
     CHECK(b->model == 17 && b->model_scale == 0.0f && b->model_off[1] == 0.0f);

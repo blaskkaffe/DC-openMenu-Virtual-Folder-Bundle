@@ -327,7 +327,9 @@ real devices; `BIOS_PREVIEW_PADLABELS="Keyboard,Mouse"` shows the pills' place o
 A mouse, keyboard, light gun, fishing controller, maracas, race controller, arcade stick, twin stick and train controller are drawn with their own
 model (the owner's, `tools/peripherals/*.obj`, turned into tables by `tools/gen_pads.py`; `BMODEL_PAD_*`, `pad_kind_model`). Their materials are the
 BIOS controller's. A device there is no model for is a controller with the pill that names it. The standard controller stays the BIOS's
-(model 17); `gamepad.obj` is not used. Sizes (`bmodel_pad_scale`): the mouse as large as it is beside the controller, the others larger than the
+(model 17); `gamepad.obj` is not used. Colours: one for one thing, the
+controller's where it has a close one (`gen_pads.py`, `SAME`; it stops when a name has two colours). The size is built into the models
+(`pad_scale`): the BIOS's light counts an object's scale, a model drawn smaller comes out darker. Sizes: the mouse as large as it is beside the controller, the others larger than the
 controller but not to scale (a keyboard is 2.4 times as wide), a column has room for 7.8 x 6 units. Triangles: the BIOS's controller here has 314, the
 main menu's 486, these 207 (mouse) to 620 (keyboard).
 

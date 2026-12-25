@@ -880,8 +880,10 @@ typedef struct {
 
 #include "bios_pads.inc"
 
-float
-bmodel_pad_scale(int id) {
+/* The size is built into the model and not left to the object's scale: the BIOS's light counts the scale (a model drawn smaller is darker), and
+ * the devices are to have the controller's white. */
+static float
+pad_scale(int id) {
     /* The ROM's controller is 6.5 units for its 155 mm. The mouse has its real size beside it. The others are up to 370 mm (keyboard): they are
      * drawn larger than the controller, but not as much as they are (about with the root), and a column of the grid takes 7.8 x 6 units. */
     static const float scale[BMODEL_PAD_TRAIN - BMODEL_PAD_MOUSE + 1] = {0.50f, 0.75f, 0.80f, 0.67f, 0.64f, 0.56f, 0.72f, 0.75f, 0.73f};
@@ -898,12 +900,13 @@ bmodel_pad_lift(int id) {
     for (int i = 0; i < p->nv; i++) {
         low = p->v[i].y < low ? p->v[i].y : low;
     }
-    const float y = (float)low * 0.001f * bmodel_pad_scale(id);
+    const float y = (float)low * 0.001f * pad_scale(id);
     return y < -2.5f ? -2.5f - y : 0.0f; /* the controller is at -2.93, but only with its narrow grips */
 }
 
 static int
-build_pad(const pad_model* p, nj_object* out) {
+build_pad(const pad_model* p, float scale, nj_object* out) {
+    const float unit = 0.001f * scale;
     nj_node* node = (nj_node*)calloc(1, sizeof(*node));
     nj_mesh* mesh = (nj_mesh*)calloc(1, sizeof(*mesh));
     nj_vertex* verts = (nj_vertex*)calloc(p->nv, sizeof(*verts));
@@ -926,7 +929,7 @@ build_pad(const pad_model* p, nj_object* out) {
     mesh->polys = polys;
     for (int i = 0; i < p->nv; i++) {
         const pad_vtx* v = &p->v[i];
-        verts[i].pos = v3m((float)v->x * 0.001f, (float)v->y * 0.001f, (float)v->z * 0.001f);
+        verts[i].pos = v3m((float)v->x * unit, (float)v->y * unit, (float)v->z * unit);
         verts[i].nrm = norm(v3m(v->nx, v->ny, v->nz));
         verts[i].valid = verts[i].has_nrm = 1;
     }
@@ -958,7 +961,7 @@ bmodel_build(int id, nj_object* out) {
     }
     memset(out, 0, sizeof(*out));
     if (id >= BMODEL_PAD_MOUSE && id <= BMODEL_PAD_TRAIN) {
-        return build_pad(&pad_models[id - BMODEL_PAD_MOUSE], out);
+        return build_pad(&pad_models[id - BMODEL_PAD_MOUSE], pad_scale(id), out);
     }
     builder b;
     if (builder_start(&b) != 0) {

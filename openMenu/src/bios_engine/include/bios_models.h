@@ -48,7 +48,7 @@ enum {
     BMODEL_LCASE_CLEAR_WHITE_DOUBLE,
     BMODEL_LCASE_CLEAR_BLACK_DOUBLE,
     BMODEL_TV,                   /* a small television with a blue picture (Settings: Display) */
-    /* devices for a controller port (File screen), about 10 units wide or high, their backs at z 0; see bmodel_pad_scale(). In the order of
+    /* devices for a controller port (File screen), in the size they have beside the ROM's controller, their backs at z 0. In the order of
      * tools/gen_pads.py. A standard controller is the ROM's model 17. */
     BMODEL_PAD_MOUSE,
     BMODEL_PAD_KEYBOARD,
@@ -63,9 +63,7 @@ enum {
 };
 #define BMODEL_COUNT (BMODEL_END - BMODEL_BASE)
 
-/* How large a BMODEL_PAD_* is drawn beside the ROM's controller on the File screen's card grid. */
-float bmodel_pad_scale(int id);
-/* How far it is moved up at that size, so that its lower edge is no lower than the controller's (the port's letter is under it). */
+/* How far a BMODEL_PAD_* is moved up on the File screen's card grid, so that its lower edge is no lower than the controller's (the port's letter is under it). */
 float bmodel_pad_lift(int id);
 
 /* a game list case's full one (any other model as it is) */
