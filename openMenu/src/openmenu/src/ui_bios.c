@@ -4634,7 +4634,16 @@ ui_bios_run(const bios_rom* rom) {
         if (!bench_active()) {
             int jx, jy, lt, rt;
             input_analog(&jx, &jy, &lt, &rt);
-            const int any = b != BTN_NONE || pointer.moved || pointer.clicked || typed || jx || jy || lt || rt;
+            /* sticks and triggers count when they move, not for where they are: a fishing controller's and a wheel's do not rest at 0 */
+            static int rest[4];
+            const int now[4] = {jx, jy, lt, rt};
+            int any = b != BTN_NONE || pointer.moved || pointer.clicked || typed;
+            for (int i = 0; i < 4; i++) {
+                if (abs(now[i] - rest[i]) > 16) {
+                    rest[i] = now[i];
+                    any = 1;
+                }
+            }
             if (ss_step(any)) { /* the input only woke the screen up */
                 b = BTN_NONE;
                 typed = 0;
