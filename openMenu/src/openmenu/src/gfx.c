@@ -1797,6 +1797,47 @@ gfx_case_prepare(int model, const char* product, const char* title) {
     return done;
 }
 
+/* ---- the background's waves in the chosen colour ---- */
+#define WAVES_GBIX 7
+static int waves_wanted, waves_now; /* the colour asked for, the one in video memory */
+static uint32_t (*waves_recolour)(int index, uint32_t argb);
+
+void
+gfx_set_wave_recolour(int index, uint32_t (*recolour)(int index, uint32_t argb)) {
+    waves_wanted = recolour ? index : 0;
+    waves_recolour = recolour;
+}
+
+/* The picture is ARGB4444 (64 x 64); the same pixels in the same order go back to the same place. */
+static void
+recolour_waves(rom_tex* g) {
+    bios_texture t;
+    waves_now = waves_wanted; /* one try */
+    if (!g->valid || bios_texture_find(g_rom, WAVES_GBIX, &t) != 0 || t.pixel_format != BIOS_PVR_ARGB4444 || t.data_type != BIOS_PVR_TWIDDLED) {
+        return;
+    }
+    const size_t n = (size_t)t.width * t.height;
+    uint16_t* px = memalign(32, n * 2);
+    if (!px) {
+        return;
+    }
+    static uint16_t from[256], to[256]; /* pixels repeat: the colours met last */
+    memset(from, 0, sizeof(from));
+    memset(to, 0, sizeof(to));
+    for (size_t i = 0; i < n; i++) {
+        const uint16_t v = (uint16_t)(t.data[i * 2] | t.data[i * 2 + 1] << 8), rgb = v & 0x0FFF;
+        const unsigned at = (rgb ^ rgb >> 5) & 255;
+        if (waves_wanted && from[at] != rgb) {
+            const uint32_t c = waves_recolour(waves_wanted, (uint32_t)(rgb >> 8) * 0x110000u | ((uint32_t)(rgb >> 4) & 15) * 0x1100u | (rgb & 15u) * 0x11u);
+            from[at] = rgb;
+            to[at] = (uint16_t)((((c >> 16) & 0xFF) + 8) / 17 << 8 | (((c >> 8) & 0xFF) + 8) / 17 << 4 | ((c & 0xFF) + 8) / 17);
+        }
+        px[i] = waves_wanted ? (uint16_t)((v & 0xF000) | to[at]) : v;
+    }
+    gfx_txr_load(px, g->ptr, n * 2);
+    free(px);
+}
+
 static rom_tex*
 get_rom_texture_uncached(bscene_texref ref) {
     if (ref.kind == BSCENE_TEX_TEXLIST && ref.b == 0) {
@@ -1892,6 +1933,9 @@ get_rom_texture_uncached(bscene_texref ref) {
     }
     for (int i = 0; i < num_rom_texes; i++) {
         if (rom_texes[i].kind == ref.kind && rom_texes[i].a == ref.a && rom_texes[i].b == ref.b) {
+            if (ref.kind == BSCENE_TEX_GBIX && ref.a == WAVES_GBIX && waves_now != waves_wanted) {
+                recolour_waves(&rom_texes[i]);
+            }
             return rom_texes[i].valid ? &rom_texes[i] : NULL;
         }
     }
@@ -1920,6 +1964,12 @@ get_rom_texture_uncached(bscene_texref ref) {
     }
 
     upload_texture(&t, g);
+    if (ref.kind == BSCENE_TEX_GBIX && ref.a == WAVES_GBIX) {
+        waves_now = 0;
+        if (waves_wanted) {
+            recolour_waves(g);
+        }
+    }
     return g->valid ? g : NULL;
 }
 

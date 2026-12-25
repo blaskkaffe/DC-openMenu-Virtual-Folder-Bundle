@@ -1130,6 +1130,12 @@ bscene_draw_objects(bscene* s, const bvm* vm, const bscene_sink* sink) {
 }
 
 static uint32_t background_tint = 0xFFFFFFu;
+static int background_recoloured;
+
+void
+bscene_set_background_recoloured(int on) {
+    background_recoloured = on;
+}
 
 void
 bscene_set_background_tint(uint32_t rgb) {
@@ -1150,6 +1156,10 @@ mul255(uint32_t c, uint32_t t) {
 
 static uint32_t
 tinted(uint32_t argb) {
+    if (background_recoloured) {
+        const uint32_t y = (54 * ((argb >> 16) & 0xFF) + 183 * ((argb >> 8) & 0xFF) + 19 * (argb & 0xFF)) >> 8;
+        argb = (argb & 0xFF000000u) | y << 16 | y << 8 | y;
+    }
     if (background_tint == 0xFFFFFFu) {
         return argb;
     }

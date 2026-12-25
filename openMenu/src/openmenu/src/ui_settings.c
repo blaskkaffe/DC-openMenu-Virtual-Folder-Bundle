@@ -67,7 +67,7 @@ static const char* const autostart_modes[] = {"On", "Off"};
 /* This menu's own settings: the choice is bits of favorites_flags() (favorites.h), not OPENMENU.SYS. The bytes only give the rows a
  * variable to point at (so the card defaults can name them); uis_get / uis_set read and write the flags. */
 static const char* const bg_modes[] = {"BIOS blue", "Green", "Orange", "Purple", "Red", "Grey"}; /* bg_palette.c */
-static const char* const jp_logo_modes[] = {"Original", "English"};
+static const char* const jp_logo_modes[] = {"Japanese text", "English text"};
 static const char* const music_button_modes[] = {"CD player", "Web radio"};
 static const char* const saver_modes[] = {"Off", "1 minute", "3 minutes", "5 minutes", "10 minutes", "20 minutes", "30 minutes"};
 static const uint8_t saver_minutes[] = {0, 1, 3, 5, 10, 20, 30}; /* kept in netprefs.h's part of the file */
@@ -108,7 +108,7 @@ static const row_def rows[] = {
     {0, 18, "Display", "Dark mode", "Dim the background", &dark_var, 2, on_off},
     {0, 19, "Display", "Aspect ratio", "16:9 is squeezed for wide TVs", &sf_aspect, ASPECT_END + 1, aspect_modes},
     {0, 20, "Display", "Screensaver", "Time without input; follows the music", &saver_var, 7, saver_modes},
-    {0, 21, "Display", "Japanese logos", "Japanese games' feature logos", &jplogo_var, 2, jp_logo_modes},
+    {0, 21, "Display", "Japanese logos", "Players, VMU and other logos shown with Japanese games", &jplogo_var, 2, jp_logo_modes},
     {0, 22, "Games", "Game order", "Order of the games", &sf_sort, 3, sort_modes},
     {0, 23, "Games", "Multi-disc games", "List every disc or one entry per set", &sf_multidisc, MULTIDISC_END + 1,
      multidisc_modes},
@@ -556,9 +556,14 @@ uis_dark(void) {
     return edit_row >= 0 && rows[edit_row].var == &dark_var ? edit_choice : (favorites_flags() & FORK_FLAG_DARK) != 0;
 }
 
+int
+uis_background_choice(void) {
+    return background_choice();
+}
+
 uint32_t
 uis_wave_tint(void) {
-    return bg_palette_wave_tint(background_choice(), uis_dark());
+    return bg_palette_wave_tint(uis_dark());
 }
 
 const char*

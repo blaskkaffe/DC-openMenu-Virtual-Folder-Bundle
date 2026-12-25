@@ -108,5 +108,6 @@ void uis_background(uint32_t* top, uint32_t* bottom);
 /* Dark mode and the colour of the background's waves (see bg_palette.h): the header bar turns dark grey, the clock white. */
 int uis_dark(void);
 uint32_t uis_wave_tint(void);
+int uis_background_choice(void); /* the chosen colour (bg_palette.h), the one being tried while it is changed */
 /* DEFAULTS.INI, [MISC] serial_sd_warning=1: a start without a serial SD card is to be reported (known after uis_apply_card_defaults). */
 int uis_sd_warning(void);

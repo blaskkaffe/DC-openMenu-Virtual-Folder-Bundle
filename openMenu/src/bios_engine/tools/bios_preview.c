@@ -249,6 +249,11 @@ lookup(bscene_texref ref) {
         c->bmp.h = t.height;
         c->bmp.px = malloc(sizeof(uint32_t) * t.width * t.height);
         c->valid = c->bmp.px && bios_texture_decode(&t, c->bmp.px) == 0;
+        if (c->valid && ref.kind == BSCENE_TEX_GBIX && ref.a == 7 && getenv("BIOS_PREVIEW_BG")) { /* the waves in the chosen colour */
+            for (int i = 0; i < t.width * t.height; i++) {
+                c->bmp.px[i] = bg_palette_recolour(atoi(getenv("BIOS_PREVIEW_BG")), c->bmp.px[i]);
+            }
+        }
     }
     return c->valid ? &c->bmp : NULL;
 }
@@ -675,7 +680,8 @@ main(int argc, char** argv) {
     if (getenv("BIOS_PREVIEW_GLOBE")) {
         bmenu_set_icon_model(&menu, 2, BMODEL_GLOBE, (float)atof(getenv("BIOS_PREVIEW_GLOBE")), getenv("GX") ? (float)atof(getenv("GX")) : 0.0f, getenv("GY") ? (float)atof(getenv("GY")) : 0.0f, getenv("GZ") ? (float)atof(getenv("GZ")) : 0.0f); /* the Music icon as the globe: the value is its scale */
     }
-    bscene_set_background_tint(bg_palette_wave_tint(pv_bg, pv_dark));
+    bscene_set_background_tint(bg_palette_wave_tint(pv_dark));
+    bscene_set_background_recoloured(pv_bg != 0);
     if (pv_dark) {
         menu.scene.header_bar_argb = bg_palette_bar_dark();
         bsurf_clock_light(1);

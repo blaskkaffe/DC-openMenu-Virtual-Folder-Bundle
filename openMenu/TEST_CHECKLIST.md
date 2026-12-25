@@ -387,3 +387,5 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] START opens the Internet from Play, File, Music, Settings, the date editor and with a popup open, and goes back to the same place
 - [ ] START does nothing while a save is copied or the Serial VMU works
 - [ ] Internet > Settings > ISP settings > Dial number: the on-screen keyboard opens (it ended the program since KOS 2.2.2)
+- [ ] Background: Green, Orange, Purple, Red and Grey read as well as the BIOS blue, the waves are light on them too
+- [ ] Quick settings is a popup in the middle; the top bar stays where it is

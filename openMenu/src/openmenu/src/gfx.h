@@ -141,6 +141,9 @@ int gfx_dyn_create(const unsigned short* argb4444, int w, int h);
 int gfx_dyn_create_vq565(const unsigned short book[1024], const unsigned char* index, int w, int h);
 /* The BIOS's picture of the waves in grey, to be coloured by what it is on: a new picture as from gfx_dyn_create(). */
 int gfx_wave_picture(void);
+/* The background's waves (ROM picture 7) in another colour: every pixel through recolour(index, argb), index 0 the picture as it is. Costs
+ * something only when the index changes. */
+void gfx_set_wave_recolour(int index, uint32_t (*recolour)(int index, uint32_t argb));
 void gfx_dyn_free(int id);
 void gfx_dyn_free_all(void);
 void gfx_image(int id, float x, float y, float w, float h, float z);

@@ -176,6 +176,8 @@ void bscene_draw_background(const dcbg_state* bg, const bscene_sink* sink);
  * clouds picture is blue; this moves it to the hue of the background colour in use (and dims it in dark mode). */
 void bscene_set_background_tint(uint32_t rgb);
 uint32_t bscene_background_tint(void);
+/* 1: the waves' picture has another hue than the BIOS blue, so the bluish vertex colours of the swirl become grey of the same light. */
+void bscene_set_background_recoloured(int on);
 
 /* Objects whose drawing state did not change since an earlier frame are not transformed, lit and projected again:
  * their triangles are kept and sent as they were. The key covers the object (model, motion frame, position,

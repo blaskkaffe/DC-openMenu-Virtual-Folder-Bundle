@@ -44,8 +44,8 @@ Label limit 17 characters (the value pill starts at x 304), value limit 27, help
                    help (29): 16:9 is squeezed for wide TVs
 20 Display         Screensaver           11  Off, 1 minute, 3 minutes, 5 minutes, 10 minutes, 20 minutes, 30 minutes   [longest 10]
                    help (37): Time without input; follows the music
-21 Display         Japanese logos        14  Original, English   [longest 8]
-                   help (29): Japanese games' feature logos
+21 Display         Japanese logos        14  Japanese text, English text   [longest 13]
+                   help (54): Players, VMU and other logos shown with Japanese games <- two lines
 22 Games           Game order            10  A-Z, SD card order, Release year   [longest 13]
                    help (18): Order of the games
 23 Games           Multi-disc games      16  Show all discs, Compact   [longest 14]

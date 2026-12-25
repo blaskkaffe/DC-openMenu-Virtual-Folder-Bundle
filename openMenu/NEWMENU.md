@@ -127,9 +127,14 @@ Internet (globe); names, help and icons in `groups[]` of `ui_settings.c`, the ro
   is written to a card while stepping. There are no popups for choices any more.
 - Every row has a number for good (`id` in `rows[]`, never reused): the stars are saved by it.
 
-Quick settings: X on the main menu or in Settings brings the starred rows (six at most, `np_quick*` in `netprefs.c`) down on a grey sheet that
-hangs on the header bar, `draw_quick_sheet` in `ui_bios.c`. Left/Right or A change, Y takes a row out, X or B close; a value is set when the
-cursor leaves it or the sheet closes. It starts with Background, Dark mode, Sound and Serial VMU; rows that do not show now are left out.
+Quick settings: X on the main menu or in Settings opens a popup like the others with the starred rows (six at most, `np_quick*` in
+`netprefs.c`; `draw_quick` in `ui_bios.c`). Left/Right or A change, Y takes a row out, X or B close; a value is set when the cursor leaves it
+or the popup closes. It starts with Background, Dark mode, Sound and Serial VMU; rows that do not show now are left out. (First it was a sheet
+that pulled the header bar down; the owner wants the bar left alone.)
+
+Background colours: the BIOS's own colours with another hue at the same luminance (`bg_palette_recolour`), the gradient and every pixel of the
+waves' picture (`gfx_set_wave_recolour`), so text and waves have the contrast they have on the BIOS blue. A multiplied tint cannot do that: the
+picture is blue, so it only got darker and the waves became dark spots.
 
 START is the Internet on every screen and goes back to exactly where it was opened (`go_internet`, `sheet_from`), popups included. It does
 nothing else any more (it was a second A), except stopping the performance test. It waits while the File screen copies or deletes a save, while Serial VMU works and while a window

@@ -77,13 +77,7 @@ static const char* vmu_name(int i) { return ((const char*[]){"Set as Serial VMU"
 static void o_options(void) { draw_popup(names[cursor], "A: select   B: back", 6, sel_opt, opt_name, NULL); }
 static void o_recent(void) { draw_popup("Recently played", "A: start  Y: remove  X: clear", 13, sel_opt, game_name, NULL); }
 static void o_favorites(void) { draw_popup("Favorites", "A: start  Y: remove  B: close", 5, sel_opt, game_name, NULL); }
-static void o_quick(void) { /* as draw_quick_sheet(), at rest */
-    gfx_set_on_top(GFX_TOP_SHEET);
-    gfx_rect(-120.0f, 0.0f, 880.0f, quick_height() + 34.0f, 0.0027f, dark ? 0xFF000000u | bg_palette_bar_dark() : 0xFFB4B1B4u);
-    bscene_draw_panel(&menu.scene, QUICK_X, 26.0f, QUICK_W, quick_height() - 32.0f, BMENU_ACCENT_SETTINGS, gfx_sink());
-    draw_quick();
-    gfx_set_on_top(GFX_TOP_NONE);
-}
+static void o_quick(void) { draw_quick(); }
 static void o_view(void) { draw_popup("View", "A: choose   B: close", 5, sel_opt, viewmenu_name, NULL); }
 
 static void go(int n) {
@@ -91,7 +85,7 @@ static void go(int n) {
         skip = n > 0; clock_us += 16683;
         bmenu_update(&menu);
         uint32_t t, b; dcbg_gradient(&menu.bg, &t, &b); bg_palette_apply(back_colour, dark, &t, &b); vs_ground(0, &t, &b);
-        bscene_set_background_tint(bg_palette_wave_tint(back_colour, dark)); gfx_set_dark(dark);
+        bscene_set_background_tint(bg_palette_wave_tint(dark)); bscene_set_background_recoloured(back_colour != 0); gfx_set_wave_recolour(back_colour, bg_palette_recolour); gfx_set_dark(dark);
         gfx_set_autosort(1); menu.hw_autosort = 1;
         vs_tick(0); gfx_set_ground_far(vs_background());
         if (scr == GAMES) {
@@ -151,7 +145,7 @@ int main(int argc, char** argv) {
     quick_sel = 1; over = o_quick; go(3); shot(d, "quick"); quick_n = 0; go(3); shot(d, "quick_empty"); over = NULL;
     tab(0); about_open = 1; go(20); shot(d, "settings_about"); about_open = 0;
     credits_open = 1; go(5); shot(d, "credits"); credits_top = CREDITS_N - CREDITS_ROWS; go(5); shot(d, "credits_end"); credits_open = 0;
-    dark = 1; go(20); shot(d, "settings_dark"); over = o_quick; quick_n = 4; go(3); shot(d, "quick_dark"); over = NULL; dark = 0; back_colour = 1; go(20); shot(d, "settings_green"); back_colour = 0;
+    dark = 1; go(20); shot(d, "settings_dark"); over = o_quick; quick_n = 4; go(3); shot(d, "quick_dark"); over = NULL; dark = 0; for (back_colour = 0; back_colour < BG_PALETTE_COUNT; back_colour++) { char name[32]; go(20); snprintf(name, sizeof(name), "colour_%d", back_colour); shot(d, name); } back_colour = 0;
     scr = DATETIME; accent = BMENU_ACCENT_SETTINGS; bdt_open(&dtedit, &menu, 1, 2026, 12, 24, 17, 45); go(40); shot(d, "datetime");
     return 0;
 }

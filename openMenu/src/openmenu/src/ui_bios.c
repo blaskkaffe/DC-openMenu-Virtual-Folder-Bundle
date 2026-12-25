@@ -166,7 +166,7 @@ pointer_screen_x(void) {
     float ux = (float)pointer.x;
     return sf_aspect[0] == ASPECT_WIDE ? 320.0f + (ux - 320.0f) / 0.75f : ux;
 }
-static int quick_open;         /* quick settings are down or on their way */
+static int quick_open;         /* the quick settings popup is open */
 static int games_opened;  /* the game browser has been opened once (last game restored) */
 static int recent_open;   /* recently played popup (also the favorites list: popup_favorites) */
 static int popup_favorites; /* that popup shows the favorites, not the recently played games */
@@ -2024,38 +2024,39 @@ draw_settings(void) {
     }
 }
 
-/* ---- Quick settings: X on the main menu or in Settings brings the starred rows down from the top of the screen, like the Internet sheet
- * but only as tall as they need. Left / Right change a value, Y takes a row out, X or B close it. ---- */
-#define QUICK_FRAMES 16
-#define QUICK_X 60.0f
-#define QUICK_W 520.0f
-#define QUICK_VALUE_X 330.0f
-#define QUICK_TOP 66.0f /* the first row */
+/* ---- Quick settings: X on the main menu or in Settings opens a popup with the starred rows, as the other popups but wider for the values.
+ * Left / Right change a value, Y takes a row out, X or B close it. ---- */
+#define QUICK_X 88.0f
+#define QUICK_W 464.0f
+#define QUICK_VALUE_X 318.0f
 static int quick_rows[NP_QUICK]; /* as UIS_KEY numbers */
 static int quick_n;
 static int quick_sel;
-static int quick_t; /* frames down */
-
-static float
-quick_height(void) {
-    return QUICK_TOP + (float)(quick_n ? quick_n : 2) * (GFX_LINE_H + 4.0f) + 52.0f;
-}
 
 static void
 draw_quick(void) {
-    gfx_text("Quick settings", QUICK_X + 16.0f, 34.0f, 0.7f, 0xFFFFFFFFu, 1);
+    const int rows = quick_n ? quick_n : 2;
+    const float rows_y = popup_rows_y(rows);
+    gfx_set_on_top(GFX_TOP_POPUP);
+    bscene_draw_panel(&menu.scene, QUICK_X - 10.0f, rows_y - 50.0f, QUICK_W + 20.0f, (float)(rows + 2) * GFX_LINE_H + 36.0f, BMENU_ACCENT_SETTINGS,
+                      gfx_sink());
+    gfx_text("Quick settings", QUICK_X + 16.0f, rows_y - 32.0f, 0.7f, 0xFFFFFFFFu, 1);
     for (int i = 0; i < quick_n; i++) {
-        const float y = QUICK_TOP + (float)i * (GFX_LINE_H + 4.0f);
+        const float y = rows_y + (float)i * GFX_LINE_H;
         const int on = i == quick_sel;
-        gfx_rect(QUICK_VALUE_X - 10.0f, y, QUICK_X + QUICK_W - QUICK_VALUE_X, (float)GFX_LINE_H, 0.65f, on ? 0xFFC87840u : 0xFF7A4A86u);
-        gfx_text(uis_label(quick_rows[i]), QUICK_X + 16.0f, y + 1.0f, 0.7f, on ? 0xFFFFFFFFu : 0xFFD0D0D0u, 1);
-        gfx_text(uis_value(quick_rows[i]), QUICK_VALUE_X, y + 1.0f, 0.7f, 0xFFFFFFFFu, 1);
+        if (on) {
+            gfx_rect(QUICK_X + 8.0f, y, QUICK_W - 16.0f, (float)GFX_LINE_H, 0.65f, 0x60FFFFFFu);
+        }
+        gfx_text(uis_label(quick_rows[i]), QUICK_X + 16.0f, y, 0.7f, on ? 0xFFFFFFFFu : 0xFFC0C0C0u, on);
+        gfx_text(uis_value(quick_rows[i]), QUICK_VALUE_X, y, 0.7f, on ? 0xFFFFFFFFu : 0xFFC0C0C0u, on);
     }
     if (!quick_n) {
-        gfx_text("Nothing here yet. Press Y on a", QUICK_X + 16.0f, QUICK_TOP, 0.7f, 0xFFD0D0D0u, 1);
-        gfx_text("row in Settings to star it.", QUICK_X + 16.0f, QUICK_TOP + (float)GFX_LINE_H, 0.7f, 0xFFD0D0D0u, 1);
+        gfx_text("Nothing here yet. Press Y on a", QUICK_X + 16.0f, rows_y, 0.7f, 0xFFC0C0C0u, 1);
+        gfx_text("row in Settings to star it.", QUICK_X + 16.0f, rows_y + (float)GFX_LINE_H, 0.7f, 0xFFC0C0C0u, 1);
     }
-    ub_line(quick_n ? "Left/Right: Change  Y: Remove  B: Close" : "B: Close", QUICK_X + 16.0f, quick_height() - 40.0f, 0.7f, 0xFFD0D0D0u);
+    ub_line(quick_n ? "Left/Right: Change  Y: Remove  B: Close" : "B: Close", QUICK_X + 16.0f, rows_y + (float)rows * GFX_LINE_H + 2.0f, 0.7f,
+            0xFFA0A0A0u);
+    gfx_set_on_top(GFX_TOP_NONE);
 }
 
 static void
@@ -2607,28 +2608,12 @@ go_internet(void) {
     }
 }
 
-/* ---- quick settings, the sheet's part ---- */
 static void
 quick_show(void) {
     quick_n = uis_quick(quick_rows);
     quick_sel = 0;
-    quick_t = 0;
     quick_open = 1;
     sound_sfx(BAUDIO_SFX_ENTER);
-}
-
-/* Over the screen that draw_screen() has drawn (the main menu without its bar). */
-static void
-draw_quick_sheet(void) {
-    const float r = 1.0f - (float)quick_t / QUICK_FRAMES, h = quick_height();
-    const float dy = bar_px(screen, 1.0f - r * r * r, h);
-    gfx_set_on_top(GFX_TOP_SHEET);
-    gfx_set_shift_y(dy - h);
-    draw_sheet_ground(h);
-    bscene_draw_panel(&menu.scene, QUICK_X, 26.0f, QUICK_W, h - 32.0f, BMENU_ACCENT_SETTINGS, gfx_sink());
-    draw_quick();
-    draw_bar_at(dy);
-    gfx_set_on_top(GFX_TOP_NONE);
 }
 
 /* Twice a second: the controllers and memory cards that are plugged in, for the visualizers. */
@@ -2665,7 +2650,7 @@ draw_screen(void) {
         if (debug_iso != 2 && debug_iso != 3) {
             bmenu_draw_objects(&menu, ms);
         }
-        if (!quick_open && !quick_t && !(sheet_way && sheet_ready)) { /* else the bar is on the sheet */
+        if (!(sheet_way && sheet_ready)) { /* else the bar is on the sheet */
             update_logo_mode();
             gfx_logo_badge();
         }
@@ -2729,6 +2714,8 @@ draw_frame(void) {
         vs_ground(screen == SCREEN_RADIO && urd_full_screen(), &top, &bottom);
     }
     bscene_set_background_tint(uis_wave_tint());
+    bscene_set_background_recoloured(uis_background_choice() != 0);
+    gfx_set_wave_recolour(uis_background_choice(), bg_palette_recolour);
     gfx_set_dark(uis_dark());
     if (uis_dark() != (menu.scene.header_bar_argb != 0)) { /* the cached header drawing has this in its key */
         menu.scene.header_bar_argb = uis_dark() ? bg_palette_bar_dark() : 0;
@@ -2761,11 +2748,11 @@ draw_frame(void) {
 
     if (screen == SCREEN_INTERNET) {
         draw_sheet();
-    } else if (quick_open || quick_t) {
-        draw_under_sheet(screen);
-        draw_quick_sheet();
     } else {
         draw_screen();
+        if (quick_open) {
+            draw_quick();
+        }
     }
     if (svmu_active() || win_open()) {
         gfx_text_front_only(0);
@@ -4120,7 +4107,7 @@ bench_apply(const bench_cmd* c) {
         char line[64];
         snprintf(line, sizeof(line), "forced back to the main menu from %s", log_label());
         serial_log_block("bench", line);
-        recent_open = options_open = viewmenu_open = viewer_open = quick_open = quick_t = about_open = credits_open = report_page = vmu_menu_open = 0;
+        recent_open = options_open = viewmenu_open = viewer_open = quick_open = about_open = credits_open = report_page = vmu_menu_open = 0;
         if (browse_open) {
             close_browse();
         }
@@ -4405,8 +4392,9 @@ apply_hover(void) {
         return;
     }
     if (quick_open) {
-        const int i = (int)((uy - QUICK_TOP) / (GFX_LINE_H + 4.0f));
-        if (uy >= QUICK_TOP && i < quick_n && i != quick_sel) {
+        const float top = popup_rows_y(quick_n);
+        const int i = (int)((uy - top) / GFX_LINE_H);
+        if (ux >= QUICK_X && ux <= QUICK_X + QUICK_W && uy >= top && i < quick_n && i != quick_sel) {
             end_edit(1);
             quick_sel = i;
             sound_sfx(BAUDIO_SFX_CURSOR);
@@ -4707,7 +4695,6 @@ ui_bios_run(const bios_rom* rom) {
             if (fade_step >= FADE_STEPS) {
                 if (quick_open) {
                     quick_close();
-                    quick_t = 0;
                 }
                 go_internet();
             }
@@ -4822,7 +4809,6 @@ ui_bios_run(const bios_rom* rom) {
             if (screen == SCREEN_INTERNET) {
                 sheet_step();
             }
-            quick_t = quick_open ? (quick_t < QUICK_FRAMES ? quick_t + 1 : QUICK_FRAMES) : quick_t > 0 ? quick_t - 1 : 0;
             if (fade_step < FADE_STEPS) {
                 fade_step++;
             }
