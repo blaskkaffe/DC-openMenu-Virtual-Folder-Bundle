@@ -1,0 +1,557 @@
+--- a/addons/libkosfat/fs_fat.c
++++ b/addons/libkosfat/fs_fat.c
+@@ -816,12 +816,18 @@
+     lent = (fat_longname_t *)dent;
+ 
+     /* We've got our expected long name block... Deal with it. */
+-    fnlen = ((lent->order - 1) & 0x3F) * 13;
++    fnlen = ((lent->order & 0x3F) - 1) * 13;
+ 
+-    /* Build out the filename component we have. */
+-    memcpy(&longname_buf[fnlen], lent->name1, 10);
+-    memcpy(&longname_buf[fnlen + 5], lent->name2, 12);
+-    memcpy(&longname_buf[fnlen + 11], lent->name3, 4);
++    /* A damaged entry: a name has at most 20 blocks. */
++    if(fnlen < 0 || fnlen > 19 * 13)
++        return;
++
++    /* Build out the filename component we have. The last block reaches past the 255 characters a name can have. */
++    memcpy(&longname_buf[fnlen], lent->name1, fnlen + 5 <= 255 ? 10 : (255 - fnlen) * 2);
++    if(fnlen + 5 < 255)
++        memcpy(&longname_buf[fnlen + 5], lent->name2, fnlen + 11 <= 255 ? 12 : (255 - fnlen - 5) * 2);
++    if(fnlen + 11 < 255)
++        memcpy(&longname_buf[fnlen + 11], lent->name3, fnlen + 13 <= 255 ? 4 : (255 - fnlen - 11) * 2);
+ }
+ 
+ static const dirent_t *fs_fat_readdir(void *h) {
+@@ -829,7 +835,7 @@
+     fat_fs_t *fs;
+     uint32_t bs, cl;
+     uint8_t *block;
+-    int err, has_longname = 0;
++    int err, has_longname = 0, skip;
+     fat_dentry_t *dent;
+ 
+     mutex_lock(&fat_mutex);
+@@ -876,8 +882,18 @@
+         dent = (fat_dentry_t *)(block + (fh[fd].ptr & (bs - 1)));
+         fh[fd].ptr += 32;
+ 
+-        /* If this is a long name entry, copy the name out... */
+-        if(FAT_IS_LONG_NAME(dent)) {
++        skip = dent->name[0] == FAT_ENTRY_FREE || FAT_IS_LONG_NAME(dent);
++
++        /* If this is a long name entry, copy the name out... Not of a deleted
++           file: its order is overwritten (0xE5), which lies far outside the
++           buffer, and the next file would get its name. */
++        if(dent->name[0] == FAT_ENTRY_FREE) {
++            if(has_longname)
++                memset(longname_buf, 0, sizeof(uint16_t) * 256);
++
++            has_longname = 0;
++        }
++        else if(FAT_IS_LONG_NAME(dent)) {
+             has_longname = 1;
+             copy_longname(dent);
+         }
+@@ -904,6 +920,7 @@
+                     }
+                     else if(fat_is_eof(fs, cl)) {
+                         /* We've actually hit the end of the directory... */
++                        fh[fd].cluster = 0x0FFFFFF8;
+                         mutex_unlock(&fat_mutex);
+                         return NULL;
+                     }
+@@ -922,9 +939,16 @@
+                     ++fh[fd].cluster;
+                     ++fh[fd].cluster_order;
+                 }
++
++                /* The entries go on in the block/cluster we moved to. */
++                if(!(block = fat_cluster_read(fs, fh[fd].cluster, &err))) {
++                    errno = err;
++                    mutex_unlock(&fat_mutex);
++                    return NULL;
++                }
+             }
+         }
+-    } while(dent->name[0] == FAT_ENTRY_FREE || FAT_IS_LONG_NAME(dent));
++    } while(skip);
+ 
+     /* We now have a dentry to work with... Fill in the static dirent_t. */
+     if(!has_longname)
+@@ -941,6 +965,23 @@
+         fh[fd].dent.size = -1;
+     }
+ 
++    /* That was the last entry of this block/cluster: the next call goes on in
++       the one after it. */
++    if((fh[fd].ptr & (bs - 1)) == 0) {
++        if(fat_fs_type(fs) == FAT_FS_FAT32 || fh[fd].dentry_cluster) {
++            cl = fat_read_fat(fs, fh[fd].cluster, &err);
++            fh[fd].cluster = cl == FAT_INVALID_CLUSTER ? 0x0FFFFFF8 : cl;
++            ++fh[fd].cluster_order;
++        }
++        else if((fh[fd].ptr >> 5) >= fat_rootdir_length(fs)) {
++            fh[fd].cluster = 0x0FFFFFFF;
++        }
++        else {
++            ++fh[fd].cluster;
++            ++fh[fd].cluster_order;
++        }
++    }
++
+     /* We're done. Return the static dirent_t. */
+     mutex_unlock(&fat_mutex);
+     return &fh[fd].dent;
+@@ -1120,6 +1161,7 @@
+ 
+ static int fs_fat_mkdir(vfs_handler_t *vfs, const char *fn) {
+     fs_fat_fs_t *fs = (fs_fat_fs_t *)vfs->privdata;
++    fat_dentry_t ent;
+     int err;
+     uint32_t cl, off, lcl, loff, cl2 = 0;
+     uint8_t *buf = NULL;
+@@ -1140,11 +1182,33 @@
+         return -1;
+     }
+ 
+-    /* Add entries for "." and ".." */
++    /* Add entries for "." and "..". What we got is where the entry in the parent
++       is, not where the new directory is; and adding the entry may have pushed
++       the new directory's cluster out of the cache. */
++    if((err = fat_get_dentry(fs->fs, cl, off, &ent)) < 0) {
++        mutex_unlock(&fat_mutex);
++        errno = -err;
++        return -1;
++    }
++
++    cl = ent.cluster_low | (ent.cluster_high << 16);
++
++    if(!(buf = fat_cluster_read(fs->fs, cl, &err))) {
++        mutex_unlock(&fat_mutex);
++        errno = err;
++        return -1;
++    }
++
++    /* The root directory is 0 here, whatever its cluster is. */
++    if(!fat_find_dentry(fs->fs, "/", &ent, &off, &off, &lcl, &loff) &&
++       cl2 == (ent.cluster_low | ((uint32_t)ent.cluster_high << 16)))
++        cl2 = 0;
++
+     fat_add_raw_dentry((fat_dentry_t *)buf, ".          ", FAT_ATTR_DIRECTORY,
+                        cl);
+     fat_add_raw_dentry((fat_dentry_t *)(buf + sizeof(fat_dentry_t)),
+                        "..         ", FAT_ATTR_DIRECTORY, cl2);
++    fat_cluster_mark_dirty(fs->fs, cl);
+ 
+     /* And we're done... Clean up. */
+     mutex_unlock(&fat_mutex);
+--- a/addons/libkosfat/directory.c
++++ b/addons/libkosfat/directory.c
+@@ -132,96 +132,36 @@
+     return -ENOENT;
+ }
+ 
+-static int read_longname(fat_fs_t *fs, uint32_t *cluster, uint32_t *offset,
+-                         uint32_t max, int32_t *max2) {
+-    int err, done = 0;
+-    uint32_t i, fnlen;
+-    fat_dentry_t *ent;
+-    fat_longname_t *lent;
+-    uint8_t *cl;
+-
+-    ++*offset;
+-
+-    while(!done) {
+-        if(!(cl = fat_cluster_read(fs, *cluster, &err))) {
+-            dbglog(DBG_ERROR, "Error reading directory at cluster %" PRIu32
+-                   ": %s\n", *cluster, strerror(err));
+-            return -EIO;
+-        }
+-
+-        for(i = *offset; i < max; ++i) {
+-            ent = (fat_dentry_t *)(cl + (i << 5));
+-
+-            /* If name[0] is zero, then we've hit the end of the directory. */
+-            if(ent->name[0] == FAT_ENTRY_EOD) {
+-                return -EIO;
+-            }
+-            /* If name[0] == 0xE5, then this entry is empty (but there might
+-               still be additional entries after it). */
+-            else if(ent->name[0] == FAT_ENTRY_FREE) {
+-                return -EIO;
+-            }
+-            /* Non-long name entries in the middle of a long name entry are
+-               bad... */
+-            else if(!FAT_IS_LONG_NAME(ent)) {
+-                return -EIO;
+-            }
+-
+-            lent = (fat_longname_t *)ent;
+-
+-            /* We've got our expected long name block... Deal with it. */
+-            fnlen = ((lent->order - 1) & 0x3F) * 13;
+-
+-            /* Build out the filename component we have. */
+-            memcpy(&longname_buf[fnlen], lent->name1, 10);
+-            memcpy(&longname_buf[fnlen + 5], lent->name2, 12);
+-            memcpy(&longname_buf[fnlen + 11], lent->name3, 4);
+-
+-            /* XXXX: Calculate the checksum here. */
+-
+-            if((lent->order & 0x3F) == 1) {
+-                *offset = i;
+-                return 0;
+-            }
+-        }
+-
+-        if(!(*cluster & 0x80000000)) {
+-            *cluster = fat_read_fat(fs, *cluster, &err);
+-            if(*cluster == 0xFFFFFFFF) {
+-                return -EIO;
+-            }
++/* Copy one block of a long name into buf (256 characters). Returns its number in the name, 0 if it is damaged. */
++static int copy_long_block(const fat_longname_t *lent, uint16_t *buf) {
++    int n = lent->order & 0x3F, i, at;
++    uint8_t part[26];
+ 
+-            if(fat_is_eof(fs, *cluster))
+-                done = 1;
+-
+-            *offset = 0;
+-        }
+-        else {
+-            ++*cluster;
++    if(n < 1 || n > 20)
++        return 0;
+ 
+-            *max2 -= max;
+-            if(*max2 <= 0) {
+-                return -EIO;
+-            }
++    memcpy(part, lent->name1, 10);
++    memcpy(part + 10, lent->name2, 12);
++    memcpy(part + 22, lent->name3, 4);
++
++    /* The last block reaches past the 255 characters a name can have. */
++    for(i = 0, at = (n - 1) * 13; i < 13 && at + i < 255; ++i)
++        buf[at + i] = part[i * 2] | (part[i * 2 + 1] << 8);
+ 
+-            *offset = 0;
+-        }
+-    }
+-
+-    return -EIO;
++    return n;
+ }
+ 
+ static int fat_search_long(fat_fs_t *fs, const char *fn, uint32_t cluster,
+                            fat_dentry_t *rv, uint32_t *rcl, uint32_t *roff,
+                            uint32_t *rlcl, uint32_t *rloff) {
+     uint8_t *cl;
+-    int err, done = 0;
+-    uint32_t i = 0, max, skip = 0;
+-    int32_t max2;
++    int err, n;
++    int want = -1;  /* the block of a long name that has to come next, 0 when the short entry has to, -1 outside of a name */
++    uint32_t i, j = 0, max, lcl = 0, loff = 0;
++    uint8_t cs = 0;
+     fat_dentry_t *ent;
+     fat_longname_t *lent;
+-    size_t l = strlen(fn);
+-    uint32_t fnlen, lcl = 0, loff = 0, cluster2;
++    size_t l;
+ 
+     /* Figure out how many directory entries there are in each cluster/block. */
+     if(fs->sb.fs_type == FAT_FS_FAT32 || !(cluster & 0x80000000)) {
+@@ -229,34 +169,30 @@
+            the root directory on FAT32 (which is the same as a normal
+            directory). We care about the number of entries per cluster. */
+         max = (fs->sb.bytes_per_sector * fs->sb.sectors_per_cluster) >> 5;
+-        max2 = 0xFFFFFFFF;
+     }
+     else {
+         /* We're working with the root directory on FAT12/FAT16, so we need to
+            look at the number of entries per sector. */
+         max = fs->sb.bytes_per_sector >> 5;
+-        max2 = (int32_t)fs->sb.root_dir;
+     }
+ 
+-    fat_utf8_to_ucs2(longname_buf2, (const uint8_t *)fn, 256, l);
++    if(strlen(fn) > 255 ||
++       fat_utf8_to_ucs2(longname_buf2, (const uint8_t *)fn, 256, strlen(fn)) < 0)
++        return -ENOENT;
+ 
+-    while(!done) {
++    l = fat_strlen_ucs2(longname_buf2);
++    fat_ucs2_tolower(longname_buf2, l);
++
++    for(;;) {
+         if(!(cl = fat_cluster_read(fs, cluster, &err))) {
+             dbglog(DBG_ERROR, "Error reading directory at cluster %" PRIu32
+                    ": %s\n", cluster, strerror(err));
+             return -EIO;
+         }
+ 
+-        for(; i < max && !done; ++i) {
+-            cluster2 = cluster;
++        for(i = 0; i < max; ++i, ++j) {
+             ent = (fat_dentry_t *)(cl + (i << 5));
+ 
+-            /* Are we skipping this entry? */
+-            if(skip) {
+-                --skip;
+-                continue;
+-            }
+-
+             /* If name[0] is zero, then we've hit the end of the directory. */
+             if(ent->name[0] == FAT_ENTRY_EOD) {
+                 return -ENOENT;
+@@ -264,129 +200,43 @@
+             /* If name[0] == 0xE5, then this entry is empty (but there might
+                still be additional entries after it). */
+             else if(ent->name[0] == FAT_ENTRY_FREE) {
+-                continue;
+-            }
+-            /* Ignore entries that aren't long name entries... */
+-            else if(!FAT_IS_LONG_NAME(ent)) {
+-                continue;
+-            }
+-
+-            lent = (fat_longname_t *)ent;
+-
+-            /* We've got a long name entry, see if we even care about it (i.e,
+-               if the length is feasible and if the entry is sane). */
+-            if(!(lent->order & FAT_ORDER_LAST))
+-                continue;
+-
+-            fnlen = (lent->order & 0x3F) * 13;
+-            if(l > fnlen) {
+-                skip = (lent->order & 0x3F);
+-                continue;
+-            }
+-
+-            /* Build out the filename component we have. */
+-            fnlen -= 13;
+-            memcpy(&longname_buf[fnlen], lent->name1, 10);
+-            memcpy(&longname_buf[fnlen + 5], lent->name2, 12);
+-            memcpy(&longname_buf[fnlen + 11], lent->name3, 4);
+-            longname_buf[fnlen + 13] = 0;
+-
+-            /* XXXX: Calculate the checksum here. */
+-
+-            /* Now, is the filename length *actually* right? */
+-            fnlen += fat_strlen_ucs2(longname_buf + fnlen);
+-            if(l != fnlen) {
+-                skip = (lent->order & 0x3F);
+-                continue;
+-            }
+-
+-            lcl = cluster;
+-            loff = i << 5;
+-
+-            /* Is this the only long name entry needed? */
+-            if(lent->order != 0x41) {
+-                if(read_longname(fs, &cluster, &i, max, &max2))
+-                    return -EIO;
++                want = -1;
+             }
++            else if(FAT_IS_LONG_NAME(ent)) {
++                lent = (fat_longname_t *)ent;
+ 
+-            fat_ucs2_tolower(longname_buf, fnlen);
+-            fat_ucs2_tolower(longname_buf2, fnlen);
+-
+-            if(!memcmp(longname_buf, longname_buf2, fnlen * sizeof(uint16_t))) {
+-                /* The next entry should be the dentry we want (that is to say,
+-                   the short name entry for this long name). */
+-                if(i < max) {
+-                    if(cluster != cluster2) {
+-                        if(!(cl = fat_cluster_read(fs, cluster, &err))) {
+-                            dbglog(DBG_ERROR, "Error reading directory at "
+-                                   "cluster %" PRIu32 ": %s\n", cluster,
+-                                   strerror(err));
+-                            return -EIO;
+-                        }
+-                    }
+-
+-                    ent = (fat_dentry_t *)(cl + ((i + 1) << 5));
+-
+-                    /* Make sure we got a valid short entry... */
+-                    if(ent->name[0] == FAT_ENTRY_EOD ||
+-                       ent->name[0] == FAT_ENTRY_FREE) {
+-                        return -ENOENT;
+-                    }
+-
+-                    *rv = *ent;
+-                    *rcl = cluster;
+-                    *roff = ((i + 1) << 5);
+-                    *rlcl = lcl;
+-                    *rloff = loff;
+-
+-                    return 0;
++                if(lent->order & FAT_ORDER_LAST) {
++                    memset(longname_buf, 0, sizeof(longname_buf));
++                    want = lent->order & 0x3F;
++                    cs = lent->checksum;
++                    lcl = cluster;
++                    loff = i << 5;
+                 }
+-                else {
+-                    /* Ugh. The short entry is in another cluster, so read it
+-                       in to return it. */
+-                    if(!(cluster & 0x80000000)) {
+-                        cluster = fat_read_fat(fs, cluster, &err);
+-                        if(cluster == 0xFFFFFFFF)
+-                            return -err;
+-
+-                        if(fat_is_eof(fs, cluster))
+-                            return -EIO;
+-                    }
+-                    else {
+-                        ++cluster;
+-                        max2 -= max;
+-
+-                        if(max2 <= 0)
+-                            return -EIO;
+-                    }
+ 
+-                    if(!(cl = fat_cluster_read(fs, cluster, &err))) {
+-                        dbglog(DBG_ERROR, "Error reading directory at cluster %"
+-                               PRIu32 ": %s\n", cluster, strerror(err));
+-                        return -EIO;
+-                    }
+-
+-                    ent = (fat_dentry_t *)cl;
+-
+-                    /* Make sure we got a valid short entry... */
+-                    if(ent->name[0] == FAT_ENTRY_EOD ||
+-                       ent->name[0] == FAT_ENTRY_FREE) {
+-                        return -ENOENT;
+-                    }
+-
+-                    *rv = *ent;
+-                    *rcl = cluster;
+-                    *roff = 0;
+-                    *rlcl = lcl;
+-                    *rloff = loff;
+-                    return 0;
++                if(want < 1 || lent->checksum != cs)
++                    want = -1;
++                else {
++                    n = copy_long_block(lent, longname_buf);
++                    want = n == want ? want - 1 : -1;
+                 }
+             }
+             else {
+-                skip = 1;
++                /* The short entry the name belongs to. */
++                if(want == 0 && cs == fat_shortname_checksum((char *)ent->name) &&
++                   fat_strlen_ucs2(longname_buf) == l) {
++                    fat_ucs2_tolower(longname_buf, l);
+ 
+-                if(cluster2 != cluster)
+-                    break;
++                    if(!memcmp(longname_buf, longname_buf2, l * sizeof(uint16_t))) {
++                        *rv = *ent;
++                        *rcl = cluster;
++                        *roff = i << 5;
++                        *rlcl = lcl;
++                        *rloff = loff;
++                        return 0;
++                    }
++                }
++
++                want = -1;
+             }
+         }
+ 
+@@ -396,18 +246,18 @@
+                 return -err;
+ 
+             if(fat_is_eof(fs, cluster))
+-                done = 1;
++                return -ENOENT;
++
++            if(j >= FAT_MAX_DIR_ENTRIES)
++                return -EIO;
+         }
+         else {
+             ++cluster;
+-            max2 -= max;
+ 
+-            if(max2 <= 0)
+-                done = 1;
++            if(j >= fs->sb.root_dir)
++                return -ENOENT;
+         }
+     }
+-
+-    return -ENOENT;
+ }
+ 
+ static void normalize_shortname(const char *fn, char out[11]) {
+@@ -875,8 +725,9 @@
+                 }
+ 
+                 /* Do we have enough space left in this cluster to store the
+-                   entire dentry (long and short)? */
+-                if(max - i - ct >= num || (cluster & 0x80000000)) {
++                   entire dentry (long and short), counting the free entries
++                   right before this one, and one more for the end? */
++                if(max - i + ct - 1 > num || (cluster & 0x80000000)) {
+                     if(ct == 1) {
+                         *rv = ent;
+                         *rcl = cluster;
+@@ -899,6 +750,23 @@
+                         soff = i << 5;
+                     }
+ 
++                    /* The new cluster goes after this one. If there is one
++                       already, that's where the entry goes on. */
++                    old = cluster;
++                    j = fat_read_fat(fs, old, &err);
++                    if(j == 0xFFFFFFFF)
++                        return -err;
++
++                    if(!fat_is_eof(fs, j)) {
++                        if(!fat_cluster_clear(fs, j, &err))
++                            return -err;
++
++                        *rv = sent;
++                        *rcl = scl;
++                        *roff = soff;
++                        return 0;
++                    }
++
+                     goto alloc_another;
+                 }
+             }
+@@ -961,7 +829,7 @@
+         dbglog(DBG_ERROR, "Error allocating directory cluster: %s\n",
+                strerror(err));
+         *rv = NULL;
+-        return err;
++        return -err;
+     }
+ 
+     /* Update the FAT chain. */
+@@ -970,7 +838,7 @@
+                strerror(err));
+         fat_write_fat(fs, j, 0);
+         *rv = NULL;
+-        return -err;
++        return err;
+     }
+ 
+     /* Clear the new block and return a pointer to the beginning of it. */
+@@ -981,7 +849,7 @@
+         /* This will get properly truncated for FAT12/FAT16. */
+         fat_write_fat(fs, old, 0x0FFFFFFF);
+         *rv = NULL;
+-        return err;
++        return -err;
+     }
+ 
+     if(ct == 0) {

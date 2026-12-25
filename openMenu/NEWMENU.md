@@ -341,6 +341,11 @@ memory card the SD card is the last row.
   with X on the card, "Load a Serial VMU save".) Single saves can be deleted.
 - `vmu_files.c` takes `VF_SD` where it takes a card's slot, so the File screen's reader thread, commands and checks are the same.
 
+KallistiOS 2.2.2's FAT driver could not be trusted with this (`docker/kos_patch/libkosfat_longnames.patch`, found with `tools/kosfat_test`): in a
+folder larger than one cluster, files with long names were not found any more, listing went round in the first cluster, a new cluster could be
+hung in the place of another one (its files gone), and a deleted long name was copied outside of its buffer. `tools/kosfat_test/run.sh` makes
+12000 random files on four kinds of cards and lets `fsck` look at them.
+
 ## Serial VMU saves (decision needed)
 
 Leaning (not decided): loading a game's VMU stays in the games picker, as in Derek's fork (compatible, easy to use); the File menu does not
