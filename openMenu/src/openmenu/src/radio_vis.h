@@ -15,6 +15,7 @@
 
 int rv_count(void);
 const char* rv_name(int which);
+int rv_is_blob(int which); /* one with the blob in the middle of the screen (the Water ones) */
 void rv_start(int which);
 /* What the running one wants of the BIOS's background behind it: how far the camera has gone over the water (0 as in the menu, 1 looking
  * straight down on it), and how much of the clouds and of the water there is. */

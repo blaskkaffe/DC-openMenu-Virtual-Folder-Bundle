@@ -1904,6 +1904,11 @@ rv_count(void) {
     return COUNT;
 }
 
+int
+rv_is_blob(int which) {
+    return which >= 0 && which < COUNT && all[which].draw == d_flow_blue && all[which].step != flow_water_step && all[which].step != flow_tunnel_step;
+}
+
 const char*
 rv_name(int which) {
     return which >= 0 && which < COUNT ? all[which].name : "";

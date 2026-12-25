@@ -1004,6 +1004,25 @@ draw_vis(void) {
     }
 }
 
+/* The CD in the middle: not while music plays and the visualizer has its blob there (the owner may not want it at all any more: DISC_NEVER 1 then).
+ * It gets small and goes, and comes back the same way. */
+#define DISC_NEVER 0
+static float disc_in = 1.0f;
+
+static void
+draw_disc(const bvm_obj* o, const bscene_sink* sink) {
+    const int gone = DISC_NEVER || (playing && rv_is_blob(vs_which()));
+    disc_in += gone ? -1.0f / 24.0f : 1.0f / 24.0f;
+    disc_in = disc_in < 0.0f ? 0.0f : disc_in > 1.0f ? 1.0f : disc_in;
+    if (disc_in > 0.0f) {
+        bvm_obj d = *o;
+        if (disc_in < 1.0f) {
+            d.model_scale = (o->model_scale > 0.0f ? o->model_scale : 1.0f) * disc_in * disc_in * (3.0f - 2.0f * disc_in);
+        }
+        bscene_draw_object(&menu->scene, &d, sink);
+    }
+}
+
 void
 urd_draw(void) {
     if (vis_on) {
@@ -1029,6 +1048,10 @@ urd_draw(void) {
                 up.model = up.texlist = (uint16_t)(0x15 + (station + 1) / 100 % 10);
                 bscene_draw_object(&menu->scene, &up, sink);
             }
+            continue;
+        }
+        if (o->id == ID_DISC) {
+            draw_disc(o, sink);
             continue;
         }
         bscene_draw_object(&menu->scene, o, sink);
