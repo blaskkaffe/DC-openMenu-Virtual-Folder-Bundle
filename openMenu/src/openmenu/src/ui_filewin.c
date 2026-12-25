@@ -148,7 +148,7 @@ draw_cards(bfs* fs, const bfs_window* w, bscene* s, uint32_t accent, const char*
         }
         up_text(slot_name(i, slot), b.tx, y + 5.0f, ink, 40.0f);
         if (c->status == BFS_CARD_READY) {
-            up_gauge(b.tx + 44.0f, y + 12.0f, GAUGE_W, c->total_blocks, c->total_blocks - c->free_blocks, ok ? c->free_blocks - after : 0);
+            up_gauge(s, b.tx + 44.0f, y + 18.0f, GAUGE_W, c->total_blocks, c->total_blocks - c->free_blocks, ok ? c->free_blocks - after : 0);
         }
         if (ok) {
             snprintf(note, sizeof(note), "%d -> %d free", c->free_blocks, after);
@@ -201,7 +201,7 @@ ufw_draw(bfs* fs, bscene* s) {
             snprintf(right, sizeof(right), c->nfiles == 1 ? "%d file" : "%d files", c->nfiles);
             up_frame(s, &b, accent, title, c->status == BFS_CARD_READY ? right : "not formatted", "A: Choose  B: Back");
             if (c->status == BFS_CARD_READY) {
-                up_gauge(b.tx, b.rows_y + 7.0f, GAUGE_W, c->total_blocks, c->total_blocks - c->free_blocks, 0);
+                up_gauge(s, b.tx, b.rows_y + 13.0f, GAUGE_W, c->total_blocks, c->total_blocks - c->free_blocks, 0);
                 snprintf(line, sizeof(line), "%d of %d blocks free", c->free_blocks, c->total_blocks);
                 up_text(line, b.tx + GAUGE_W + 16.0f, b.rows_y, UP_SOFT, 260.0f);
             }
@@ -217,7 +217,7 @@ ufw_draw(bfs* fs, bscene* s) {
             draw_save(fs, &w, &b, b.rows_y);
             const float y = b.rows_y + SAVE_H;
             up_text(slot, b.tx, y, UP_SOFT, 40.0f);
-            up_gauge(b.tx + 44.0f, y + 7.0f, GAUGE_W, c->total_blocks, c->total_blocks - c->free_blocks - w.blocks, w.blocks);
+            up_gauge(s, b.tx + 44.0f, y + 13.0f, GAUGE_W, c->total_blocks, c->total_blocks - c->free_blocks - w.blocks, w.blocks);
             snprintf(line, sizeof(line), "%d -> %d free", c->free_blocks, c->free_blocks + w.blocks);
             up_text(line, b.tx + b.tw - (float)gfx_text_width(line), y, UP_SOFT, 240.0f);
             row(fs, &w, &b, 0, y + 38.0f, w.nfiles > 1 ? "No, keep them" : "No, keep it", 0);
@@ -272,7 +272,7 @@ ufw_draw(bfs* fs, bscene* s) {
             up_frame(s, &b, accent, title, right, NULL);
             char name[64];
             up_text(f >= 0 && f < c->nfiles ? save_title(&c->files[f], name, sizeof(name)) : "", b.tx, b.rows_y, UP_INK, b.tw);
-            up_gauge(b.tx, b.rows_y + 32.0f, b.tw, 1000, 0, fs->op.progress);
+            up_progress(s, b.tx, b.rows_y + 38.0f, b.tw, fs->op.progress);
             up_text("Leave both cards plugged in", b.tx, b.rows_y + 52.0f, UP_FAINT, b.tw);
             break;
         }

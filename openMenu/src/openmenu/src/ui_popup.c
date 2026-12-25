@@ -116,39 +116,26 @@ arrow(float x, float cy, float way) {
     gfx_sink()->strip(gfx_sink()->user, v, 3, none);
 }
 
-/* A tube: dark at its edges, bright in the middle. */
-static void
-tube(float x, float y, float w, float h, float z, uint32_t edge, uint32_t mid) {
-    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
-    for (int half = 0; half < 2; half++) {
-        bscene_vtx v[4];
-        memset(v, 0, sizeof(v));
-        for (int i = 0; i < 4; i++) {
-            const int low = i >> 1;
-            v[i].x = i & 1 ? x + w : x;
-            v[i].y = y + h * 0.5f * (float)(half + low);
-            v[i].invw = z;
-            v[i].argb = half + low == 1 ? mid : edge;
-        }
-        gfx_sink()->strip(gfx_sink()->user, v, 4, none);
-    }
-}
+/* The nearness of the BIOS's 3D parts in a popup: between the popup's bars and its text (the panel's own 1/w is about 1/336). */
+#define NEAR_3D 226.0f
 
 void
-up_gauge(float x, float y, float w, int total, int used, int part) {
+up_gauge(bscene* s, float x, float cy, float w, int total, int used, int part) {
     if (total <= 0) {
         return;
     }
     used = used < 0 ? 0 : used > total ? total : used;
     part = part < 0 ? 0 : used + part > total ? total - used : part;
-    const float a = floorf(w * (float)used / (float)total), b = floorf(w * (float)(used + part) / (float)total);
-    gfx_rect(x, y + 1.0f, w, 10.0f, BAR_Z + 0.005f, 0xFF80B0B0u);
-    if (used) {
-        tube(x, y, a, 12.0f, BAR_Z + 0.01f, 0xFF940537u, 0xFFB00942u);
-    }
+    const float a = (float)used / (float)total, b = (float)(used + part) / (float)total;
+    bscene_draw_gauge(s, x, cy, w, 0.0f, a, 1, 0, NEAR_3D, gfx_sink());
     if (part) {
-        tube(x + a, y, b - a, 12.0f, BAR_Z + 0.01f, 0xFFA89A10u, 0xFFE0D030u);
+        bscene_draw_gauge(s, x, cy, w, a, b, 0, 0xFFFFE000u, NEAR_3D, gfx_sink());
     }
+}
+
+void
+up_progress(bscene* s, float x, float cy, float w, int progress) {
+    bscene_draw_progress(s, x, cy, w, progress, NEAR_3D, gfx_sink());
 }
 
 void

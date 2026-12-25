@@ -59,9 +59,11 @@ void up_row(const up_box* b, float y, const char* label, const char* value, int 
 void up_scroll(const up_box* b, int first, int shown, int total, float h);
 /* `text` cut to `most` pixels with "..". */
 void up_text(const char* text, float x, float y, uint32_t ink, float most);
-/* A gauge as on the card plate of the BIOS's File screen, 12 px high: `used` of `total` as the red tube, then `part` more in yellow, on the
- * pale trough. */
-void up_gauge(float x, float y, float w, int total, int used, int part);
+/* The BIOS's own gauge (the model on the card plate of the File screen), 12 px high, its middle at cy: `used` of `total` in its red, then
+ * `part` more in yellow. */
+void up_gauge(bscene* s, float x, float cy, float w, int total, int used, int part);
+/* The glowing bar of the BIOS's copy box, 19 px high; progress 0..1000. */
+void up_progress(bscene* s, float x, float cy, float w, int progress);
 /* A small green arrow as the BIOS's, its point at y; way -1 points up, 1 down. */
 void up_arrow(float cx, float y, int way);
 /* ---- for the pages (not popups): text at UP_PAGE_Z, bars behind it ---- */

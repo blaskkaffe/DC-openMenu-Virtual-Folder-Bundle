@@ -103,7 +103,8 @@ typedef struct bscene {
     /* window panel mode (see bscene_draw_panel): the four corners of model 39 are moved apart */
     int panel_on;
     float panel_fx, panel_fy;
-    /* fit modes (see bscene_draw_plate / bscene_draw_frame): 1 = the memory card plate (model 18), 2 = the card grid's frame (model 15) */
+    /* fit modes (see bscene_draw_plate / bscene_draw_frame): 1 = the memory card plate (model 18), 2 = the card grid's frame (model 15),
+     * 3 = the plate's gauge (model 18, nodes 1 and 2) */
     int fit_kind;
     float fit_p[6];
     uint32_t panel_accent;
@@ -153,6 +154,12 @@ void bscene_draw_panel_z(bscene* s, float x, float y, float w, float h, uint32_t
 /* The File screen's blue memory card plate (model 18, node 0 only: no free-blocks bar) fitted to the pixel rectangle x, y, w, h by moving its
  * corners apart, so the rim, bevel and translucency are the BIOS's own at any size. `z` is the (negative) view depth it is drawn at. */
 void bscene_draw_plate(bscene* s, float x, float y, float w, float h, float z, const bscene_sink* sink);
+/* The free-blocks gauge of that plate (its trough, node 1, and the round bar in it, node 2, lit as the BIOS lights them), `w` pixels wide from
+ * x, its middle at cy; it is about 12 px high as there. from..to (0..1): what the bar covers. trough 0: only the bar. argb: the bar's colour,
+ * 0 the BIOS's red. near multiplies 1/w (the depth), for a gauge in front of flat things. */
+void bscene_draw_gauge(bscene* s, float x, float cy, float w, float from, float to, int trough, uint32_t argb, float near, const bscene_sink* sink);
+/* The glowing bar of the BIOS's copy box (script 0x3B: a grid mesh with moving colours), in the width w from x; progress 0..1000. */
+void bscene_draw_progress(bscene* s, float x, float cy, float w, int progress, float near, const bscene_sink* sink);
 /* The File screen's card grid frame (model 15, body only: no A to D tabs) fitted to the pixel rectangle x, y, w, h; its two groove lines
  * enclose the band row_y .. row_y + row_h (pixels). */
 void bscene_draw_frame(bscene* s, float x, float y, float w, float h, float row_y, float row_h, float z, const bscene_sink* sink);

@@ -513,6 +513,75 @@ bscene_draw_plate(bscene* s, float x, float y, float w, float h, float z, const 
     s->fit_kind = 0;
 }
 
+#define GAUGE_MODEL 18
+#define GAUGE_SCALE 1.274f /* the trough's own x scale; the bar hangs on it */
+
+void
+bscene_draw_gauge(bscene* s, float x, float cy, float w, float from, float to, int trough, uint32_t argb, float near, const bscene_sink* sink) {
+    const float z = BSCENE_PANEL_Z, upp = -z / 4000.0f;
+    nj_node* bar = bscene_node(s, GAUGE_MODEL, 2);
+    if (!bar) {
+        return;
+    }
+    const uint32_t eval = bar->eval; /* the plate's own bar is scaled to its card (fx_plate): here the vertices are moved instead */
+    const float scl = bar->scl.x;
+    bar->scl.x = 1.0f;
+    bvm_obj o;
+    memset(&o, 0, sizeof(o));
+    o.active = 1;
+    o.flags = BVM_F_MODEL;
+    o.model = GAUGE_MODEL;
+    o.depth_mul = near;
+    o.pos[0] = (x + w / 2.0f - 320.0f) * upp;
+    o.pos[1] = (240.0f - cy) * upp - 0.123f * FIT_SCALE; /* the gauge's middle in the model */
+    o.pos[2] = z;
+    o.scale_tw[0].cur = o.scale_tw[1].cur = o.scale_tw[2].cur = FIT_SCALE;
+    s->fit_kind = 3;
+    s->fit_p[0] = w * upp / FIT_SCALE / GAUGE_SCALE; /* the whole width in the trough's units */
+    s->fit_p[1] = from;
+    s->fit_p[2] = to;
+    s->fit_p[3] = trough ? 1.0f : 0.0f;
+    const int ovr_n = s->ovr_n;
+    if (argb && s->ovr_n < BSCENE_OVR_MAX) {
+        s->ovr[s->ovr_n].model = GAUGE_MODEL;
+        s->ovr[s->ovr_n].node = 2;
+        s->ovr[s->ovr_n].poly = 0;
+        s->ovr[s->ovr_n].argb = argb;
+        s->ovr[s->ovr_n].lit = 1;
+        s->ovr_n++;
+    }
+    const unsigned saved = s->parts;
+    s->parts = BSCENE_PART_MODEL;
+    bscene_draw_object(s, &o, sink);
+    s->parts = saved;
+    s->ovr_n = ovr_n;
+    s->fit_kind = 0;
+    s->fit_p[2] = s->fit_p[3] = 0.0f;
+    bar->scl.x = scl;
+    bar->eval = eval;
+}
+
+void
+bscene_draw_progress(bscene* s, float x, float cy, float w, int progress, float near, const bscene_sink* sink) {
+    const float z = -331.25f, upp = -z / 4000.0f; /* the depth and the mesh of script 0x3B */
+    bvm_obj o;
+    memset(&o, 0, sizeof(o));
+    o.active = 1;
+    o.mesh_cols = 16, o.mesh_rows = 4, o.mesh_cw = 16, o.mesh_ch = 4, o.mesh_mode = 5, o.mesh_tex = 0xC;
+    o.var[0] = progress * 0xF00 / 1000;
+    o.depth_mul = near;
+    /* column 0 stays clear and fades into the first: most of that is let into w */
+    o.scale_tw[0].cur = w * upp / (15.6f * 1.6f);
+    o.scale_tw[1].cur = o.scale_tw[2].cur = 1.0f;
+    o.pos[0] = (x + w / 2.0f - 320.0f) * upp - 0.32f * o.scale_tw[0].cur;
+    o.pos[1] = (240.0f - cy) * upp;
+    o.pos[2] = z;
+    const unsigned saved = s->parts;
+    s->parts = BSCENE_PART_MODEL;
+    bscene_draw_object(s, &o, sink);
+    s->parts = saved;
+}
+
 void
 bscene_draw_frame(bscene* s, float x, float y, float w, float h, float row_y, float row_h, float z, const bscene_sink* sink) {
     const float upp = -z / 4000.0f, pxu = FIT_SCALE / upp;
@@ -646,6 +715,9 @@ draw_grid_mesh(const bvm_obj* o, const nj_mat4* m, const float* offs, const bsce
                          0.0f};
             bscene_vtx* x = &vt[i][j];
             ok[i][j] = bscene_project(nj_mat_apply(m, p), &x->x, &x->y, &x->invw);
+            if (o->depth_mul > 0.0f) {
+                x->invw *= o->depth_mul;
+            }
             mesh_seed = mesh_seed * 1103515245u + 12345u;
             x->u = (float)((mesh_seed >> 16) & 0x7FFF) / 32768.0f * 0.1953f;
             mesh_seed = mesh_seed * 1103515245u + 12345u;
@@ -741,6 +813,9 @@ transform_mesh(const bscene* s, const nj_mesh* mesh, const nj_mat4* m) {
             if (s->fit_kind == 1 && mesh->nverts == 24) { /* the plate: its four corners apart (centre at y = -1.5) */
                 src.x += src.x > 0.0f ? s->fit_p[0] : -s->fit_p[0];
                 src.y += src.y > -1.5f ? s->fit_p[1] : -s->fit_p[1];
+            } else if (s->fit_kind == 3) { /* the gauge: the trough as wide as asked, the bar over its part of it */
+                src.x = mesh->nverts == 4 ? src.x / 5.0f * s->fit_p[0]
+                                          : 2.56016f - s->fit_p[0] / 2.0f + (s->fit_p[1] + (src.x > 1.0f ? s->fit_p[2] - s->fit_p[1] : 0.0f)) * s->fit_p[0];
             } else if (s->fit_kind == 2 && mesh->nverts == 104) {
                 /* the frame: the bottom tabs are flattened into the straight edge, the top and bottom corners move apart rigidly and
                  * the two groove lines (y 12.5 / 13.0 and 15.75 / 16.25) go to the borders of the selected row */
@@ -984,7 +1059,10 @@ draw_model(bscene* s, const bvm_obj* o, const nj_mat4* obj_m, const float* offs,
     s->invw_mul = o->depth_mul > 0.0f ? o->depth_mul : 1.0f;
     for (int n = 0; n < obj->count; n++) {
         const nj_mesh* mesh = obj->nodes[n].mesh;
-        if (!mesh || (obj->nodes[n].eval & NJ_EVAL_HIDE) || (s->fit_kind && n > 0)) {
+        if (!mesh || (obj->nodes[n].eval & NJ_EVAL_HIDE) || (s->fit_kind && s->fit_kind != 3 && n > 0)) {
+            continue;
+        }
+        if (s->fit_kind == 3 && (n == 0 || (n == 1 && s->fit_p[3] == 0.0f) || (n == 2 && s->fit_p[2] <= s->fit_p[1]))) {
             continue;
         }
         nj_mat4 m;
