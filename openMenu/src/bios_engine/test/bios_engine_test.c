@@ -829,14 +829,25 @@ test_pad_kind(void) {
     }
 }
 
-/* The File screen with its windows drawn by the app: copying to a card chosen in a window, over a file of the same name; delete. */
-/* The devices above the cards: a model for each kind there is one for, whole and of the size of the controller's place. */
+static float box_x, box_top; /* how far a drawn model reaches to a side and up, from its place */
+static void
+box_tri(void* user, const bscene_vtx* v, bscene_texref tex) {
+    (void)user, (void)tex;
+    for (int i = 0; i < 3; i++) {
+        const float x = fabsf(v[i].x - 320.0f), y = 240.0f - v[i].y;
+        box_x = x > box_x ? x : box_x;
+        box_top = y > box_top ? y : box_top;
+    }
+}
+
+/* The devices above the cards: a model for each kind there is one for, whole and no larger than the controller. */
 static void
 test_pad_models(const bios_rom* rom) {
     static const char* const names[] = {"Emulated Dreamcast Mouse", "Emulated Dreamcast Keyboard", "Dreamcast Gun", "Dreamcast Fishing Controller", "Maracas Controller",
                                         "Racing Controller", "ASCII STICK", "Twin Stick", "TAITO 001 Controller", "ASCII MISSION STICK"};
     static bmenu m;
     static bfs fs;
+    bmenu_init(&m, rom, NULL);
     for (int i = 0; i < 10; i++) {
         char kind[PAD_KIND_MAX];
         const int id = pad_kind_model(pad_kind_name(0x01000000u, names[i], kind));
@@ -856,7 +867,15 @@ test_pad_models(const bios_rom* rom) {
         }
         CHECK(ok && tris > 200 && tris <= 620);
         nj_object_free(&o);
+        /* on the screen: the ROM's controller is 38.5 pixels to a side and 36 up, a unit is 11.9 */
+        const float turn[3] = {0.0f, 0.0f, 0.0f};
+        bscene_sink box = {0};
+        box.triangle = box_tri;
+        box_x = box_top = 0.0f;
+        bscene_draw_model(&m.scene, id, 320.0f, 240.0f, 1.0f, turn, &box);
+        CHECK(box_x > 15.0f && box_x <= 38.8f && box_top + up * 11.9f <= 36.5f);
     }
+    bmenu_free(&m);
     CHECK(pad_kind_model(NULL) == 0 && pad_kind_model("Panther") == 0 && bmodel_pad_lift(0) == 0.0f);
     bmenu_init(&m, rom, NULL);
     memset(fsc_cards, 0, sizeof(fsc_cards));

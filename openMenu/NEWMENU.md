@@ -329,8 +329,9 @@ model (the owner's, `tools/peripherals/*.obj`, turned into tables by `tools/gen_
 BIOS controller's. A device there is no model for is a controller with the pill that names it. The standard controller stays the BIOS's
 (model 17); `gamepad.obj` is not used. Colours: one for one thing, the
 controller's where it has a close one (`gen_pads.py`, `SAME`; it stops when a name has two colours). The size is built into the models
-(`pad_scale`): the BIOS's light counts an object's scale, a model drawn smaller comes out darker. Sizes: the mouse as large as it is beside the controller, the others larger than the
-controller but not to scale (a keyboard is 2.4 times as wide), a column has room for 7.8 x 6 units. Triangles: the BIOS's controller here has 314, the
+(`pad_scale`): the BIOS's light counts an object's scale, a model drawn smaller comes out darker. Sizes: no device
+is wider or reaches higher than the controller (77 x 71 pixels, the ports are 100 apart), so two keyboards side by side stay apart, also with one
+selected; the mouse has its real size beside it. Triangles: the BIOS's controller here has 314, the
 main menu's 486, these 207 (mouse) to 620 (keyboard).
 
 ## The serial SD card in File (2026-12-25)

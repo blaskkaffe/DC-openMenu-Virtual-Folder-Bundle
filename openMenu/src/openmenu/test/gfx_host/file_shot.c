@@ -84,8 +84,8 @@ main(int argc, char** argv) {
     bfs_open(&fs);
     go(40, 0);
     shot(d, "g0_grid");
-    static const char* const devs[] = {"mouse", "keyboard", "gun", "fishing", "maracas", "wheel", "arcade", "twin stick", "train", "flight stick", "mouse", "arcade"};
-    for (int k = 0; k < 12; k += 3) { /* the devices, the standard controller at A */
+    static const char* const devs[] = {"mouse", "keyboard", "gun", "fishing", "maracas", "wheel", "arcade", "twin stick", "train", "flight stick", "mouse", "arcade", "keyboard", "keyboard", "keyboard"};
+    for (int k = 0; k < 15; k += 3) { /* the devices, the standard controller at A */
         char kind[PAD_KIND_MAX], name[8];
         fs.ports = 15;
         for (int i = 0; i < 3; i++) {
@@ -93,10 +93,10 @@ main(int argc, char** argv) {
             bfs_set_pad_model(&fs, i + 1, pad_kind_model(kind));
         }
         go(3, 0);
-        snprintf(name, sizeof(name), "p%d", k == 9 ? 4 : k / 3);
+        snprintf(name, sizeof(name), "p%d", k >= 9 ? k / 3 + 1 : k / 3);
         shot(d, name);
-        if (k == 0) {
-            keys("URR"), shot(d, "p3_selected"), keys("LLD");
+        if (k == 0 || k == 12) {
+            keys("URR"), shot(d, k ? "p6_selected" : "p3_selected"), keys("LLD");
         }
     }
     fs.ports = 1;

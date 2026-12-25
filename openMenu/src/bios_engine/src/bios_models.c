@@ -884,9 +884,9 @@ typedef struct {
  * the devices are to have the controller's white. */
 static float
 pad_scale(int id) {
-    /* The ROM's controller is 6.5 units for its 155 mm. The mouse has its real size beside it. The others are up to 370 mm (keyboard): they are
-     * drawn larger than the controller, but not as much as they are (about with the root), and a column of the grid takes 7.8 x 6 units. */
-    static const float scale[BMODEL_PAD_FLIGHT - BMODEL_PAD_MOUSE + 1] = {0.50f, 0.75f, 0.80f, 0.67f, 0.64f, 0.56f, 0.72f, 0.75f, 0.73f, 0.72f};
+    /* The controller (6.5 units for its 155 mm) is the largest: no device is wider or reaches higher on the screen (77 x 71 pixels, the ports are
+     * 100 apart), so that any two are clear of each other, also when one is selected and 1.2 times as large. The mouse has its real size. */
+    static const float scale[BMODEL_PAD_FLIGHT - BMODEL_PAD_MOUSE + 1] = {0.50f, 0.62f, 0.71f, 0.62f, 0.59f, 0.51f, 0.62f, 0.62f, 0.61f, 0.62f};
     return id >= BMODEL_PAD_MOUSE && id <= BMODEL_PAD_FLIGHT ? scale[id - BMODEL_PAD_MOUSE] : 1.0f;
 }
 
