@@ -2128,9 +2128,10 @@ typedef struct {
 static struct {
     int phase; /* 0 waiting, 1 dimming to 140, 2 holding, 3 dimming to 220, 4 lights, 5 waking */
     int var0, wait;
+    int held; /* frames left in which the button that started it (ss_start) may still be down: not an input that wakes it */
     uint32_t seed;
     ss_ball ball[6];
-} ss = {0, 0, -1, 1, {{{0}}}};
+} ss = {0, 0, -1, 0, 1, {{{0}}}};
 
 static int
 ss_rand(void) { /* the BIOS's rand (0x8C0297E0) */
@@ -2193,6 +2194,10 @@ ss_step(int input) {
         minutes = np_saver_minutes();
         ss.wait = ss_delay();
     }
+    if (ss.held) {
+        ss.held = input ? ss.held - 1 : 0;
+        input = 0;
+    }
     if (ss.phase == 5) { /* waking: the BIOS ignores the pad meanwhile */
         ss.var0 -= 4;
         if (ss.var0 <= 0) {
@@ -2252,6 +2257,7 @@ static void
 ss_start(void) {
     ss.phase = 1;
     ss.var0 = 1;
+    ss.held = 180;
 }
 
 static void
