@@ -67,6 +67,7 @@ void bfs_mono_icon(const uint8_t bits[128], uint16_t fg, uint16_t out[32 * 32]);
 #define BFS_OP_DELETE 2  /* files[] of card src */
 #define BFS_OP_FORMAT 3  /* memory reset of card src with icon `shape` and colour `colour` (0xAARRGGBB, 0 = none) */
 #define BFS_OP_LOOK 4    /* change only the icon `shape` and colour `colour` of card src: no file is touched */
+#define BFS_OP_UNPROTECT 6 /* files[] of card src lose their copy protection */
 #define BFS_OP_EXTEND 5  /* card src uses all of its memory: the blocks the BIOS leaves unused become free space */
 
 typedef struct bfs_op {
@@ -74,6 +75,7 @@ typedef struct bfs_op {
     int src, dst;
     int files[BFS_MAX_FILES]; /* indices into the card's files */
     int nfiles;
+    int force;    /* COPY: protected files too */
     int shape;
     uint32_t colour;
     /* the caller: */
@@ -187,25 +189,32 @@ typedef struct bfs {
 
     /* The app draws the popups itself (bfs_window_get) and a copy asks for the card in one of them, instead of on the card grid. */
     int app_windows;
+    int op_wait;    /* frames until the command is handed out: its window is on the screen by then */
+    int force;      /* the copy takes protected files too */
     float hit[BFS_SLOTS][4]; /* where the app drew the rows (x, y, w, h), for the pointer; w 0: not there */
 } bfs;
 
 /* ---- windows drawn by the app (app_windows) ---- */
 enum { BFS_WIN_NONE, BFS_WIN_FILES, BFS_WIN_CARD, BFS_WIN_CARDS, BFS_WIN_DELETE, BFS_WIN_REPLACE, BFS_WIN_RESET, BFS_WIN_EXTEND, BFS_WIN_COPYING, BFS_WIN_MESSAGE };
+/* The rows of BFS_WIN_FILES (bfs_file_row) */
+enum { BFS_ROW_COPY, BFS_ROW_ANYWAY, BFS_ROW_UNPROTECT, BFS_ROW_DELETE, BFS_ROW_CANCEL };
 
 typedef struct bfs_window {
     int kind;    /* BFS_WIN_* */
     int cursor;  /* the row; CARDS: the slot, -1 when there is no other card */
     int card;    /* the slot of the card with the files */
     int dst;     /* REPLACE, COPYING: the slot copied to */
+    int op;      /* COPYING: the BFS_OP_* that runs */
     int nfiles, blocks; /* what the command works on (FILES of protected files only: the marked ones) */
-    int marked;  /* FILES: the files marked, protected ones too; nfiles of them can be copied unless can_copy is 0 */
+    int marked, nprotected; /* FILES: the files marked, and how many of them are protected; CARD: all files of the card */
     int can_copy;
     const bfs_file* file; /* the first of the files, NULL if none */
     const bfs_popup_def* def;
     const char* text[4]; /* MESSAGE: its lines, NULL after the last */
 } bfs_window;
 
+/* Which row `pos` of a BFS_WIN_FILES window is (BFS_ROW_*), -1 none: protected files have more rows. */
+int bfs_file_row(const bfs_window* w, int pos);
 /* The window that is open now; returns its kind. */
 int bfs_window_get(bfs* fs, bfs_window* w);
 /* Would the files fit on this card? 0 yes, 2 it cannot be used now, 3 both have a VMU game, 4 not enough room, 5 yes, files of the same name

@@ -80,7 +80,7 @@ main(int argc, char** argv) {
     keys("ADA"); shot(d, "f5_delete"); keys("B");
     for (int i = 0; i < 12 && !demo_cards[0].files[fs.order[fs.b_cursor - 2]].protect; i++) keys("R");
     keys("A"); shot(d, "f6_protected"); keys("B");
-    keys("X"); keys("A"); shot(d, "f6_several"); keys("B");
+    fs.marked[0] = fs.marked[1] = 1; keys("A"); shot(d, "f6_several"); keys("B");
     for (int i = 0; i < 9 && fs.b_cursor; i++) keys("L");
     keys("A"); shot(d, "f7_menu");
     keys("UUA"); shot(d, "f8_size"); keys("B");

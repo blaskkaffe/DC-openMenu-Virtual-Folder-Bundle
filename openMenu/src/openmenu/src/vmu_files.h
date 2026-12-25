@@ -70,8 +70,10 @@ enum {
  * _PROTECTED. */
 int vf_copy_check(int src, const vf_file* file, int dst);
 
-/* Copy a file from one card to another. */
-int vf_copy(int src, const vf_file* file, int dst, int overwrite);
+/* Copy a file from one card to another. A copy protected file is copied when force is set; the copy is protected too. */
+int vf_copy(int src, const vf_file* file, int dst, int overwrite, int force);
+/* Take the copy protection off a file: its flag in the directory, one block is written. Returns 0 on success. */
+int vf_unprotect(int slot, const vf_file* file);
 
 /* A whole file by name, as stored (VMS header included). On success *data is malloc'd (free it) and 0 is returned. */
 int vf_read_named(int slot, const char* name, unsigned char** data, int* size);

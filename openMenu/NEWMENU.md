@@ -263,7 +263,9 @@ The app's own windows (2026-12-25, `bfs.app_windows`): the BIOS's popups and mes
 one is open and `ui_filewin.c` draws it as the other popups. A save is shown with icon, title, file name and date. Copying does not go to
 the card grid any more: a window lists the other cards with the gauge of the BIOS's card plate (`bscene_draw_gauge`: its own model 18, trough and round bar, lit as there; red: used, yellow:
 what the files take)
-and the free blocks before and after; the copy shows the glowing bar of the BIOS's copy box (`bscene_draw_progress`: script 0x3B's mesh); a card without room says so and cannot be chosen; files of the same name ask first. Delete asks with
+and the free blocks before and after; the copy shows the glowing bar of the BIOS's copy box (`bscene_draw_progress`: script 0x3B's mesh); a card without room says so and cannot be chosen; files of the same name ask first. A copy protected save (the flag in
+the card's directory) offers "Copy anyway", where the copy keeps the protection, and "Remove copy protection" (`vf_unprotect`: only the
+directory block with the flag is written, then read back). Delete asks with
 the blocks it gives back, "No" is the first answer everywhere. Without the flag (the preview) the screen is the BIOS's as before; "View
 contents" of the destination only exists there. Pictures: `test/gfx_host/file_shot.sh`.
 

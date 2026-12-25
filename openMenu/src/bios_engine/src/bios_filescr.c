@@ -104,6 +104,8 @@ static const bfs_popup_def pop_yes_no = {190, 140, 256, 256, 100, 115, 0, 0, 140
                                          {{0, 0x263}, {0, 0x264}}};
 /* Drawn by the app (app_windows): the cards to copy to (a row is a slot) and a question whose first answer is No. */
 static const bfs_popup_def pop_cards = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, BFS_SLOTS, BFS_SLOTS, {{0, 0}}};
+static const bfs_popup_def pop_prot = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 3, {{0, 0}}};  /* protected files: anyway, unprotect, delete, cancel */
+static const bfs_popup_def pop_mixed = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 4, {{0, 0}}}; /* some of them: copy the others first */
 static const bfs_popup_def pop_ask = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, {{0, 0}}};
 #pragma GCC diagnostic pop
 
@@ -1858,6 +1860,15 @@ bfs_copy_fit(bfs* fs, int slot, int* after) {
 }
 
 int
+bfs_file_row(const bfs_window* w, int pos) {
+    if (w->nprotected == 0) {
+        return pos == 0 ? BFS_ROW_COPY : pos == 1 ? BFS_ROW_DELETE : pos == 2 ? BFS_ROW_CANCEL : -1;
+    }
+    pos += !w->can_copy; /* nothing that can be copied as it is */
+    return pos >= 0 && pos <= BFS_ROW_CANCEL ? pos : -1;
+}
+
+int
 bfs_window_get(bfs* fs, bfs_window* w) {
     memset(w, 0, sizeof(*w));
     if (!fs->app_windows) {
@@ -1870,11 +1881,12 @@ bfs_window_get(bfs* fs, bfs_window* w) {
         }
         return w->kind;
     }
-    if (fs->state == 0x19) {
+    if (fs->state == 0x19 || fs->state == 0x34 || fs->state == 0x52) {
         w->kind = BFS_WIN_COPYING;
+        w->op = fs->op.kind;
     } else if (fs->p_state == 2) {
         const bfs_popup_def* d = fs->p_def;
-        w->kind = d == &pop_files || d == &pop_files_nocopy ? BFS_WIN_FILES
+        w->kind = d == &pop_files || d == &pop_prot || d == &pop_mixed ? BFS_WIN_FILES
                   : d == &pop_cards ? BFS_WIN_CARDS : d == &pop_extend ? BFS_WIN_EXTEND
                   : d == &pop_ask ? (fs->state == 0x32 ? BFS_WIN_DELETE : fs->state == 0x51 ? BFS_WIN_REPLACE : BFS_WIN_RESET) : BFS_WIN_CARD;
     } else {
@@ -1885,10 +1897,12 @@ bfs_window_get(bfs* fs, bfs_window* w) {
     w->cursor = fs->cur[1].pos;
     w->card = fs->src;
     w->dst = fs->dst;
-    w->can_copy = w->kind != BFS_WIN_CARD ? fs->p_def != &pop_files_nocopy : fs->p_def == &pop_card_all;
-    if (w->kind == BFS_WIN_FILES) {
+    w->can_copy = w->kind != BFS_WIN_CARD ? fs->p_def != &pop_prot : fs->p_def == &pop_card_all;
+    if (w->kind == BFS_WIN_FILES || w->kind == BFS_WIN_CARD) {
         for (int i = 0; i < browsed_count(fs); i++) {
-            w->marked += fs->marked[i];
+            const int in = w->kind == BFS_WIN_CARD || fs->marked[i];
+            w->marked += in;
+            w->nprotected += in && file_at(fs, i)->protect == 0xFF;
         }
     }
     for (int k = 0; k < fs->nlist; k++) {
@@ -1909,11 +1923,13 @@ start_op(bfs* fs, int kind, int src, int dst) {
     fs->op.dst = dst;
     memcpy(fs->op.files, fs->list, sizeof(int) * (size_t)fs->nlist);
     fs->op.nfiles = fs->nlist;
+    fs->op.force = fs->force;
+    fs->op_wait = fs->app_windows ? 4 : 0;
 }
 
 bfs_op*
 bfs_pending(bfs* fs) {
-    return fs->op.kind != BFS_OP_NONE && !fs->op.done ? &fs->op : NULL;
+    return fs->op.kind != BFS_OP_NONE && !fs->op.done && fs->op_wait <= 0 ? &fs->op : NULL;
 }
 
 /* ---- file_screen_update 0x8C017A60 ---------------------------------------------------------------------- */
@@ -1979,6 +1995,54 @@ dst_forget(bfs* fs) {
     }
 }
 
+/* The choice in the window of the marked files (app_windows). */
+static void
+file_command(bfs* fs) {
+    bfs_window w;
+    int prot = 0;
+    for (int i = 0; i < browsed_count(fs); i++) {
+        prot += fs->marked[i] && file_at(fs, i)->protect == 0xFF;
+    }
+    memset(&w, 0, sizeof(w));
+    const int r = popup(fs, fs->state == 0xC ? &pop_prot : prot ? &pop_mixed : &pop_files, 0);
+    if (r == -1) {
+        return;
+    }
+    if (fs->changed > 0) {
+        fs->state = 5; /* a card was pulled out: the browser says so */
+        return;
+    }
+    w.nprotected = prot;
+    w.can_copy = fs->state != 0xC;
+    switch (bfs_file_row(&w, r)) {
+        case BFS_ROW_COPY:
+        case BFS_ROW_ANYWAY:
+            fs->force = bfs_file_row(&w, r) == BFS_ROW_ANYWAY;
+            list_marked(fs, fs->force);
+            fs->mode = fs->nlist > 1;
+            fs->state = 0x50;
+            break;
+        case BFS_ROW_UNPROTECT: {
+            int n = 0;
+            list_marked(fs, 1);
+            for (int k = 0; k < fs->nlist; k++) {
+                if (fs->card[fs->src].files[fs->list[k]].protect == 0xFF) {
+                    fs->list[n++] = fs->list[k];
+                }
+            }
+            fs->nlist = n;
+            start_op(fs, BFS_OP_UNPROTECT, fs->src, -1);
+            fs->state = 0x52;
+            break;
+        }
+        case BFS_ROW_DELETE:
+            fs->state = 0x32;
+            sfx(fs, 3);
+            break;
+        default: fs->state = 5; break;
+    }
+}
+
 int
 bfs_update(bfs* fs) {
     int r;
@@ -1986,6 +2050,7 @@ bfs_update(bfs* fs) {
         fs->changed |= 1;
     }
     int browsing = fs->state == 5 && fs->b_state == 2;
+    fs->op_wait -= fs->op_wait > 0;
     if (fs->key == BFS_KEY_X || fs->key == BFS_KEY_Y) { /* X and Y are read by the browser itself */
         if (!browsing) {
             fs->key = 0;
@@ -2055,7 +2120,9 @@ bfs_update(bfs* fs) {
                         list_marked(fs, 1); /* what the window tells about */
                     }
                     fs->state = 0xC;
-                    info_panel(fs, 3);
+                    if (!fs->app_windows) { /* "This file cannot be copied.": here it can */
+                        info_panel(fs, 3);
+                    }
                 }
             }
             break;
@@ -2079,6 +2146,10 @@ bfs_update(bfs* fs) {
                                                          &pop_files_nocopy};
             static const int init[5] = {0, 4, 4, 0, 2}; /* the cards: Copy all, or Cancel when nothing can be copied */
             int k = fs->state - 8;
+            if (fs->app_windows && fs->state >= 0xB) {
+                file_command(fs);
+                break;
+            }
             r = popup(fs, defs[k], init[k]);
             if (r == -1) {
                 break;
@@ -2099,8 +2170,7 @@ bfs_update(bfs* fs) {
                     fs->state = fs->state == 10 ? 6 : 5;
                 }
             } else if ((fs->state == 0xB) && r == 0) {
-                fs->mode = fs->nlist > 1;
-                fs->state = fs->app_windows ? 0x50 : 0xD; /* copy */
+                fs->state = 0xD; /* copy */
             } else if (r == 1) {
                 fs->state = 0x32; /* delete */
                 sfx(fs, 3);
@@ -2164,6 +2234,25 @@ bfs_update(bfs* fs) {
                 if (r) {
                     sfx(fs, r == 5 ? 3 : 4);
                 }
+            }
+            break;
+        case 0x52: /* the copy protection is taken off */
+            if (fs->op.done) {
+                const int failed = fs->op.failed, n = fs->op.nfiles;
+                fs->op.kind = BFS_OP_NONE;
+                sfx(fs, failed ? 4 : 1);
+                for (int k = 0; !failed && k < n; k++) {
+                    fs->card[fs->src].files[fs->op.files[k]].protect = 0; /* the card is read again soon */
+                }
+                fs->m_text[0] = failed ? "The copy protection could not" : "The copy protection was removed.";
+                fs->m_text[1] = failed ? "be removed. Please try again." : NULL;
+                fs->m_text[2] = fs->m_text[3] = NULL;
+                fs->state = 0x53;
+            }
+            break;
+        case 0x53:
+            if (bfs_message_box_(fs, -1) != -1) {
+                fs->state = watched_gone(fs, fs->src) ? 6 : 5;
             }
             break;
         case 0x51: /* files of the same name are replaced? */
@@ -2325,6 +2414,7 @@ bfs_update(bfs* fs) {
         case 0x2D: /* copy all */
             if (fs->app_windows) {
                 fs->mode = 2;
+                fs->force = 0;
                 list_all_copyable(fs);
                 fs->state = 0x50;
                 break;

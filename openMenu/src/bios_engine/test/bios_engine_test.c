@@ -883,7 +883,9 @@ test_filescr_windows(const bios_rom* rom) {
     fs_steps(&m, &fs, 2, 0);
     fs_steps(&m, &fs, 5, BFS_KEY_A);
     fs_steps(&m, &fs, 2, BFS_KEY_DOWN);
-    fs_steps(&m, &fs, 5, BFS_KEY_A); /* yes */
+    fs_steps(&m, &fs, 1, BFS_KEY_A); /* yes */
+    CHECK(!bfs_pending(&fs)); /* its window is seen first */
+    fs_steps(&m, &fs, 10, 0);
     bfs_op* op = bfs_pending(&fs);
     CHECK(op && op->kind == BFS_OP_COPY && op->src == 2 && op->dst == 5 && op->nfiles == 1 && op->files[0] == 0);
     CHECK(bfs_window_get(&fs, &w) == BFS_WIN_COPYING);
@@ -895,12 +897,51 @@ test_filescr_windows(const bios_rom* rom) {
     fsc_cards[5].status = BFS_CARD_NONE; /* the copy is over: that card is nobody's business any more */
     fs_steps(&m, &fs, 10, 0);
     CHECK(fs.state == 5 && fs.b_state == 2);
-    /* a protected file: only Delete; No comes first */
+    /* a protected file: copied anyway */
+    fsc_cards[5].status = BFS_CARD_READY, fsc_cards[5].free_blocks = 50;
+    fs_steps(&m, &fs, 2, BFS_KEY_RIGHT);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_FILES && w.nprotected == 1 && bfs_file_row(&w, 0) == BFS_ROW_ANYWAY && bfs_file_row(&w, 1) == BFS_ROW_UNPROTECT &&
+          bfs_file_row(&w, 2) == BFS_ROW_DELETE && bfs_file_row(&w, 3) == BFS_ROW_CANCEL && bfs_file_row(&w, 4) == -1);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    fs_steps(&m, &fs, 10, BFS_KEY_A);
+    op = bfs_pending(&fs);
+    CHECK(op && op->kind == BFS_OP_COPY && op->force && op->nfiles == 1 && op->files[0] == 1 && op->dst == 5);
+    fs.op.done = 1;
+    fs_steps(&m, &fs, 5, 0);
+    fs_steps(&m, &fs, 10, BFS_KEY_A);
+    fsc_cards[5].status = BFS_CARD_NONE;
+    /* the card (ALL): what can be copied, the protected one and the choice to copy all are told apart */
+    CHECK(fs.state == 5 && fs.b_cursor == 3);
+    /* the protection taken off: the ordinary window after that */
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    fs_steps(&m, &fs, 2, BFS_KEY_DOWN);
+    fs_steps(&m, &fs, 10, BFS_KEY_A);
+    op = bfs_pending(&fs);
+    CHECK(op && op->kind == BFS_OP_UNPROTECT && op->nfiles == 1 && op->files[0] == 1 && bfs_window_get(&fs, &w) == BFS_WIN_COPYING);
+    fs.op.done = 1;
+    fs_steps(&m, &fs, 5, 0);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_MESSAGE && fsc_files[1].protect == 0);
+    fs_steps(&m, &fs, 10, BFS_KEY_A);
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_FILES && w.nprotected == 0 && bfs_file_row(&w, 0) == BFS_ROW_COPY && bfs_file_row(&w, 3) == -1);
+    fs_steps(&m, &fs, 5, BFS_KEY_B);
+    fs_steps(&m, &fs, 5, 0);
+    /* both marked, one of them protected: copy the other, or all */
+    fsc_files[1].protect = 0xFF;
+    fs.marked[0] = 1;
+    fs_steps(&m, &fs, 5, BFS_KEY_A);
+    CHECK(bfs_window_get(&fs, &w) == BFS_WIN_FILES && w.marked == 2 && w.nprotected == 1 && w.nfiles == 1 && bfs_file_row(&w, 4) == BFS_ROW_CANCEL);
+    fs_steps(&m, &fs, 5, BFS_KEY_B);
+    fs_steps(&m, &fs, 5, 0);
+    fs_steps(&m, &fs, 2, BFS_KEY_LEFT);
+    /* deleted: No comes first */
     fs_steps(&m, &fs, 2, BFS_KEY_RIGHT);
     fs_steps(&m, &fs, 5, BFS_KEY_A);
     CHECK(bfs_window_get(&fs, &w) == BFS_WIN_FILES && !w.can_copy && w.nfiles == 1 && w.file == &fsc_files[1]);
     fs_steps(&m, &fs, 2, BFS_KEY_UP);
-    CHECK(bfs_window_get(&fs, &w) && w.cursor == 1);
+    CHECK(bfs_window_get(&fs, &w) && w.cursor == 3);
+    fs_steps(&m, &fs, 2, BFS_KEY_UP);
     fs_steps(&m, &fs, 5, BFS_KEY_A);
     CHECK(bfs_window_get(&fs, &w) == BFS_WIN_DELETE && w.cursor == 0 && w.blocks == 7);
     fs.hit[1][0] = 100, fs.hit[1][1] = 200, fs.hit[1][2] = 300, fs.hit[1][3] = 27; /* the pointer on "Yes" */

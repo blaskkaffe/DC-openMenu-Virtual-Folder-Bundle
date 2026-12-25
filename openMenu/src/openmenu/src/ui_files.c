@@ -379,7 +379,9 @@ run_op(bfs_op* op) {
         const vf_file* v = &vfiles[op->src][f];
         int rc;
         if (op->kind == BFS_OP_COPY) {
-            rc = vf_copy(op->src, v, op->dst, 1) == VF_OK ? 0 : -1;
+            rc = vf_copy(op->src, v, op->dst, 1, op->force) == VF_OK ? 0 : -1;
+        } else if (op->kind == BFS_OP_UNPROTECT) {
+            rc = v->protect ? vf_unprotect(op->src, v) : 0;
         } else {
             rc = vf_delete(op->src, v);
         }

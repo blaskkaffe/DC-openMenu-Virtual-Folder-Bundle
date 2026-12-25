@@ -82,7 +82,7 @@ draw_save(const bfs* fs, const bfs_window* w, const up_box* b, float y) {
     }
     const float x = b->tx + 76.0f, room = b->tw - 76.0f;
     draw_icon(f, b->tx + 4.0f, y + 6.0f);
-    const int n = w->marked > w->nfiles ? w->marked : w->nfiles;
+    const int n = w->kind == BFS_WIN_FILES ? w->marked : w->nfiles;
     if (n > 1) {
         snprintf(line, sizeof(line), "%d files", n);
         up_text(line, x, y - 1.0f, UP_INK, room);
@@ -178,20 +178,25 @@ ufw_draw(bfs* fs, bscene* s) {
     gfx_set_on_top(GFX_TOP_POPUP);
     switch (w.kind) {
         case BFS_WIN_FILES: {
-            const up_box b = up_place(UP_WIDE, SAVE_H + 3.0f * UP_ROW_H, 1, 240.0f);
-            snprintf(title, sizeof(title), "Save on %s", slot);
+            int rows = 0;
+            while (bfs_file_row(&w, rows) >= 0) {
+                rows++;
+            }
+            const up_box b = up_place(UP_WIDE, SAVE_H + (float)rows * UP_ROW_H, 1, 240.0f);
+            snprintf(title, sizeof(title), w.nprotected == 0 ? "Save on %s" : w.can_copy ? "Some are copy protected" : "Copy protected save", slot);
             up_frame(s, &b, accent, title, right, "A: Choose  B: Back");
             draw_save(fs, &w, &b, b.rows_y);
-            if (!w.can_copy) {
-                snprintf(line, sizeof(line), w.marked > 1 ? "Copy: these files are protected" : "Copy: this file is protected");
-            } else if (w.marked > w.nfiles) { /* the protected ones stay */
+            if (w.marked > w.nfiles) { /* the protected ones stay */
                 snprintf(line, sizeof(line), "Copy %d of the %d to another card", w.nfiles, w.marked);
             } else {
                 snprintf(line, sizeof(line), "Copy to another card");
             }
-            row(fs, &w, &b, 0, b.rows_y + SAVE_H, line, !w.can_copy);
-            row(fs, &w, &b, 1, b.rows_y + SAVE_H + UP_ROW_H, "Delete", 0);
-            row(fs, &w, &b, 2, b.rows_y + SAVE_H + 2.0f * UP_ROW_H, "Cancel", 0);
+            for (int i = 0; i < rows; i++) {
+                const int r = bfs_file_row(&w, i);
+                row(fs, &w, &b, i, b.rows_y + SAVE_H + (float)i * UP_ROW_H,
+                    r == BFS_ROW_COPY ? line : r == BFS_ROW_ANYWAY ? (w.can_copy ? "Copy all of them anyway" : "Copy anyway")
+                    : r == BFS_ROW_UNPROTECT ? "Remove copy protection" : r == BFS_ROW_DELETE ? "Delete" : "Cancel", 0);
+            }
             break;
         }
         case BFS_WIN_CARD: {
@@ -206,7 +211,10 @@ ufw_draw(bfs* fs, bscene* s) {
                 up_text(line, b.tx + GAUGE_W + 16.0f, b.rows_y, UP_SOFT, 260.0f);
             }
             for (int i = 0; i < 5; i++) {
-                row(fs, &w, &b, i, b.rows_y + 34.0f + (float)i * UP_ROW_H, names[i], i == 0 && !w.can_copy);
+                if (i == 0 && w.can_copy && w.nprotected) { /* the protected ones stay */
+                    snprintf(line, sizeof(line), "Copy %d of the %d files (%d protected)", w.marked - w.nprotected, w.marked, w.nprotected);
+                }
+                row(fs, &w, &b, i, b.rows_y + 34.0f + (float)i * UP_ROW_H, i == 0 && w.can_copy && w.nprotected ? line : names[i], i == 0 && !w.can_copy);
             }
             break;
         }
@@ -263,17 +271,21 @@ ufw_draw(bfs* fs, bscene* s) {
             }
             break;
         }
-        default: { /* copying */
+        default: { /* copying, deleting */
             const up_box b = up_place(UP_WIDE, 84.0f, 0, 240.0f);
             const int k = fs->op.current < fs->op.nfiles ? fs->op.current : fs->op.nfiles - 1;
             const int f = k >= 0 ? fs->op.files[k] : -1;
-            snprintf(title, sizeof(title), "Copying to %s", slot_name(w.dst, slot));
+            if (w.op == BFS_OP_COPY) {
+                snprintf(title, sizeof(title), "Copying to %s", slot_name(w.dst, slot));
+            } else {
+                snprintf(title, sizeof(title), w.op == BFS_OP_DELETE ? "Deleting from %s" : "Removing the protection on %s", slot);
+            }
             snprintf(right, sizeof(right), "%d/%d", k + 1, fs->op.nfiles);
             up_frame(s, &b, accent, title, right, NULL);
             char name[64];
             up_text(f >= 0 && f < c->nfiles ? save_title(&c->files[f], name, sizeof(name)) : "", b.tx, b.rows_y, UP_INK, b.tw);
             up_progress(s, b.tx, b.rows_y + 38.0f, b.tw, fs->op.progress);
-            up_text("Leave both cards plugged in", b.tx, b.rows_y + 52.0f, UP_FAINT, b.tw);
+            up_text(w.op == BFS_OP_COPY ? "Leave both cards plugged in" : "Leave the card plugged in", b.tx, b.rows_y + 52.0f, UP_FAINT, b.tw);
             break;
         }
     }

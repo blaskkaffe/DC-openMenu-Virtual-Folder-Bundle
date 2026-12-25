@@ -112,7 +112,7 @@ vf_copy_check(int src, const vf_file* file, int dst) {
 }
 
 int
-vf_copy(int src, const vf_file* file, int dst, int overwrite) {
+vf_copy(int src, const vf_file* file, int dst, int overwrite, int force) {
     maple_device_t* from = card(src);
     maple_device_t* to = card(dst);
     if (!from) {
@@ -121,7 +121,9 @@ vf_copy(int src, const vf_file* file, int dst, int overwrite) {
     if (!to) {
         return VF_ERR_DEST;
     }
-    int check = vf_copy_check(src, file, dst);
+    vf_file f = *file;
+    f.protect = force ? 0 : f.protect;
+    int check = vf_copy_check(src, &f, dst);
     if (check != VF_OK && !(check == VF_ERR_EXISTS && overwrite)) {
         return check;
     }
@@ -130,7 +132,7 @@ vf_copy(int src, const vf_file* file, int dst, int overwrite) {
     if (vmufs_read(from, file->name, &data, &size) < 0 || !data) {
         return VF_ERR_SOURCE;
     }
-    int flags = VMUFS_OVERWRITE | (file->is_game ? VMUFS_VMUGAME : 0);
+    int flags = VMUFS_OVERWRITE | (file->is_game ? VMUFS_VMUGAME : 0) | (file->protect ? VMUFS_NOCOPY : 0);
     int rc = vmufs_write(to, file->name, data, size, flags);
     free(data);
     return rc < 0 ? VF_ERR_WRITE : VF_OK;
@@ -352,6 +354,41 @@ int
 vf_set_look(int slot, int shape, int colour_index) {
     const vf_colour* c = vf_colour_get(colour_index);
     return vf_set_look_raw(slot, shape, c->custom, c->bgra);
+}
+
+int
+vf_unprotect(int slot, const vf_file* file) {
+    maple_device_t* dev = card(slot);
+    vmu_root_t root;
+    vmu_dir_t dir[16], back[16]; /* a block of the directory */
+    int rc = -1;
+    if (!dev) {
+        return -1;
+    }
+    vmufs_mutex_lock();
+    if (vmufs_root_read(dev, &root) == 0 && root_valid(&root)) {
+        for (int b = 0; b < root.dir_size; b++) { /* it runs downwards from dir_loc */
+            const uint16_t block = (uint16_t)(root.dir_loc - b);
+            int at = -1;
+            if (vmu_block_read(dev, block, (uint8_t*)dir) != 0) {
+                break;
+            }
+            for (int i = 0; i < 16; i++) {
+                if (dir[i].filetype && !strncmp(dir[i].filename, file->name, 12) && dir[i].firstblk == file->firstblk) {
+                    at = i;
+                }
+            }
+            if (at >= 0) {
+                dir[at].copyprotect = 0;
+                if (vmu_block_write(dev, block, (uint8_t*)dir) == 0 && vmu_block_read(dev, block, (uint8_t*)back) == 0 && !memcmp(dir, back, sizeof(dir))) {
+                    rc = 0;
+                }
+                break;
+            }
+        }
+    }
+    vmufs_mutex_unlock();
+    return rc;
 }
 
 static int

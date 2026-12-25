@@ -398,10 +398,11 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Chat: sign in, join, say something; long lines not cut in a bad place
 
 ### File windows and the date popup (2026-12-25): back up the cards first
-- [ ] File: A on a save shows its icon, name and date; a protected save has Copy in grey
+- [ ] File: A on a save shows its icon, name and date
 - [ ] Copy one save to another card: the numbers before and after are right, the save is there and works in the game
 - [ ] Copy over a save of the same name: it asks, No keeps the old one, Yes replaces it
 - [ ] X on a save, then copy or delete all files of that game
+- [ ] Copy protected save (red number): Copy anyway works in the game from the other card; Remove copy protection: the number is no longer red, also after the card was pulled out and in
 - [ ] Copy all from the card (ALL); a card that is too full cannot be chosen
 - [ ] Pull a card out while the list of cards is open, and while the question is open
 - [ ] Delete: "No" is selected first, the blocks come back
