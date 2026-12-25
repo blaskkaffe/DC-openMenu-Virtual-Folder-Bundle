@@ -28,8 +28,8 @@ up_place(float width, float body, int foot, float cy) {
     return b;
 }
 
-void
-up_text(const char* text, float x, float y, uint32_t ink, float most) {
+static void
+text_at(const char* text, float x, float y, uint32_t ink, float most, float z) {
     char cut[100];
     snprintf(cut, sizeof(cut), "%s", text);
     size_t n = strlen(cut);
@@ -37,19 +37,52 @@ up_text(const char* text, float x, float y, uint32_t ink, float most) {
         n--;
         memcpy(cut + n - 2, "..", 3);
     }
-    gfx_text(cut, x, y, UP_Z, ink, 1);
+    gfx_text(cut, x, y, z, ink, 1);
+}
+
+void
+up_text(const char* text, float x, float y, uint32_t ink, float most) {
+    text_at(text, x, y, ink, most, UP_Z);
+}
+
+void
+up_title(float x, float y, float w, const char* title, const char* right, float z) {
+    float room = w;
+    if (right && right[0]) {
+        const float rw = (float)gfx_text_width(right);
+        gfx_text(right, x + w - rw, y, z, UP_FAINT, 1);
+        room -= rw + 16.0f;
+    }
+    text_at(title, x, y, UP_INK, room, z);
+    gfx_rect(x, y + 29.0f, w, 1.0f, z - 0.05f, 0x60FFFFFFu);
+}
+
+void
+up_pick(float x, float y, float w, float h) {
+    gfx_rrect(x, y, w, h, 5.0f, UP_PAGE_Z - 0.05f, UP_PICK);
+}
+
+void
+up_star(float cx, float cy, float r, float z) {
+    static const float at[11][2] = {{0.0f, -1.0f}, {0.235f, -0.324f}, {0.951f, -0.309f}, {0.380f, 0.124f}, {0.588f, 0.809f}, {0.0f, 0.4f},
+                                    {-0.588f, 0.809f}, {-0.380f, 0.124f}, {-0.951f, -0.309f}, {-0.235f, -0.324f}, {0.0f, -1.0f}};
+    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
+    for (int i = 0; i < 10; i++) {
+        bscene_vtx v[3];
+        memset(v, 0, sizeof(v));
+        for (int k = 0; k < 3; k++) {
+            v[k].x = cx + (k ? at[i + k - 1][0] * r : 0.0f);
+            v[k].y = cy + (k ? at[i + k - 1][1] * r : 0.0f);
+            v[k].invw = z;
+            v[k].argb = 0xFFF0D040u;
+        }
+        gfx_sink()->strip(gfx_sink()->user, v, 3, none);
+    }
 }
 
 void
 up_head(const up_box* b, const char* title, const char* right, const char* keys) {
-    float room = b->tw;
-    if (right && right[0]) {
-        const float w = (float)gfx_text_width(right);
-        gfx_text(right, b->tx + b->tw - w, b->y + 11.0f, UP_Z, UP_FAINT, 1);
-        room -= w + 16.0f;
-    }
-    up_text(title, b->tx, b->y + 11.0f, UP_INK, room);
-    gfx_rect(b->tx, b->y + 40.0f, b->tw, 1.0f, BAR_Z, 0x60FFFFFFu);
+    up_title(b->tx, b->y + 11.0f, b->tw, title, right, UP_Z);
     if (keys) {
         ub_line(keys, b->tx, b->foot_y, UP_Z, UP_FAINT);
     }
@@ -104,13 +137,18 @@ up_row(const up_box* b, float y, const char* label, const char* value, int flags
 }
 
 void
-up_scroll(const up_box* b, int first, int shown, int total, float h) {
+up_scroll_at(float x, float y, float h, int first, int shown, int total, float z) {
     if (total <= shown) {
         return;
     }
-    const float x = b->x + b->w - 12.0f, part = (float)shown / (float)total, t = h * part < 12.0f ? 12.0f : h * part;
-    gfx_rect(x, b->rows_y, 4.0f, h, BAR_Z, 0x30FFFFFFu);
-    gfx_rect(x, b->rows_y + (h - t) * (float)first / (float)(total - shown), 4.0f, t, BAR_Z + 0.01f, 0xC0FFFFFFu);
+    const float part = (float)shown / (float)total, t = h * part < 12.0f ? 12.0f : h * part;
+    gfx_rect(x, y, 4.0f, h, z, 0x30FFFFFFu);
+    gfx_rect(x, y + (h - t) * (float)first / (float)(total - shown), 4.0f, t, z + 0.01f, 0xC0FFFFFFu);
+}
+
+void
+up_scroll(const up_box* b, int first, int shown, int total, float h) {
+    up_scroll_at(b->x + b->w - 12.0f, b->rows_y, h, first, shown, total, BAR_Z);
 }
 
 int

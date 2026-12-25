@@ -40,7 +40,7 @@
 #define LIST_W 536.0f
 #define LIST_H 307.0f
 #define ROWS 9
-#define ROW_H 29.0f
+#define ROW_H 28.5f
 #define ROWS_Y (LIST_Y + 40.0f)
 #define LIST_HINT_Y 346.0f /* between the list and the player's buttons */
 
@@ -678,7 +678,7 @@ dial_name(const char* name, float x, float y, int chars, uint32_t colour) {
 static void
 draw_station(void) {
     char line[160];
-    gfx_pane(TOP_X, TOP_Y, TOP_W, TOP_H, PANE_Z, BSCENE_PANE_ARGB);
+    gfx_plate(TOP_X, TOP_Y, TOP_W, TOP_H, PANE_Z, GFX_PLATE_ARGB); /* the bar at the top of the File screen */
     if (dial_on) { /* a frame around it: the buttons are the dial's */
         const float x1 = TOP_X + TOP_W, y1 = TOP_Y + TOP_H;
         gfx_rect(TOP_X + 6.0f, TOP_Y, TOP_W - 12.0f, 2.0f, 0.45f, YELLOW);
@@ -686,13 +686,13 @@ draw_station(void) {
         gfx_rect(TOP_X, TOP_Y + 6.0f, 2.0f, TOP_H - 12.0f, 0.45f, YELLOW);
         gfx_rect(x1 - 2.0f, TOP_Y + 6.0f, 2.0f, TOP_H - 12.0f, 0.45f, YELLOW);
     }
-    gfx_rect(TOP_X + 8.0f, TOP_Y + 4.0f, TOP_W - 16.0f, 13.0f, 0.45f, 0x60101430u);
+    gfx_rect(TOP_X + 8.0f, TOP_Y + 6.0f, TOP_W - 16.0f, 12.0f, 0.45f, 0x60101430u);
     const int first = (int)(-dial_slide / 16.0f), shift = dial_at * 12; /* 12 lines from a station to the next, about */
     for (int i = first - 16; i <= first + 16; i++) {
         const float x = 320.0f + (float)i * 16.0f + dial_slide, d = fabsf(x - 320.0f) * (1.0f / 340.0f);
         const int tall = ((i + shift) & 3) == 0;
         if (d < 0.75f) {
-            gfx_rect(x - 1.0f, TOP_Y + (tall ? 5.0f : 10.0f), 2.0f, tall ? 12.0f : 7.0f, 0.455f, (uint32_t)((1.0f - d) * (tall ? 240.0f : 140.0f)) << 24 | 0xFFFFFFu);
+            gfx_rect(x - 1.0f, TOP_Y + (tall ? 6.0f : 11.0f), 2.0f, tall ? 12.0f : 7.0f, 0.455f, (uint32_t)((1.0f - d) * (tall ? 240.0f : 140.0f)) << 24 | 0xFFFFFFu);
         }
     }
     for (int k = -1; k <= 1; k++) {
@@ -755,7 +755,7 @@ draw_player(void) {
     }
     if (notice_frames) {
         const float w = (float)gfx_text_width(notice);
-        gfx_pane(320.0f - w / 2.0f - 14.0f, 346.0f, w + 28.0f, 30.0f, PANE_Z + 0.05f, 0xD02C3354u);
+        gfx_plate(320.0f - w / 2.0f - 14.0f, 344.0f, w + 28.0f, 34.0f, PANE_Z + 0.05f, 0xE02B2A47u);
         gfx_text(notice, 320.0f - w / 2.0f, 349.0f, TEXT_Z, YELLOW, 1);
     }
     ub_button('A', a_word(), SIDE_L, SIDE_Y, TEXT_Z);
@@ -789,21 +789,20 @@ draw_list(void) {
     const int l = list_open - 1, n = rows();
     char line[80], name[RL_NAME];
     const float x = LIST_X + 16.0f, right = LIST_X + LIST_W - 16.0f;
-    gfx_pane(LIST_X, LIST_Y, LIST_W, LIST_H, PANE_Z, BSCENE_PANE_ARGB);
-    gfx_text(list_open == 1 ? "Web radio" : rl_genre_name(list_genre, name, sizeof(name)), x, LIST_Y + 8.0f, TEXT_Z, WHITE, 1);
+    gfx_plate(LIST_X, LIST_Y, LIST_W, LIST_H, PANE_Z, GFX_PLATE_ARGB);
     snprintf(line, sizeof(line), "%d/%d", n ? sel[l] + 1 : 0, n);
-    gfx_text(line, right - (float)gfx_text_width(line), LIST_Y + 8.0f, TEXT_Z, GREY, 1);
+    up_title(x, LIST_Y + 7.0f, LIST_W - 32.0f, list_open == 1 ? "Web radio" : rl_genre_name(list_genre, name, sizeof(name)), line, UP_PAGE_Z);
     for (int r = 0; r < ROWS && top[l] + r < n; r++) {
         const int i = top[l] + r;
         const float y = ROWS_Y + (float)r * ROW_H;
-        const uint32_t col = i == sel[l] ? YELLOW : WHITE;
+        const uint32_t col = i == sel[l] ? UP_INK : UP_SOFT, side = i == sel[l] ? UP_INK : GREY;
         if (i == sel[l]) {
-            gfx_rect(LIST_X + 8.0f, y, LIST_W - 16.0f, ROW_H, 0.45f, 0x40FFFFFFu);
+            up_pick(LIST_X + 8.0f, y, LIST_W - 28.0f, ROW_H);
         }
         if (list_open == 1) {
             gfx_text(rl_genre_name(i, name, sizeof(name)), x, y + 2.0f, TEXT_Z, col, 1);
             snprintf(line, sizeof(line), "%d", rl_count(i));
-            gfx_text(line, right - 16.0f - (float)gfx_text_width(line), y + 2.0f, TEXT_Z, GREY, 1);
+            gfx_text(line, right - 16.0f - (float)gfx_text_width(line), y + 2.0f, TEXT_Z, side, 1);
             continue;
         }
         rl_station s;
@@ -811,24 +810,20 @@ draw_list(void) {
             continue;
         }
         if (np_station_starred(rl_hash(s.url))) {
-            gfx_text("*", x, y + 2.0f, TEXT_Z, YELLOW, 1);
+            up_star(x + 6.0f, y + ROW_H * 0.5f, 7.0f, TEXT_Z);
         }
         s.name[playing && list_genre == genre && i == station ? 33 : 42] = '\0';
         gfx_text(s.name, x + 18.0f, y + 2.0f, TEXT_Z, col, 1);
         if (playing && list_genre == genre && i == station && st.state != RADIO_OFF) {
-            gfx_text("playing", right - 16.0f - (float)gfx_text_width("playing"), y + 2.0f, TEXT_Z, GREY, 1);
+            gfx_text("playing", right - 16.0f - (float)gfx_text_width("playing"), y + 2.0f, TEXT_Z, side, 1);
         }
     }
-    if (n > ROWS) { /* where in the list this is */
-        const float h = (float)ROWS * ROW_H, bar = h * (float)ROWS / (float)n < 12.0f ? 12.0f : h * (float)ROWS / (float)n;
-        gfx_rect(right + 4.0f, ROWS_Y, 4.0f, h, 0.45f, 0x30FFFFFFu);
-        gfx_rect(right + 4.0f, ROWS_Y + (h - bar) * (float)top[l] / (float)(n - ROWS), 4.0f, bar, 0.46f, 0xC0FFFFFFu);
-    }
+    up_scroll_at(right + 5.0f, ROWS_Y, (float)ROWS * ROW_H, top[l], ROWS, n, UP_PAGE_Z - 0.05f);
     if (notice_frames) {
         gfx_text(notice, 320.0f - (float)gfx_text_width(notice) / 2.0f, LIST_HINT_Y, TEXT_Z, YELLOW, 1);
         return;
     }
-    const char* keys = list_open == 1 ? "A: Open  B: Back" : "A: Play  Y: Star  B: Genres";
+    const char* keys = list_open == 1 ? "A: Open  B: Back" : "A: Play  Y: Star  B: Back";
     ub_line(keys, 320.0f - ub_line_width(keys) / 2.0f, LIST_HINT_Y, TEXT_Z, GREY);
 }
 
@@ -845,11 +840,11 @@ draw_vis(void) {
     }
     if (vis_text || notice_frames) {
         const float y = 372.0f;
-        gfx_pane(TOP_X, y - 6.0f, TOP_W, 70.0f, PANE_Z, BSCENE_PANE_ARGB);
-        gfx_text(notice_frames ? notice : rv_name(vs_which()), TOP_X + 16.0f, y, TEXT_Z, YELLOW, 1);
+        gfx_plate(TOP_X, y - 6.0f, TOP_W, 70.0f, PANE_Z, GFX_PLATE_ARGB);
+        gfx_text(notice_frames ? notice : rv_name(vs_which()), TOP_X + 16.0f, y, TEXT_Z, WHITE, 1);
         snprintf(line, sizeof(line), "%d/%d", vs_which() + 1, rv_count());
         gfx_text(line, TOP_X + TOP_W - 16.0f - (float)gfx_text_width(line), y, TEXT_Z, GREY, 1);
-        ub_line(vs_auto() ? "Left/Right: next  X: Stay  Y: Star  B: Back" : "Left/Right: next  X: Change  Y: Star  B: Back", TOP_X + 16.0f, y + 32.0f, TEXT_Z, GREY);
+        ub_line(vs_auto() ? "Left/Right: Next  Y: Star  X: Stay  B: Back" : "Left/Right: Next  Y: Star  X: Change  B: Back", TOP_X + 16.0f, y + 32.0f, TEXT_Z, GREY);
     }
 }
 

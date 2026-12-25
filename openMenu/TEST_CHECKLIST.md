@@ -390,6 +390,13 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Background: Green, Orange, Purple, Red and Grey read as well as the BIOS blue, the waves are light on them too
 - [ ] Quick settings is a popup in the middle; the top bar stays where it is
 
+### Pages with one look (2026-12-25)
+- [ ] Radio: the top bar looks like the bar at the top of File; station and genre lists scroll
+- [ ] Play: stars at the right end of the rows, scroll bar at the right while scrolling a long list, long starred titles stop before the star
+- [ ] Case viewer: text scrolls with Up/Down, logos under the case, the four buttons at the bottom not cut off
+- [ ] Internet: every tab, Settings and ISP settings change values and scroll; the A button says what it does
+- [ ] Chat: sign in, join, say something; long lines not cut in a bad place
+
 ### Popups with one look (2026-12-25)
 - [ ] All popups readable on the TV, nothing cut at the edges (tallest: Serial VMU with Slots on, the Clock sync warning)
 - [ ] Mouse: the rows light up under the pointer in game options, Recently played, Quick settings, Exit to BIOS and the radio's More

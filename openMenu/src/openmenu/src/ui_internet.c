@@ -49,7 +49,6 @@
 #define PRIO 0x1000
 #define ID_KEY(i) ((uint16_t)(0x1200 + (i))) /* the keyboard's keys: the same oval as the Say button */
 #define KEYS_MAX 48
-#define ID_SAY 0x1120 /* the oval of the chat bar: script 0x3f, the Select button of the BIOS clock screen */
 #define ID_PANEL 0x1140 /* the popups' panel: script 5, the popup of the BIOS file (VMU) screen */
 #define PAGES 5
 
@@ -69,8 +68,8 @@
 #define TEXT_Z 0.5f
 #define PAD 14.0f
 #define ROW_H 26.0f
-#define HEAD_Y (PANE_Y + 10.0f)
-#define LIST_Y (PANE_Y + 40.0f)
+#define HEAD_Y (PANE_Y + 8.0f)
+#define LIST_Y (PANE_Y + 45.0f)
 #define ROWS 9 /* they end just above the panel's edge */
 
 /* A popup in the middle of the screen, as the keyboard's: coloured border, dark fill. The lists draw inside it. */
@@ -78,8 +77,11 @@
 #define POP_H (UP_HEAD_H + (float)UP_ROWS * UP_ROW_H + UP_FOOT_H)
 #define POP_CY (PANE_Y + PANE_H / 2.0f) /* popups are in the middle of the window */
 
-#define ITEM_H 48.0f /* events and news: two lines per item */
-#define ITEM_ROWS 5
+#define SET_ROW_H 34.0f /* settings: a value in a field of its own, as in the Settings of the main menu */
+#define SET_SHOWN 6
+#define SET_FIELD_X (PANE_X + 230.0f)
+#define ITEM_H 58.0f /* events and news: two lines per item */
+#define ITEM_ROWS 4
 #define POPUP_ROWS UP_ROWS /* rows of a list in a popup */
 #define POPUP_ROW_H UP_ROW_H
 #define STATUS_Y (PANE_Y + PANE_H + 7.0f) /* the connection and the buttons, between the window and the bar */
@@ -142,8 +144,8 @@ static int notice_frames;
 #define ON_VALUE_X 398.0f
 #define PL_X 252.0f /* the players' panel */
 #define PL_W 336.0f
-#define PL_LIST_Y (PANE_Y + 34.0f)
-#define PL_ROW_H 25.0f
+#define PL_LIST_Y (PANE_Y + 38.0f)
+#define PL_ROW_H 24.0f
 #define PL_ROWS 10
 
 /* where each player's light is */
@@ -155,8 +157,6 @@ static struct {
     unsigned char same;  /* how many are at this place: the first of them has the light, the others 0 */
 } spot[DCNOW_PLAYER_MAX];
 static float ball_lat = 24.0f, ball_lon = -38.0f; /* what is towards the eye */
-static int say_on, say_dead; /* the chat bar has its oval button this frame, and it cannot be used now */
-static float say_cx, say_cy;
 static void key_oval(float cx, float cy, float sx, float sy, int lit, uint32_t col);
 #define BTN_OVAL_PX 60.0f /* the width of the oval at scale 1, in pixels (measured from the keyboard) */
 static uint32_t key_col[48]; /* a forced colour of the oval in slot i (0: its own green) */
@@ -461,7 +461,8 @@ list_rows(int l) {
 /* How many rows of a list fit on its page */
 static int
 list_visible(int l) {
-    return l == LIST_EVENTS || l == LIST_NEWS ? ITEM_ROWS : l == LIST_PLAYERS ? PL_ROWS : l == LIST_OGAMES || l == LIST_BOARD ? POPUP_ROWS : ROWS;
+    return l == LIST_EVENTS || l == LIST_NEWS ? ITEM_ROWS : l == LIST_PLAYERS ? PL_ROWS : l == LIST_OGAMES || l == LIST_BOARD ? POPUP_ROWS
+           : l == LIST_SETTINGS || l == LIST_ISP ? SET_SHOWN : ROWS;
 }
 
 static void
@@ -548,7 +549,6 @@ void
 uin_open(bmenu* m) {
     menu = m;
     bvm_kill_all(&m->vm);
-    bvm_create(&m->vm, 0x3f, ID_SAY, PRIO);
     bvm_create(&m->vm, 5, ID_PANEL, PRIO);
     for (int i = 0; i < KEYS_MAX; i++) {
         bvm_create(&m->vm, 0x3f, ID_KEY(i), PRIO);
@@ -1005,7 +1005,7 @@ setting_text(int row, char* out, size_t size) {
     }
     switch (row) {
         case SET_STATUS:
-            snprintf(out, size, "Connection  %s", online ? "Online (A: hang up)" : conn.state == DCNOW_CONN_CONNECTING ? "Connecting..." : "Off (A: connect)");
+            snprintf(out, size, "Connection  %s", online ? "Online" : conn.state == DCNOW_CONN_CONNECTING ? "Connecting..." : "Off");
             break;
         case SET_WAY:
             snprintf(out, size, "Connect by  %s%s", netsel_setting_name(np_iface()),
@@ -1015,27 +1015,45 @@ setting_text(int row, char* out, size_t size) {
                 snprintf(out + n, size - n, "%s)", dcnow_device_short_name(used));
             }
             break;
-        case SET_ISP: snprintf(out, size, "ISP settings  %s >", isp_preset_name(np_isp())); break;
-        case SET_TEST: snprintf(out, size, "Network test >"); break;
+        case SET_ISP: snprintf(out, size, "ISP settings  %s", isp_preset_name(np_isp())); break;
+        case SET_TEST: snprintf(out, size, "Network test  Check the connection"); break;
         case SET_GW_NET:
             if (gw.reached && gw.info.has_net) {
-                snprintf(out, size, "Gateway network  %s%s", gw.info.dcnet == 1 ? "DCNet" : "DCNow!", gw.busy ? " ..." : " (A: switch)");
+                snprintf(out, size, "Gateway network  %s%s", gw.info.dcnet == 1 ? "DCNet" : "DCNow!", gw.busy ? " ..." : "");
             } else {
-                snprintf(out, size, "Gateway  %s", gw.busy ? "looking..." : online ? (gw.reached ? "has no network switch" : "none found (A: look again)") : "connect first");
+                snprintf(out, size, "Gateway  %s", gw.busy ? "looking..." : online ? (gw.reached ? "No network switch" : "None found") : "Connect first");
             }
             break;
         case SET_GW_WIFI:
             if (gw.reached && gw.info.has_wifi) {
                 const char* state = gw.info.wifi_state;
-                snprintf(out, size, "Gateway Wi-Fi  %s%s%s >", !strcmp(state, "connected") ? "" : state[0] && strcmp(state, "none") ? state : "not set up",
+                snprintf(out, size, "Gateway Wi-Fi  %s%s%s", !strcmp(state, "connected") ? "" : state[0] && strcmp(state, "none") ? state : "not set up",
                          gw.info.wifi_ssid[0] ? "  " : "", gw.info.wifi_ssid);
             } else {
-                snprintf(out, size, "Gateway Wi-Fi  %s", gw.reached ? "not on this gateway" : "needs the gateway");
+                snprintf(out, size, "Gateway Wi-Fi  %s", gw.reached ? "Not on this gateway" : "Needs the gateway");
             }
             break;
         default: snprintf(out, size, "Players  %s", pstat.multi_network ? "DCNow! and DCNET" : "DCNow!"); break;
     }
     return out;
+}
+
+/* What a row is for, under the list, and what A does on it. */
+static const char*
+setting_help(int row, const char** verb) {
+    *verb = "Change";
+    if (row >= SET_ROWS) {
+        return uis_help(uis_net_first() + row - SET_ROWS);
+    }
+    switch (row) {
+        case SET_STATUS: *verb = conn.state == DCNOW_CONN_ONLINE ? "Hang up" : "Connect"; return "Go online or hang up";
+        case SET_WAY: return "Auto takes the fastest one that is there";
+        case SET_ISP: *verb = "Open"; return "Dial number, login and addresses";
+        case SET_TEST: *verb = "Run"; return "Finds out where a connection stops";
+        case SET_GW_NET: *verb = gw.reached && gw.info.has_net ? "Switch" : "Search"; return "The network a DC-PicoLink gateway uses";
+        case SET_GW_WIFI: *verb = "Open"; return "The Wi-Fi of a DC-PicoLink gateway";
+        default: *verb = "Refresh"; return "Where the list of players comes from";
+    }
 }
 
 /* A on a Settings row */
@@ -1487,7 +1505,7 @@ uin_hover(float x, float y) {
     }
     const int popup = page == PAGE_ONLINE;
     const float lx = popup ? 320.0f - POP_W / 2.0f + 8.0f : PANE_X, rx = popup ? 320.0f + POP_W / 2.0f - 8.0f : PANE_X + PANE_W;
-    const float y0 = popup ? POP_CY - POP_H / 2.0f + UP_HEAD_H : LIST_Y, h = popup ? POPUP_ROW_H : ROW_H;
+    const float y0 = popup ? POP_CY - POP_H / 2.0f + UP_HEAD_H : LIST_Y, h = popup ? POPUP_ROW_H : l == LIST_SETTINGS || l == LIST_ISP ? SET_ROW_H : ROW_H;
     if (l == LIST_EVENTS || l == LIST_NEWS || x < lx || x > rx || y < y0 - (popup ? 0.0f : 2.0f)) {
         return;
     }
@@ -1808,7 +1826,13 @@ static float lay_row_h = ROW_H;
 /* One row's highlight bar over `w` pixels from x */
 static void
 row_bar(float x, float w, float y) {
-    gfx_rect(x - 8.0f, y - 2.0f, w + 8.0f, lay_row_h, 0.45f, 0x40FFFFFFu);
+    up_pick(x - 8.0f, y - 1.0f, w + 8.0f, lay_row_h);
+}
+
+/* The title line of a page. */
+static void
+page_title(const char* title, const char* right) {
+    up_title(PANE_X + PAD, HEAD_Y, PANE_W - 2.0f * PAD, title, right, UP_PAGE_Z);
 }
 
 #define STAR_W 22.0f /* the column of the star mark */
@@ -1823,33 +1847,27 @@ draw_players(void) {
     char line[64];
     const int online = conn.state == DCNOW_CONN_ONLINE;
     const float x = PL_X + 12.0f, right = PL_X + PL_W - 12.0f;
-    gfx_pane(PL_X, PANE_Y, PL_W, PANE_H, PANE_Z, WINDOW_ARGB);
-    gfx_text(pstat.state == DCNOW_FETCH_RUNNING && !pstat.list_valid ? "Players: loading" : pstat.state == DCNOW_FETCH_FAILED && !pstat.list_valid ? "Players: failed" : "Players", x,
-             PANE_Y + 6.0f, TEXT_Z, WHITE, 1);
+    gfx_plate(PL_X, PANE_Y, PL_W, PANE_H, PANE_Z, WINDOW_ARGB);
+    snprintf(line, sizeof(line), "%d/%d", sel[LIST_PLAYERS] + 1, pstat.online_total > nplayers ? pstat.online_total : nplayers);
+    up_title(x, PANE_Y + 6.0f, right - x, "Players", nplayers ? line : pstat.list_valid ? NULL : pstat.state == DCNOW_FETCH_RUNNING ? "loading" : pstat.state == DCNOW_FETCH_FAILED ? "failed" : NULL, UP_PAGE_Z);
     if (nplayers == 0) {
         char note[DCNOW_STATUS_WIDTH + 16];
         text_cut(!online ? "Connect to see who is online" : pstat.list_valid ? "Nobody is online" : fetch_note(note, sizeof(note)), 28, x, PL_LIST_Y, GREY);
         return;
     }
-    snprintf(line, sizeof(line), "%d/%d", sel[LIST_PLAYERS] + 1, pstat.online_total > nplayers ? pstat.online_total : nplayers);
-    gfx_text(line, right - (float)gfx_text_width(line), PANE_Y + 6.0f, TEXT_Z, GREY, 1);
     for (int r = 0; r < PL_ROWS && top[LIST_PLAYERS] + r < nplayers; r++) {
         const int i = top[LIST_PLAYERS] + r, is_sel = i == sel[LIST_PLAYERS];
         const float y = PL_LIST_Y + (float)r * PL_ROW_H;
         if (is_sel) {
-            gfx_rect(PL_X + 6.0f, y, PL_W - 12.0f, PL_ROW_H, 0.45f, 0x40FFFFFFu);
+            up_pick(PL_X + 6.0f, y, PL_W - 22.0f, PL_ROW_H);
         }
         if (np_player_starred(players[i].name)) {
-            gfx_text("*", x - 3.0f, y, TEXT_Z, YELLOW, 1);
+            up_star(x + 1.0f, y + PL_ROW_H * 0.5f, 6.0f, TEXT_Z);
         }
-        text_cut(players[i].name, 11, x + 9.0f, y, is_sel ? YELLOW : WHITE);
-        text_cut(players[i].title[0] ? players[i].title : "in the lobby", 16, x + 132.0f, y, players[i].title[0] ? (is_sel ? WHITE : GREY) : DIM);
+        text_cut(players[i].name, 11, x + 11.0f, y, is_sel ? UP_INK : UP_SOFT);
+        text_cut(players[i].title[0] ? players[i].title : "in the lobby", 16, x + 132.0f, y, is_sel ? UP_INK : players[i].title[0] ? GREY : DIM);
     }
-    if (nplayers > PL_ROWS) { /* where in the list this is */
-        const float h = (float)PL_ROWS * PL_ROW_H, bar = h * (float)PL_ROWS / (float)nplayers < 14.0f ? 14.0f : h * (float)PL_ROWS / (float)nplayers;
-        gfx_rect(right + 5.0f, PL_LIST_Y, 3.0f, h, 0.45f, 0x30FFFFFFu);
-        gfx_rect(right + 5.0f, PL_LIST_Y + (h - bar) * (float)top[LIST_PLAYERS] / (float)(nplayers - PL_ROWS), 3.0f, bar, 0.46f, 0xC0FFFFFFu);
-    }
+    up_scroll_at(PL_X + PL_W - 12.0f, PL_LIST_Y, (float)PL_ROWS * PL_ROW_H, top[LIST_PLAYERS], PL_ROWS, nplayers, UP_PAGE_Z - 0.05f);
 }
 
 /* The globe and a light for every player: strong where a place is known, pale for those somewhere. `sel_player` -1: none is chosen;
@@ -1911,41 +1929,30 @@ typedef const char* (*row_text_fn)(int index, char* out, size_t size, uint32_t* 
 
 static void
 draw_arrows(int l) {
-    int n = list_rows(l);
-    int vis = list_visible(l);
-    float last = l == LIST_EVENTS || l == LIST_NEWS ? (float)(vis - 1) * ITEM_H : (float)(vis - 1) * lay_row_h;
-    if (top[l] > 0) {
-        gfx_text("^", lay_right - 11.0f, lay_list - 4.0f, TEXT_Z, GREY, 1);
-    }
-    if (top[l] + vis < n) {
-        gfx_text("v", lay_right - 11.0f, lay_list + last, TEXT_Z, GREY, 1);
-    }
+    const int vis = list_visible(l);
+    const float h = l == LIST_EVENTS || l == LIST_NEWS ? ITEM_H : l == LIST_SETTINGS || l == LIST_ISP ? SET_ROW_H : ROW_H;
+    up_scroll_at(PANE_X + PANE_W - 13.0f, LIST_Y, (float)vis * h - 2.0f, top[l], vis, list_rows(l), UP_PAGE_Z - 0.05f);
 }
 
 static void
 draw_list(int l, row_text_fn row_text) {
-    int n = list_rows(l);
+    const int n = list_rows(l);
+    const float x = PANE_X + PAD, right = PANE_X + PANE_W - 20.0f;
     char line[96], name[24];
-    for (int r = 0; r < ROWS && top[l] + r < n; r++) {
-        int i = top[l] + r;
-        float y = LIST_Y + (float)r * ROW_H;
-        int is_sel = i == sel[l];
-        uint32_t col = is_sel ? YELLOW : WHITE;
+    for (int r = 0; r < SET_SHOWN && top[l] + r < n; r++) {
+        const int i = top[l] + r, is_sel = i == sel[l];
+        const float y = LIST_Y + (float)r * SET_ROW_H;
+        uint32_t col = WHITE;
         const char* text = row_text(i, line, sizeof(line), &col);
-        if (is_sel) {
-            row_bar(PANE_X + PAD, PANE_W - PAD * 2.0f - 12.0f, y);
+        const char* value = strstr(text, "  "); /* "name  value": the value stands in a field */
+        const int len = value ? (int)(value - text) : (int)strlen(text);
+        snprintf(name, sizeof(name), "%.*s", len < 23 ? len : 23, text);
+        while (value && *value == ' ') {
+            value++;
         }
-        const char* value = strstr(text, "  "); /* "name  value": the values in a column of their own */
-        if (value && value > text && value - text <= 21) {
-            snprintf(name, sizeof(name), "%.*s", (int)(value - text), text);
-            while (*value == ' ') {
-                value++;
-            }
-            text_cut(name, 21, PANE_X + PAD, y, is_sel && col == WHITE ? YELLOW : col);
-            text_cut(value, 27, PANE_X + PAD + 21.5f * CHAR_W, y, is_sel ? YELLOW : col == WHITE ? 0xFFB8C4F0u : col);
-        } else {
-            text_cut(text, PANE_CHARS, PANE_X + PAD, y, is_sel && col == WHITE ? YELLOW : col);
-        }
+        gfx_rrect(SET_FIELD_X, y, right - SET_FIELD_X, SET_ROW_H - 4.0f, 6.0f, 0.45f, is_sel ? UP_PICK : UP_FIELD);
+        gfx_text(name, x, y + 2.0f, TEXT_Z, col, 1);
+        text_cut(value ? value : "", 25, SET_FIELD_X + 10.0f, y + 2.0f, col);
     }
     draw_arrows(l);
 }
@@ -1967,7 +1974,7 @@ draw_ogames(void) {
             up_bar(&pop, y, lay_row_h);
         }
         if (g->item && np_game_starred(item_hash(g->item))) {
-            gfx_text("*", x, y, TEXT_Z, YELLOW, 1);
+            up_star(x + 6.0f, y + lay_row_h * 0.5f, 6.5f, TEXT_Z);
         }
         snprintf(line, sizeof(line), "%2d", g->players);
         gfx_text(line, x + STAR_W, y, TEXT_Z, YELLOW, 1);
@@ -1988,32 +1995,32 @@ draw_play(void) {
     for (int i = 0; i < ngames; i++) {
         playing += games[i].players > 0;
     }
-    snprintf(line, sizeof(line), "Online games: %d  being played: %d", ngames, playing);
-    gfx_text(line, x, HEAD_Y, TEXT_Z, WHITE, 1);
+    snprintf(line, sizeof(line), "%d/%d, %d played now", ngames ? sel[LIST_PLAY] + 1 : 0, ngames, playing);
+    page_title("Online games", line);
     if (ngames == 0) {
         text_cut(have_meta ? "No online games on this card" : "No game information (META.DAT)", PANE_CHARS, x, LIST_Y, GREY);
     }
+    const float right = PANE_X + PANE_W - 26.0f;
     for (int r = 0; r < ROWS && top[LIST_PLAY] + r < ngames; r++) {
-        int i = top[LIST_PLAY] + r;
-        float y = LIST_Y + (float)r * ROW_H;
-        int is_sel = i == sel[LIST_PLAY];
+        const int i = top[LIST_PLAY] + r, is_sel = i == sel[LIST_PLAY];
+        const float y = LIST_Y + (float)r * ROW_H;
         const game_row* g = &games[i];
         if (is_sel) {
-            row_bar(x, PANE_W - PAD * 2.0f - 12.0f, y);
-        }
-        if (g->players > 0) {
-            gfx_rect(x - 8.0f, y - 2.0f, PANE_W - PAD * 2.0f - 4.0f, ROW_H, 0.44f, 0x3040C040u); /* green tint: somebody plays it now */
-            snprintf(line, sizeof(line), "%2d", g->players);
-            gfx_text(line, x + STAR_W, y, TEXT_Z, YELLOW, 1);
+            row_bar(x, PANE_W - PAD * 2.0f - 6.0f, y);
         }
         if (!g->browser && np_game_starred(item_hash(g->item))) {
-            gfx_text("*", x, y, TEXT_Z, YELLOW, 1);
+            up_star(x + 6.0f, y + 12.0f, 6.5f, TEXT_Z);
         }
-        text_cut(g->item->name, 34, x + STAR_W + 34.0f, y, is_sel ? YELLOW : g->players > 0 ? WHITE : g->browser ? GREY : 0xFFD0D0D0u);
-        float tag_x = x + PANE_W - PAD * 2.0f - 7.0f * CHAR_W - 16.0f;
-        if (g->browser) {
-            gfx_text("browser", tag_x, y, TEXT_Z, DIM, 1);
+        /* at the right: how many play it now, else what it is */
+        line[0] = '\0';
+        if (g->players > 0) {
+            snprintf(line, sizeof(line), "%d playing", g->players);
+        } else if (g->browser) {
+            snprintf(line, sizeof(line), "browser");
         }
+        const float w = (float)gfx_text_width(line);
+        gfx_text(line, right - w, y, TEXT_Z, is_sel ? UP_INK : g->players > 0 ? GREEN : DIM, 1);
+        text_cut(g->item->name, 32, x + STAR_W, y, is_sel ? UP_INK : g->players > 0 ? WHITE : UP_SOFT);
     }
     draw_arrows(LIST_PLAY);
 }
@@ -2021,26 +2028,31 @@ draw_play(void) {
 /* Event and news items: two lines each, four to a page. */
 static void
 draw_items(int l, int n, const char* (*first)(int), const char* (*second)(int)) {
-    float x = PANE_X + PAD;
+    const float x = PANE_X + PAD, right = PANE_X + PANE_W - 26.0f;
     for (int r = 0; r < ITEM_ROWS && top[l] + r < n; r++) {
-        int i = top[l] + r;
-        float y = LIST_Y + (float)r * ITEM_H;
-        int is_sel = i == sel[l];
+        const int i = top[l] + r, is_sel = i == sel[l], events_page = l == LIST_EVENTS;
+        const float y = LIST_Y + (float)r * ITEM_H;
+        const int live = events_page && ev_phase[i] == EVP_CURRENT, star = events_page && np_event_starred(events[ev_row[i]].title);
         if (is_sel) {
-            gfx_rect(x - 8.0f, y - 2.0f, PANE_W - PAD * 2.0f - 4.0f, ITEM_H, 0.45f, 0x40FFFFFFu);
+            up_pick(x - 8.0f, y - 1.0f, PANE_W - PAD * 2.0f + 2.0f, ITEM_H - 1.0f);
+        } else if (r) {
+            gfx_rect(x, y - 1.0f, PANE_W - PAD * 2.0f - 10.0f, 1.0f, 0.44f, 0x28FFFFFFu);
         }
-        text_cut(first(i), PANE_CHARS, x, y, is_sel ? YELLOW : WHITE);
-        text_cut(second(i), PANE_CHARS, x, y + 23.0f, is_sel ? WHITE : GREY);
+        if (live) {
+            gfx_text("Live", right - (float)gfx_text_width("Live"), y, TEXT_Z, is_sel ? UP_INK : GREEN, 1);
+        }
+        if (star) {
+            up_star(right - (live ? 60.0f : 8.0f), y + 12.0f, 7.0f, TEXT_Z);
+        }
+        text_cut(first(i), live || star ? 36 : 44, x, y + 2.0f, is_sel ? UP_INK : WHITE);
+        text_cut(second(i), 44, x, y + 27.0f, is_sel ? UP_INK : GREY);
     }
     draw_arrows(l);
 }
 
 static const char*
 event_first(int i) {
-    static char line[96];
-    const event_item_t* e = &events[ev_row[i]];
-    snprintf(line, sizeof(line), "%s%s%s", np_event_starred(e->title) ? "* " : "", ev_phase[i] == EVP_CURRENT ? "LIVE  " : "", e->title);
-    return line;
+    return events[ev_row[i]].title;
 }
 
 static const char*
@@ -2094,7 +2106,7 @@ wrap_lines(const char* text, int width, int want, const char** start, int* len) 
     return lines;
 }
 
-/* An open event or news item: the heading in yellow, then the details; Up/Down scroll, B closes. */
+/* An open event or news item: the heading, then the details; Up/Down scroll, B closes. */
 static void
 draw_detail(void) {
     char text[NEWS_BODY_LEN + NEWS_TITLE_LEN + 8];
@@ -2105,7 +2117,7 @@ draw_detail(void) {
         int i = sel[LIST_EVENTS];
         const event_item_t* e = &events[ev_row[i]];
         event_phase_text(ev_minutes[i], rel, sizeof(rel));
-        snprintf(fact_line, sizeof(fact_line), "%s  %s  %s%s", e->when, e->source, rel, np_event_starred(e->title) ? "  *" : "");
+        snprintf(fact_line, sizeof(fact_line), "%s  %s  %s%s", e->when, e->source, rel, np_event_starred(e->title) ? "  starred" : "");
         title = e->title;
         facts = fact_line;
         body = ev_phase[i] == EVP_CURRENT ? "Going on now (the sources give no end time: shown for three hours)." : "Y stars it. A starred event is shown in the top bar shortly before it starts.";
@@ -2122,24 +2134,25 @@ draw_detail(void) {
     int bl = wrap_lines(body, PANE_CHARS, -1, NULL, NULL);
     int total = tl + 2 + bl;
     int vis = ROWS;
+    page_title(page == PAGE_EVENTS && view[page] == VIEW_A ? "Event" : "News", NULL);
     if (detail_top > total - vis) {
         detail_top = total - vis > 0 ? total - vis : 0;
     }
     for (int r = 0; r < vis; r++) {
         int li = detail_top + r;
-        float y = LIST_Y + (float)r * ROW_H - 4.0f;
+        float y = LIST_Y + (float)r * ROW_H;
         const char* st = NULL;
         int len = 0;
         uint32_t col = WHITE;
         if (li < tl) {
             wrap_lines(text, PANE_CHARS, li, &st, &len);
-            col = YELLOW;
         } else if (li == tl) {
             st = facts;
             len = (int)strlen(facts);
-            col = DIM;
+            col = GREY;
         } else if (li > tl + 1 && li - tl - 2 < bl) {
             wrap_lines(body, PANE_CHARS, li - tl - 2, &st, &len);
+            col = 0xFFE0E0E0u;
         }
         if (st && len > 0) {
             char line[PANE_CHARS + 2];
@@ -2147,12 +2160,7 @@ draw_detail(void) {
             gfx_text(line, PANE_X + PAD, y, TEXT_Z, col, 1);
         }
     }
-    if (detail_top > 0) {
-        gfx_text("^", PANE_X + PANE_W - PAD - 11.0f, LIST_Y - 4.0f, TEXT_Z, GREY, 1);
-    }
-    if (detail_top + vis < total) {
-        gfx_text("v", PANE_X + PANE_W - PAD - 11.0f, LIST_Y + (float)(vis - 1) * ROW_H, TEXT_Z, GREY, 1);
-    }
+    up_scroll_at(PANE_X + PANE_W - 13.0f, LIST_Y, (float)vis * ROW_H - 2.0f, detail_top, vis, total, UP_PAGE_Z - 0.05f);
 }
 
 static const char*
@@ -2183,7 +2191,8 @@ draw_wifi(void) {
     } else {
         snprintf(line, sizeof(line), "Wi-Fi: %s", gw.busy ? "searching..." : "not set up");
     }
-    text_cut(line, PANE_CHARS, x, HEAD_Y, !strcmp(state, "failed") ? RED : !strcmp(state, "connected") ? GREEN : WHITE);
+    page_title("Gateway Wi-Fi", NULL);
+    text_cut(line + 7, 28, PANE_X + PANE_W - PAD - (float)gfx_text_width(line + 7), HEAD_Y, !strcmp(state, "failed") ? RED : !strcmp(state, "connected") ? GREEN : GREY);
     if (n == 0) {
         text_cut(gw.busy ? "Searching for networks..." : gw.note[0] ? gw.note : "No networks found  Y: search again", PANE_CHARS, x, LIST_Y, GREY);
     }
@@ -2196,12 +2205,12 @@ draw_wifi(void) {
         if (is_sel) {
             row_bar(x, PANE_W - PAD * 2.0f - 12.0f, y);
         }
-        text_cut(w->name, 30, x, y, is_sel ? YELLOW : WHITE);
+        text_cut(w->name, 30, x, y, is_sel ? UP_INK : UP_SOFT);
         for (int b = 0; b < 4; b++) { /* the signal: four bars, the strong ones lit */
             float bh = 6.0f + (float)b * 4.0f;
-            gfx_rect(bx + (float)b * 7.0f, y + 18.0f - bh, 5.0f, bh, 0.46f, b < pl_bars(w->rssi) ? (is_sel ? YELLOW : WHITE) : 0x40FFFFFFu);
+            gfx_rect(bx + (float)b * 7.0f, y + 18.0f - bh, 5.0f, bh, 0.46f, b < pl_bars(w->rssi) ? WHITE : 0x40FFFFFFu);
         }
-        gfx_text(w->open ? "open" : "lock", bx + 36.0f, y, TEXT_Z, w->open ? GREEN : DIM, 1);
+        gfx_text(w->open ? "open" : "lock", bx + 36.0f, y, TEXT_Z, is_sel ? UP_INK : w->open ? GREEN : DIM, 1);
     }
     draw_arrows(LIST_WIFI);
 }
@@ -2210,7 +2219,7 @@ draw_wifi(void) {
 static void
 draw_test(void) {
     float x = PANE_X + PAD;
-    gfx_text(net_test_running() ? "Network test: running..." : "Network test", x, HEAD_Y, TEXT_Z, WHITE, 1);
+    page_title("Network test", net_test_running() ? "running..." : NULL);
     for (int r = 0; r < ROWS && top[LIST_TEST] + r < ntest; r++) {
         const nt_line_t* t = &test_lines[top[LIST_TEST] + r];
         text_cut(t->text, PANE_CHARS, x, LIST_Y + (float)r * ROW_H, t->level == NT_OK ? GREEN : t->level == NT_FAIL ? RED : t->level == NT_WARN ? YELLOW : GREY);
@@ -2221,17 +2230,14 @@ draw_test(void) {
     draw_arrows(LIST_TEST);
 }
 
-/* A chat, laid out like DCPlaya's: the two chats as tabs, a status line (dot, LIVE, the title, who you are), the messages as the
- * sender's name over the text, the newest at the bottom (up scrolls back), and an input bar with its button. */
-#define CHAT_TABS_Y (PANE_Y + 6.0f)
-#define CHAT_HEAD_Y (PANE_Y + 36.0f)
-#define CHAT_LIST_Y (PANE_Y + 68.0f)
-#define CHAT_LINE_H 25.0f
-#define CHAT_LINES 7
-#define CHAT_BAR_Y (PANE_Y + PANE_H - 36.0f) /* the chat fills the panel: no hint line under it */
-#define CHAT_BAR_H 26.0f
+/* A chat: its name and state in the title line, the messages with the sender's name in colour in front, the newest at the bottom (up
+ * scrolls back), and the field you write in. What A does is with the other buttons under the window. */
+#define CHAT_LINE_H 24.0f
+#define CHAT_LINES 8
+#define CHAT_BAR_Y (PANE_Y + PANE_H - 42.0f)
+#define CHAT_BAR_H 32.0f
 
-/* Does the row show as a name line and a text line? Returns the length of the name, 0 for a one-line row. */
+/* The length of the sender's name at the start of a row, 0: a line without one. */
 static int
 chat_name_len(const dc99_row_t* r) {
     const char* c;
@@ -2242,133 +2248,82 @@ chat_name_len(const dc99_row_t* r) {
     return c && c - r->text > 0 && c - r->text <= 20 ? (int)(c - r->text) : 0;
 }
 
+/* What A does in a chat now (NULL: nothing), as chat_irc_activate and kosnet_activate. */
+static const char*
+chat_verb(int w) {
+    if (conn.state != DCNOW_CONN_ONLINE) {
+        return NULL;
+    }
+    if (w == DC99_CHAT_KOSNET) {
+        return !kosnet_tls_available() || kn_st.state == KOSNET_BUSY ? NULL : kn_st.state == KOSNET_IN ? "Say" : "Sign in";
+    }
+    if (!np_chat_nick()[0] || !np_chat_pass()[0]) {
+        return "Sign in";
+    }
+    return chat_st[w].state == DC99_CHAT_ON ? "Say" : chat_st[w].state == DC99_CHAT_CONNECTING ? NULL : "Join";
+}
+
+/* What stands in the empty field. */
+static const char*
+chat_hint(int w) {
+    if (conn.state != DCNOW_CONN_ONLINE) {
+        return "Go online to chat";
+    }
+    if (w == DC99_CHAT_KOSNET) {
+        return !kosnet_tls_available() ? "Posting needs TLS: not in this build" : kn_st.state == KOSNET_BUSY ? (kn_st.note[0] ? kn_st.note : "Working...")
+               : kn_st.state == KOSNET_IN ? "Say something to KosNet" : "Sign in to KosNet to post";
+    }
+    if (!np_chat_nick()[0] || !np_chat_pass()[0]) {
+        return "Sign in to IRC to post";
+    }
+    return chat_st[w].state == DC99_CHAT_ON ? "Say something in #dc99" : chat_st[w].state == DC99_CHAT_CONNECTING ? "Joining..." : "Join #dc99 to post";
+}
+
 static void
 draw_chat(int w) {
     char line[96];
     const float x = PANE_X + PAD;
     const float right = PANE_X + PANE_W - PAD;
-    const int online = conn.state == DCNOW_CONN_ONLINE;
     const dc99_chat_status_t* st = &chat_st[w];
     const int n = chat_n[w];
-    const int login = np_chat_nick()[0] && np_chat_pass()[0];
-    static const char* const tab_names[DC99_CHATS] = {"IRC #DC99", "KosNet Global"};
-    static const float tab_w[DC99_CHATS] = {124.0f, 154.0f};
-    float tx = x;
 
-    for (int t = 0; t < DC99_CHATS; t++) { /* the tabs: the open one is lit */
-        gfx_rect(tx, CHAT_TABS_Y, tab_w[t], 26.0f, 0.45f, t == w ? 0x60FFFFFFu : 0x20FFFFFFu);
-        gfx_text(tab_names[t], tx + 8.0f, CHAT_TABS_Y + 1.0f, TEXT_Z, t == w ? YELLOW : GREY, 1);
-        tx += tab_w[t] + 8.0f;
-    }
-
-    /* the status line */
-    {
-        const char* word = st->state == DC99_CHAT_ON ? "LIVE" : st->state == DC99_CHAT_CONNECTING ? "WAIT" : st->state == DC99_CHAT_FAILED ? "FAIL" : "OFF";
-        uint32_t col = st->state == DC99_CHAT_ON ? GREEN : st->state == DC99_CHAT_CONNECTING ? YELLOW : st->state == DC99_CHAT_FAILED ? RED : DIM;
-        const char* who = w == DC99_CHAT_KOSNET ? (kn_st.state == KOSNET_IN ? kn_st.name : "NOT SIGNED IN") : login ? np_chat_nick() : "NOT SIGNED IN";
-        gfx_rect(x, CHAT_HEAD_Y + 9.0f, 9.0f, 9.0f, 0.45f, col);
-        gfx_text(word, x + 16.0f, CHAT_HEAD_Y, TEXT_Z, col, 1);
-        gfx_text(w == DC99_CHAT_IRC ? "DC99 chat" : "KosNet global chat", x + 16.0f + 5.0f * CHAR_W, CHAT_HEAD_Y, TEXT_Z, WHITE, 1);
-        gfx_text(who, right - (float)(strlen(who) * CHAR_W), CHAT_HEAD_Y, TEXT_Z, DIM, 1);
-        gfx_rect(x, CHAT_HEAD_Y + 26.0f, right - x, 1.0f, 0.45f, 0x50FFFFFFu);
+    page_title(w == DC99_CHAT_IRC ? "DC99 chat" : "KosNet chat", NULL);
+    { /* a light, the state, and who you are */
+        const char* word = st->state == DC99_CHAT_ON ? "Live" : st->state == DC99_CHAT_CONNECTING ? "Joining" : st->state == DC99_CHAT_FAILED ? "Failed" : "Off";
+        const uint32_t col = st->state == DC99_CHAT_ON ? GREEN : st->state == DC99_CHAT_CONNECTING ? YELLOW : st->state == DC99_CHAT_FAILED ? RED : GREY;
+        const char* who = w == DC99_CHAT_KOSNET ? (kn_st.state == KOSNET_IN ? kn_st.name : "") : np_chat_pass()[0] ? np_chat_nick() : "";
+        snprintf(line, sizeof(line), "%s%s%s", who[0] ? who : "Not signed in", "   ", word);
+        const float ww = (float)gfx_text_width(word), lw = (float)gfx_text_width(line);
+        gfx_text(word, right - ww, HEAD_Y, TEXT_Z, col, 1);
+        gfx_text(who[0] ? who : "Not signed in", right - lw - 14.0f, HEAD_Y, TEXT_Z, GREY, 1);
+        gfx_rrect(right - ww - 17.0f, HEAD_Y + 8.0f, 10.0f, 10.0f, 5.0f, 0.46f, col);
     }
 
     if (n == 0) {
-        const char* msg;
-        if (!online) {
-            msg = "Connect to chat";
-        } else if (st->state == DC99_CHAT_FAILED) {
-            msg = st->note[0] ? st->note : "The chat did not answer";
-        } else if (w == DC99_CHAT_IRC && st->state != DC99_CHAT_CONNECTING) {
-            msg = login ? "A: join the chat" : "A: set up your chat login";
-        } else {
-            msg = "Waiting for the chat...";
-        }
-        text_cut(msg, PANE_CHARS, x + 8.0f, CHAT_LIST_Y, GREY);
+        const char* msg = conn.state != DCNOW_CONN_ONLINE ? "" : st->state == DC99_CHAT_FAILED ? (st->note[0] ? st->note : "The chat did not answer")
+                          : w == DC99_CHAT_IRC && st->state != DC99_CHAT_CONNECTING ? "" : "Waiting for the chat...";
+        text_cut(msg, PANE_CHARS, x, LIST_Y, GREY);
     } else {
-        /* the rows that fit, from the newest shown backwards, then drawn from the top */
-        int end = n - chat_back[w]; /* one past the last shown */
-        int from = end, used = 0;
-        float y;
-        while (from > 0) {
-            int need = chat_name_len(&chat_rows[w][from - 1]) ? 2 : 1;
-            if (used + need > CHAT_LINES) {
-                break;
-            }
-            used += need;
-            from--;
-        }
-        y = CHAT_LIST_Y + (float)(CHAT_LINES - used) * CHAT_LINE_H;
-        for (int i = from; i < end; i++) {
+        const int end = n - chat_back[w]; /* one past the last shown */
+        const int from = end > CHAT_LINES ? end - CHAT_LINES : 0;
+        float y = LIST_Y + (float)(CHAT_LINES - (end - from)) * CHAT_LINE_H - 2.0f;
+        for (int i = from; i < end; i++, y += CHAT_LINE_H) {
             const dc99_row_t* r = &chat_rows[w][i];
-            int nl = chat_name_len(r);
+            const int nl = chat_name_len(r);
+            float tx = x;
             if (nl) {
                 snprintf(line, sizeof(line), "%.*s", nl, r->text);
-                gfx_text(line, x + 8.0f, y, TEXT_Z, r->kind == DC99_ROW_SELF ? GREEN : YELLOW, 1);
-                y += CHAT_LINE_H;
-                text_cut(r->text + nl + 2, 42, x + 8.0f + 2.0f * CHAR_W, y, WHITE);
-            } else {
-                text_cut(r->text, PANE_CHARS - 1, x + 8.0f, y, r->kind == DC99_ROW_ERR ? RED : DIM);
+                gfx_text(line, x, y, TEXT_Z, r->kind == DC99_ROW_SELF ? GREEN : 0xFFFFC890u, 1);
+                tx += (float)gfx_text_width(line) + 12.0f;
             }
-            y += CHAT_LINE_H;
+            text_cut(nl ? r->text + nl + 2 : r->text, PANE_CHARS - 1 - (nl ? nl + 1 : 0), tx, y, nl ? WHITE : r->kind == DC99_ROW_ERR ? RED : GREY);
         }
-        if (chat_back[w] > 0) {
-            gfx_text("v", right - 11.0f, CHAT_LIST_Y + (float)(CHAT_LINES - 1) * CHAT_LINE_H, TEXT_Z, GREY, 1);
-        }
-        if (from > 0) {
-            gfx_text("^", right - 11.0f, CHAT_LIST_Y, TEXT_Z, GREY, 1);
-        }
+        up_scroll_at(PANE_X + PANE_W - 13.0f, LIST_Y, (float)CHAT_LINES * CHAT_LINE_H - 4.0f, from, CHAT_LINES, n, UP_PAGE_Z - 0.05f);
     }
-
-    /* the input bar and its button */
-    {
-        const char* hint;
-        const char* btn;
-        uint32_t hcol = GREY;
-        if (w == DC99_CHAT_KOSNET) {
-            if (!kosnet_tls_available()) {
-                hint = "Posting needs TLS: not in this build";
-                btn = "NO TLS";
-            } else if (kn_st.state == KOSNET_BUSY) {
-                hint = kn_st.note[0] ? kn_st.note : "Working...";
-                btn = "WAIT";
-            } else if (kn_st.state == KOSNET_IN) {
-                hint = "Say something to KosNet";
-                btn = "SAY";
-            } else {
-                hint = "Sign in to KosNet to post";
-                btn = "SIGN IN";
-                hcol = YELLOW;
-            }
-        } else if (!login) {
-            hint = "Sign in to IRC to post";
-            btn = "SIGN IN";
-            hcol = YELLOW;
-        } else if (st->state != DC99_CHAT_ON) {
-            hint = "Join #dc99 to post";
-            btn = "JOIN";
-        } else {
-            hint = "Say something in #dc99";
-            btn = "SAY";
-        }
-        {
-            float bw = (float)gfx_text_width(btn) + 44.0f; /* the word, and the oval under its first letter */
-            gfx_rect(x, CHAT_BAR_Y, right - x - bw - 8.0f, CHAT_BAR_H, 0.45f, 0x30FFFFFFu);
-            const int dead = w == DC99_CHAT_KOSNET && (!kosnet_tls_available() || kn_st.state == KOSNET_BUSY);
-            if (notice_frames > 0) { /* what just happened takes the bar's place for a moment */
-                hint = notice;
-                hcol = WHITE;
-            }
-            text_cut(hint, (int)((right - x - bw - 24.0f) / CHAR_W), x + 8.0f, CHAT_BAR_Y + 1.0f, hcol);
-            say_on = 0; /* the button is a steady 3D oval in the A button's red (grey when it cannot be used): no blinking green one */
-            say_dead = dead;
-            key_oval(right - (float)gfx_text_width(btn) - 9.0f, CHAT_BAR_Y + 15.0f, 0.68f, 0.68f, 1, dead ? 0xF0606878u : 0xF0E03C3Cu); /* as the BIOS: 9 px left of the word */
-            gfx_text(btn, right - (float)gfx_text_width(btn), CHAT_BAR_Y + 1.0f, TEXT_Z, dead ? DIM : WHITE, 1);
-        }
-    }
-    if (st->state == DC99_CHAT_FAILED && st->note[0] && n > 0) {
-        text_cut(st->note, PANE_CHARS, x + 8.0f, CHAT_HEAD_Y + 30.0f, RED);
-    }
+    /* the field; what just happened takes its place for a moment */
+    gfx_rrect(x - 6.0f, CHAT_BAR_Y, right - x + 12.0f, CHAT_BAR_H, 6.0f, 0.45f, chat_verb(w) ? UP_FIELD : 0x30FFFFFFu);
+    text_cut(notice_frames > 0 ? notice : st->state == DC99_CHAT_FAILED && st->note[0] && n ? st->note : chat_hint(w), PANE_CHARS - 1, x + 6.0f, CHAT_BAR_Y + 3.0f,
+             notice_frames > 0 || chat_verb(w) ? WHITE : GREY);
 }
 
 /* The on-screen keyboard: a popup with a coloured border, the text with its cursor, and a grid of keys. */
@@ -2649,24 +2604,22 @@ draw_editor(void) {
         draw_keyboard(line);
         return;
     }
-    gfx_text(line, x, HEAD_Y, TEXT_Z, WHITE, 1);
+    page_title(line, NULL);
     for (int i = 0; i < 4; i++) {
         float ox = x + 40.0f + (float)i * 110.0f;
         snprintf(line, sizeof(line), "%3d", ed.oct[i]);
-        gfx_text(line, ox, LIST_Y + 20.0f, TEXT_Z, i == ed.octi ? YELLOW : WHITE, 1);
-        if (i == ed.octi) {
-            gfx_text("^^^", ox, LIST_Y + 46.0f, TEXT_Z, YELLOW, 1);
-        }
+        gfx_rrect(ox - 9.0f, LIST_Y + 18.0f, 52.0f, 30.0f, 6.0f, 0.45f, i == ed.octi ? UP_PICK : UP_FIELD);
+        gfx_text(line, ox, LIST_Y + 20.0f, TEXT_Z, WHITE, 1);
         if (i < 3) {
             gfx_text(".", ox + 52.0f, LIST_Y + 20.0f, TEXT_Z, GREY, 1);
         }
     }
-    gfx_text("Left/Right: part   Up/Down: +-1   X/Y: +-16", x, LIST_Y + 110.0f, TEXT_Z, DIM, 1);
+    gfx_text("Left/Right: Part   Up/Down: +-1   X/Y: +-16", x, LIST_Y + 110.0f, TEXT_Z, DIM, 1);
 }
 
 /* ---- the Online page: four rows, each opens a popup ------------------------------------------------------------------ */
 
-static const char* const online_names[ON_ROWS] = {"Players", "Games", "Next event", "Boards"};
+static const char* const online_names[ON_ROWS] = {"Players", "Games", "Event", "Boards"};
 
 /* The short value at the end of a row */
 static void
@@ -2782,7 +2735,7 @@ draw_online_menu(void) {
         gfx_rrect(ON_VALUE_X, y + 5.0f, ON_X + ON_W - 6.0f - ON_VALUE_X, ON_H - 10.0f, 7.0f, 0.0031f, is_sel ? 0xFFA88F7Du : 0xFF946999u);
         gfx_text(online_names[r], (ON_X + ON_VALUE_X - (float)gfx_text_width(online_names[r])) / 2.0f, y + 12.0f, TEXT_Z, WHITE, 1);
         online_value(r, line, sizeof(line));
-        text_cut(line, 16, ON_VALUE_X + 10.0f, y + 12.0f, is_sel ? YELLOW : WHITE);
+        text_cut(line, 16, ON_VALUE_X + 10.0f, y + 12.0f, WHITE);
     }
 }
 
@@ -2971,16 +2924,16 @@ draw_page(void) {
                 for (int i = 0; i < nev_rows; i++) {
                     live += ev_phase[i] == EVP_CURRENT;
                 }
-                snprintf(line, sizeof(line), "Events: %d going on, %d coming up%s", live, nev_rows - live, nevents || estat.state != EVENTS_RUNNING ? "" : "  loading");
-                gfx_text(line, PANE_X + PAD, HEAD_Y, TEXT_Z, WHITE, 1);
+                snprintf(line, sizeof(line), "%d live, %d coming up", live, nev_rows - live);
+                page_title("Events", nev_rows ? line : estat.state == EVENTS_RUNNING ? "loading" : NULL);
                 if (nev_rows == 0) {
                     text_cut(!online ? "Connect to see the events" : estat.state == EVENTS_FAILED ? estat.line : "No events coming", PANE_CHARS, PANE_X + PAD, LIST_Y, GREY);
                 } else {
                     draw_items(LIST_EVENTS, nev_rows, event_first, event_second);
                 }
             } else {
-                snprintf(line, sizeof(line), "News%s", nnews ? "" : nstat.state == NEWS_RUNNING ? ": loading" : "");
-                gfx_text(line, PANE_X + PAD, HEAD_Y, TEXT_Z, WHITE, 1);
+                snprintf(line, sizeof(line), "%d/%d", sel[LIST_NEWS] + 1, nnews);
+                page_title("News", nnews ? line : nstat.state == NEWS_RUNNING ? "loading" : NULL);
                 if (nnews == 0) {
                     text_cut(!online ? "Connect to read the news" : nstat.state == NEWS_FAILED ? nstat.line : nstat.state == NEWS_RUNNING ? nstat.line : "No news yet  A: retry",
                              PANE_CHARS, PANE_X + PAD, LIST_Y, GREY);
@@ -2991,11 +2944,16 @@ draw_page(void) {
             break;
         default:
             if (view[page] == VIEW_A) {
-                gfx_text("Network", PANE_X + PAD, HEAD_Y, TEXT_Z, WHITE, 1);
+                const char* verb;
+                snprintf(line, sizeof(line), "%d/%d", sel[LIST_SETTINGS] + 1, list_rows(LIST_SETTINGS));
+                page_title("Internet settings", line);
                 draw_list(LIST_SETTINGS, settings_row);
+                text_cut(setting_help(sel[LIST_SETTINGS], &verb), PANE_CHARS, PANE_X + PAD, LIST_Y + (float)SET_SHOWN * SET_ROW_H + 4.0f, GREY);
             } else if (view[page] == VIEW_SET_ISP) {
-                gfx_text("ISP settings", PANE_X + PAD, HEAD_Y, TEXT_Z, WHITE, 1);
+                snprintf(line, sizeof(line), "%d/%d", sel[LIST_ISP] + 1, list_rows(LIST_ISP));
+                page_title("ISP settings", line);
                 draw_list(LIST_ISP, isp_row);
+                text_cut(sel[LIST_ISP] >= ISP_IP && sel[LIST_ISP] <= ISP_DNS ? "Only used with a fixed address" : "Used at the next connect", PANE_CHARS, PANE_X + PAD, LIST_Y + (float)SET_SHOWN * SET_ROW_H + 4.0f, GREY);
             } else if (view[page] == VIEW_SET_WIFI) {
                 draw_wifi();
             } else {
@@ -3018,8 +2976,13 @@ draw_footer(void) {
         text = page == PAGE_EVENTS && view[page] == VIEW_A ? "Y: Star  B: Back" : "B: Back";
     } else if (page == PAGE_ONLINE) {
         text = view[page] == ON_MENU ? "A: Open  B: Back" : view[page] == ON_PLAYERS ? "A: Refresh  Y: Star  B: Back" : NULL; /* a popup has its own */
-    } else if (page == PAGE_CHAT) { /* A is in the bar */
-        text = view[page] == VIEW_A ? "Y: Login  X: KosNet  B: Back" : "Y: Login  X: IRC  B: Back";
+    } else if (page == PAGE_CHAT) {
+        const int w = view[page] == VIEW_A ? DC99_CHAT_IRC : DC99_CHAT_KOSNET;
+        const char* verb = chat_verb(w);
+        const char* other = w == DC99_CHAT_IRC ? "KosNet" : "IRC";
+        const char* login = w == DC99_CHAT_KOSNET ? (kn_st.state == KOSNET_IN ? "Y: Sign out  " : "") : np_chat_nick()[0] && np_chat_pass()[0] ? "Y: Login  " : "";
+        snprintf(line, sizeof(line), "%s%s%s%sX: %s  B: Back", verb ? "A: " : "", verb ? verb : "", verb ? "  " : "", login, other);
+        text = line;
     } else if (page == PAGE_PLAY && sel[LIST_PLAY] < ngames) {
         const game_row* g = &games[sel[LIST_PLAY]];
         struct db_item* meta = NULL;
@@ -3039,7 +3002,14 @@ draw_footer(void) {
     } else if (page == PAGE_EVENTS) {
         text = view[page] == VIEW_A ? (nev_rows > 0 ? "A: Open  Y: Star  X: News  B: Back" : "X: News  B: Back") : (nnews > 0 ? "A: Read  X: Events  B: Back" : "X: Events  B: Back");
     } else if (page == PAGE_SETTINGS) {
-        text = view[page] == VIEW_SET_WIFI ? "A: Join  Y: Search  B: Back" : view[page] == VIEW_SET_TEST ? "A: Run again  B: Back" : "A: Change  B: Back";
+        const char* verb = "Change";
+        if (view[page] == VIEW_A) {
+            setting_help(sel[LIST_SETTINGS], &verb);
+        } else if (view[page] == VIEW_SET_ISP && sel[LIST_ISP] >= ISP_IP) {
+            verb = sel[LIST_ISP] <= ISP_PASS ? "Edit" : "Reset";
+        }
+        snprintf(line, sizeof(line), "A: %s  B: Back", verb);
+        text = view[page] == VIEW_SET_WIFI ? "A: Join  Y: Search  B: Back" : view[page] == VIEW_SET_TEST ? "A: Run again  B: Back" : line;
     } else {
         text = "B: Back";
     }
@@ -3054,10 +3024,9 @@ void
 uin_draw(void) {
     const bscene_sink* sink = gfx_sink();
     if (ed.active || page != PAGE_ONLINE) { /* the Online page has the globe */
-        gfx_pane(PANE_X, PANE_Y, PANE_W, PANE_H, PANE_Z, WINDOW_ARGB);
+        gfx_plate(PANE_X, PANE_Y, PANE_W, PANE_H, PANE_Z, WINDOW_ARGB);
     }
     draw_tabs();
-    say_on = 0;
     kb_slot = 0;
     panel_on = 0;
     for (int i = 0; i < KEYS_MAX; i++) {
@@ -3086,20 +3055,6 @@ uin_draw(void) {
             }
         }
     }
-    {
-        bvm_obj* so = bvm_find(&menu->vm, ID_SAY);
-        if (so) {
-            if (say_on && !ed.active) {
-                const float px = 11.9f, z = -335.9375f + 0.39f; /* pixels per unit and depth of the clock screen's buttons */
-                place(so, (say_cx - 320.0f) / px, (240.0f - say_cy) / px, z);
-                so->var[1] = !say_dead; /* green when it can be used, as the selected button of the clock screen */
-                so->flags &= ~(uint32_t)BVM_F_HIDE;
-            } else {
-                so->flags |= BVM_F_HIDE;
-            }
-        }
-    }
-
     menu->scene.parts = BSCENE_PART_ALL;
     for (int i = 0; i < menu->vm.count; i++) {
         const bvm_obj* o = &menu->vm.objs[menu->vm.order[i]];

@@ -82,6 +82,10 @@ void gfx_text_scaled(const char* str, float x, float y, float z, uint32_t argb, 
 void gfx_rrect(float x, float y, float w, float h, float r, float z, uint32_t argb);
 /* The app's standard panel: the row bars' corners (see gfx.c), colour argb (normally BSCENE_PANE_ARGB). */
 void gfx_pane(float x, float y, float w, float h, float z, uint32_t argb);
+/* A plate as the bar at the top of the BIOS's File screen (measured there: a 5 px lighter edge at the top, a darker one at the foot, the
+ * panel's corners): every box of our own that holds text. argb is the face, GFX_PLATE_ARGB the BIOS's (see-through). */
+#define GFX_PLATE_ARGB 0xB22B2A47u
+void gfx_plate(float x, float y, float w, float h, float z, uint32_t argb);
 void gfx_rect(float x, float y, float w, float h, float z, uint32_t argb);
 
 #define GFX_CHAR_W 11 /* BTEXT_ADVANCE: pixels per character (a space is 8) */

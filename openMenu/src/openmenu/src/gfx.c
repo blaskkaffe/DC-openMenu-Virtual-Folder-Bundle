@@ -3000,6 +3000,26 @@ gfx_pane(float x, float y, float w, float h, float z, uint32_t argb) {
     }
 }
 
+void
+gfx_plate(float x, float y, float w, float h, float z, uint32_t argb) {
+    const uint32_t r = (argb >> 16) & 0xFF, gr = (argb >> 8) & 0xFF, b = argb & 0xFF, a = argb & 0xFF000000u;
+    const uint32_t lr = r + 16 > 255 ? 255 : r + 16, lg = gr + 17 > 255 ? 255 : gr + 17, lb = b + 23 > 255 ? 255 : b + 23;
+    const uint32_t light = a | lr << 16 | lg << 8 | lb, dark = a | (r * 7 / 10) << 16 | (gr * 7 / 10) << 8 | (b * 7 / 10);
+    ensure_header(NULL, NULL, 0);
+    for (int end = 0; end < 2; end++) { /* the rounded top and foot, in slices from one point of the corner to the next */
+        for (int i = 0; i + 1 < PANE_CORNER_N; i++) {
+            const float i0 = pane_corner[i][0], i1 = pane_corner[i + 1][0], d0 = pane_corner[i][1], d1 = pane_corner[i + 1][1];
+            const float y0 = end ? y + h - d0 : y + d0, y1 = end ? y + h - d1 : y + d1;
+            const uint32_t c = d0 >= 5.0f ? argb : end ? dark : light;
+            send_vertex(x + i0, y0, z, 0, 0, c, 0);
+            send_vertex(x + w - i0, y0, z, 0, 0, c, 0);
+            send_vertex(x + i1, y1, z, 0, 0, c, 0);
+            send_vertex(x + w - i1, y1, z, 0, 0, c, 1);
+        }
+    }
+    send_quad(x, y + PANE_RV, w, h - 2.0f * PANE_RV, z, 0, 0, 0, 0, argb);
+}
+
 /* ---- Frames ------------------------------------------------------------------------------ */
 
 static float ground_z = BG_Z;

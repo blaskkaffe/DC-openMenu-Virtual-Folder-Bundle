@@ -59,5 +59,16 @@ void up_row(const up_box* b, float y, const char* label, const char* value, int 
 void up_scroll(const up_box* b, int first, int shown, int total, float h);
 /* `text` cut to `most` pixels with "..". */
 void up_text(const char* text, float x, float y, uint32_t ink, float most);
+/* ---- for the pages (not popups): text at UP_PAGE_Z, bars behind it ---- */
+#define UP_PAGE_Z 0.5f
+#define UP_PICK 0xFFA88F7Du  /* the selected row of a page: the BIOS's lit value field */
+#define UP_FIELD 0xFF7A5A86u /* a value field that is not selected */
+/* Title, a word in grey at the right (NULL: none) and the line 29 px under y. */
+void up_title(float x, float y, float w, const char* title, const char* right, float z);
+/* The bar of the selected row of a page. */
+void up_pick(float x, float y, float w, float h);
+void up_scroll_at(float x, float y, float h, int first, int shown, int total, float z);
+/* A yellow star, its middle at cx, cy: a favourite. */
+void up_star(float cx, float cy, float r, float z);
 /* The first of `shown` rows for a list with the cursor at sel. */
 int up_first(int sel, int shown);

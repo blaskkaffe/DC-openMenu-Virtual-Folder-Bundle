@@ -129,6 +129,19 @@ games, next event, leaderboards and on-screen keyboard. A new popup uses the sam
 Not popups: the File screen's own windows (they are the BIOS's objects), the date editor, the radio's station list. Pictures of all of them:
 `test/gfx_host/menu_shot.sh`, `net_shot.sh`, `ui_shot.c`.
 
+## Plates and lists of the pages (2026-12-25)
+
+What is not a popup and holds text of ours stands on a plate, `gfx_plate` in `gfx.c`: the look of the message bar of the BIOS's File screen,
+measured there (dark blue, 70% opaque, a 5 px lighter edge at the top, a darker one at the foot, small corners). Used by the radio's top bar,
+its lists and the visualizers' bar, by Play's title, feature strip and case viewer, by the controller editor, and by the Internet's window
+(there opaque: it lies on the grey sheet).
+
+- Title white, the counter or a word in grey at the right, a thin line (`up_title`), as in popups.
+- The selected row is the BIOS's tan with white text (`up_pick`); a value that can be changed stands in a purple field, tan when selected.
+- How far a list is: a bar at its right (`up_scroll_at`), no "^" and "v".
+- A favourite: a drawn yellow star (`up_star`), in Play and Settings at the right end of the row.
+- Yellow text is not used for selection; green is for "now" (playing, Live), red for errors.
+
 ## Settings screen (icon tabs, 2026-12-25)
 
 The groups are tabs: six BIOS-style icons in a box of their own at the left (`bpage_open_tabs` in `bios_engine/bios_page`), the open group's
@@ -317,7 +330,7 @@ The screen is a sheet behind the main menu's grey bar. START on any screen (or a
 click on the bar) pushes it up again (`sheet_open`, `sheet_step`, `draw_sheet` in `ui_bios.c`; `gfx_set_shift_y`). Its objects are in a menu of
 their own (`net_menu`), the main menu stays as it is under it. With Online features off START only says so. A text half typed on the on-screen keyboard is still there when START brings the sheet back; OK on the keyboard ends it.
 
-On the sheet, from the top: five tabs (Online, Play, Events, Chat, Settings: Left/Right), a dark window of nine rows, a line with the connection
+On the sheet, from the top: five tabs (Online, Play, Events, Chat, Settings: Left/Right), a dark window with a title, a line with the connection
 lamp (green online, amber connecting, red failed, grey off) and one word on the left and the buttons as ovals on the right (a longer story takes
 the whole line for a while), then the bar with the logo and the clock. All of it is at least 24 px from the top, 40 from the bottom and 52 from
 the sides (the logo and the clock keep the BIOS's own places). X switches between the two lists of a tab (events / news, IRC / KosNet).
@@ -335,14 +348,16 @@ Button hints are flat ovals in the buttons' colours with the word beside them, e
 - **Games**: the games on the card that have online play (META.DAT `network`) or are being played online now, one row per game
   (not per disc), then the browser discs. Games being played come first, tinted, with the player count in front of the title.
   A starts the game or browser through the same start as the game list.
-- **Events**: five events to a page, two lines each (title; time and source). A opens one: the whole title wrapped, time, source;
+- **Events**: four events to a page, two lines each (title; time and source). A opens one: the whole title wrapped, time, source;
   B closes it.
-- **News**: five items to a page (heading and the start of its text). A opens one (Up/Down scroll the text). Read by `news_fetch.c`
+- **News**: four items to a page (heading and the start of its text). A opens one (Up/Down scroll the text). Read by `news_fetch.c`
   from dc.dreamcastlive.net/news.html and dc.segaonline.net (plain HTTP), cut into items by `news_parse.c`: every h1-h4 heading
   starts an item, the text after it is its body. The DreamcastLive page (pasted by the owner) is h1 title, then h3 + p per item ending "- Posted by NAME on DATE", which becomes the date line; the Sega Online page has not been seen (the cloud
   session has no network), so it may need tuning.
-- **Settings**: Connection, Interface, ISP settings, Preferred network, DreamPi add-on state, Network test (the ones not built
-  yet are dim and say coming soon), and the Internet settings of `ui_settings.c`.
+- **Settings**: six rows, the name and its value in a field, the help of the row under them, and what A does on it with the ovals
+  (`setting_help`). ISP settings look the same; Gateway Wi-Fi and Network test are lists.
+- **Chat**: title with the state and who you are, eight lines with the sender's name in colour in front, the field you write in. A (Sign in,
+  Join, Say) is with the other ovals under the window (`chat_verb`), X goes to the other chat.
 
 Settings > Connection connects or hangs up. The empty player list shows what the fetch is doing or why it failed.
 

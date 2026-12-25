@@ -195,10 +195,14 @@ int main(int argc, char** argv) {
     net_press("A"); net_frames(2, 1); shot(argv[2], "n6_event_open");
     net_press("BX"); net_frames(2, 1); shot(argv[2], "n6_news");
     net_press("R"); net_frames(2, 1); shot(argv[2], "n7_chat");
+    net_press("X"); net_frames(2, 1); shot(argv[2], "n7_kosnet"); net_press("X");
     net_press("Y"); net_frames(2, 1); shot(argv[2], "n7_keyboard");
     net_press("B"); net_frames(2, 1);
     net_press("R");
     net_frames(200, 1); shot(argv[2], "n8_settings");
+    net_press("DDADDDDDDD"); net_frames(2, 1); shot(argv[2], "n8_isp");
+    net_press("UUUUUUAADA"); net_frames(2, 1); shot(argv[2], "n8_address"); net_press("BB");
+    net_press("DA"); net_frames(30, 1); shot(argv[2], "n8_test"); net_press("BUUU");
     net_press("DDDDDDDDDDD"); net_frames(2, 1); shot(argv[2], "n8_settings_scrolled");
     net_press("LLLL"); dark = 1; cs.state = DCNOW_CONN_FAILED; cs.count = 2; strcpy(cs.lines[0], "Connection failed."); strcpy(cs.lines[1], "No answer from the DreamPi"); net_frames(20, 1); shot(argv[2], "n9_dark_failed");
     assert(uin_handle(BTN_START) == 1);

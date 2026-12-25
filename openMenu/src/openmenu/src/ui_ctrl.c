@@ -359,7 +359,7 @@ uic_draw(void) {
     int rows = ced_rows(&ed), top = 0;
     char line[64];
 
-    gfx_pane(PANE_X, PANE_Y, PANE_W, PANE_H, PANE_Z, BSCENE_PANE_ARGB);
+    gfx_plate(PANE_X, PANE_Y, PANE_W, PANE_H, PANE_Z, GFX_PLATE_ARGB);
     snprintf(line, sizeof(line), "%s  -  port %c", ced_title(&ed), 'A' + ed.port);
     gfx_text(line, PANE_X + PAD, PANE_Y + 10.0f, TEXT_Z, WHITE, 1);
     if (ed.devname[0]) {

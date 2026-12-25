@@ -568,7 +568,7 @@ games_sync(void) {
         if (item) {
             multi = !uil_is_folder(item) && uil_disc_total(item) > 1;
             size_t keep = 24;
-            const char* mark = !uil_is_folder(item) && favorites_is(item) ? "* " : ""; /* a favorite starts with a star */
+            const char* mark = !uil_is_folder(item) && favorites_is(item) && !glist.side ? "* " : ""; /* a favorite starts with a star (the side layout draws one) */
             if (row == uil_cursor()) {
                 snprintf(line, sizeof(line), "%s%.41s", mark, item->name); /* the selected title scrolls if it is long */
             } else if (strlen(item->name) + strlen(mark) > keep) {
@@ -579,7 +579,7 @@ games_sync(void) {
         }
         gfx_set_row_scroll(s, 0, 0);
         if (item && row == uil_cursor()) {
-            int window = TITLE_WINDOW;
+            int window = TITLE_WINDOW - (favorites_is(item) ? 30 : 0); /* its star stands at the end */
             int width = gfx_text_width(line);
             if (item != marquee_item) {
                 marquee_item = item;
@@ -838,8 +838,7 @@ near_sink(const bscene_sink* out) {
 static void draw_viewer(void);
 static int viewer_open;
 
-/* The left side of the game list: a dark top row and a blue card with the case, as the File screen's (flat colours measured
- * from the BIOS: bar #4b5776 with a lighter top edge and a darker foot, card #5254b6 with a darker rim and a 3 px shadow). */
+/* The left side of the game list: a plate with the folder and the place in it, and a blue card with the case, as the File screen's. */
 #define CARD_X 40.0f
 #define CARD_Y 70.0f
 #define CARD_W 186.0f
@@ -847,23 +846,13 @@ static int viewer_open;
 #define SBAR_Y 24.0f
 #define SBAR_H 38.0f
 
-/* the title strip's look (also the strip of the feature icons: x, y, width, height) */
-static void
-draw_strip_bg(float x, float y, float w, float h) {
-    const float z = PANE_Z;
-    gfx_rrect(x, y, w, h, 8.0f, z, 0xFF404963u);
-    gfx_rrect(x, y, w, h - 5.0f, 8.0f, z + 0.00004f, 0xFF4B5776u);
-    gfx_rrect(x, y, w, 5.0f, 3.0f, z + 0.00008f, 0xFF5C688Cu);
-    gfx_rect(x, y + 4.0f, w, h - 9.0f, z + 0.00008f, 0xFF4B5776u);
-}
-
 static float draw_feature_strip(const gd_item* cur, float x, float y, float w, int full);
 
 static void
 draw_side_card(const gd_item* cur) {
     char count[24];
     /* top row */
-    draw_strip_bg(CARD_X, SBAR_Y, CARD_W, SBAR_H);
+    gfx_plate(CARD_X, SBAR_Y, CARD_W, SBAR_H, PANE_Z, GFX_PLATE_ARGB);
     {
         list_view view;
         list_view_get(&view);
@@ -874,9 +863,9 @@ draw_side_card(const gd_item* cur) {
             snprintf(tail, sizeof(tail), "%.9s", slash ? slash + 1 : view.folder_path);
             name = tail;
         }
-        gfx_text(name, CARD_X + 10.0f, SBAR_Y + 3.0f, 0.5f, 0xFFFFFF00u, 1);
+        gfx_text(name, CARD_X + 10.0f, SBAR_Y + 6.0f, 0.5f, UP_INK, 1);
         snprintf(count, sizeof(count), "%d/%d", uil_cursor() + 1, uil_count());
-        gfx_text(count, CARD_X + CARD_W - 8.0f - (float)gfx_text_width(count), SBAR_Y + 3.0f, 0.5f, 0xFFCCCCCCu, 1);
+        gfx_text(count, CARD_X + CARD_W - 8.0f - (float)gfx_text_width(count), SBAR_Y + 6.0f, 0.5f, UP_SOFT, 1);
     }
     /* the card */
     bscene_draw_plate(&menu.scene, CARD_X, CARD_Y, CARD_W, CARD_H, -357.0f, gfx_sink()); /* the File screen's blue memory card plate */
@@ -917,6 +906,19 @@ draw_games(void) {
     const gd_item* cur = uil_item(uil_cursor());
     draw_button_text();
     draw_side_card(cur);
+    if (glist.side) {
+        const int slots = glist.slots, first = blist_row_in_slot(&glist, 0);
+        float rtop, rh;
+        blist_selected_row_px(&glist, &rtop, &rh);
+        for (int k = 0; k < slots; k++) { /* a star at the right end of a favourite's row, as in Settings */
+            const int r = blist_row_in_slot(&glist, k);
+            const gd_item* g = r >= 0 ? uil_item(r) : NULL;
+            if (g && !uil_is_folder(g) && favorites_is(g)) {
+                up_star(580.0f, rtop + rh * (0.5f + (float)(r - uil_cursor())), 7.0f, 0.5f);
+            }
+        }
+        up_scroll_at(blist_row_right_px() + 196.5f - 7.0f, 34.0f, 400.0f, first < 0 ? 0 : first, slots, uil_count(), UP_PAGE_Z - 0.05f);
+    }
 }
 
 /* ---- Case viewer (Y, or a click on the case): the game information screen. The case large on the right two thirds,
@@ -1199,44 +1201,6 @@ draw_badge_number(const gd_item* cur, const struct db_item* meta, int region, in
     gfx_text_scaled(t, bx + (float)b->num_x * s, by + (float)b->num_y * s, 0.5f, 0xFF000000u, 0.45f * s);
 }
 
-/* Draws the logos of what the game supports in rows from (x, y), as wide as `width`; returns the height used. */
-static float
-draw_features(const gd_item* cur, float x, float y, float width, float bottom) {
-    static const gd_item* last;
-    if (cur != last) { /* another game: the pictures of the last one are let go */
-        fb_free_all();
-        last = cur;
-    }
-    struct db_item* meta = NULL;
-    if (!cur || !cur->product[0] || !have_meta || db_get_meta(cur->product, &meta) || !meta) {
-        return 0.0f;
-    }
-    int region, keys[FB_COUNT];
-    const int n = feature_keys(cur, meta, keys, &region);
-
-    const float gap = 4.0f;
-    float cx = 0.0f, cy = 0.0f, row_h = 0.0f;
-    for (int i = 0; i < n; i++) {
-        const feature_badge* b = &feature_badges[region][keys[i]];
-        int pw, ph, id = fb_get(region, keys[i], &pw, &ph);
-        if (id < 0) {
-            continue;
-        }
-        if (cx > 0.0f && cx + (float)b->w > width) { /* next row */
-            cy += row_h + gap;
-            cx = row_h = 0.0f;
-        }
-        if (y + cy + (float)b->h > bottom) { /* no room left in the box */
-            break;
-        }
-        gfx_image(id, x + cx, y + cy, (float)pw, (float)ph, PANE_Z + 0.00008f);
-        draw_badge_number(cur, meta, region, keys[i], x + cx, y + cy, 1.0f);
-        cx += (float)b->w + gap;
-        row_h = row_h > (float)b->h ? row_h : (float)b->h;
-    }
-    return n ? cy + row_h + gap : 0.0f;
-}
-
 /* The strip under the card in the list: the game's features as small icons in a row (the device drawings of the PAL logos; the others as small
  * labelled tags), in the title strip's look. They shrink together when they do not all fit. */
 static int fi_id[FB_COUNT];
@@ -1301,6 +1265,11 @@ fi_label(int key) {
  * returns its height (0 when the game has nothing to show). The icons shrink only if even two rows are not enough. */
 static float
 draw_feature_strip(const gd_item* cur, float x, float y, float w, int full) {
+    static const gd_item* last;
+    if (full && cur != last) { /* another game: the whole logos of the last one are let go */
+        fb_free_all();
+        last = cur;
+    }
     struct db_item* meta = NULL;
     if (!cur || uil_is_folder(cur) || !cur->product[0] || !have_meta || db_get_meta(cur->product, &meta) || !meta) {
         return 0.0f;
@@ -1335,7 +1304,7 @@ draw_feature_strip(const gd_item* cur, float x, float y, float w, int full) {
         }
     }
     const float h = 2.0f * vpad + (float)rows * row_h * s + (float)(rows - 1) * 2.0f;
-    draw_strip_bg(x, y, w, h);
+    gfx_plate(x, y, w, h, PANE_Z, GFX_PLATE_ARGB);
     float cx = 0.0f;
     int row = 0;
     for (int i = 0; i < n; i++) {
@@ -1350,7 +1319,7 @@ draw_feature_strip(const gd_item* cur, float x, float y, float w, int full) {
         }
         const float ry = y + vpad + (float)row * (row_h * s + 2.0f);
         int pw, ph, id = -1;
-        if (full && feature_badges[region][keys[i]].px) { /* the whole logo, as on the case's back (shared with the information box's pictures) */
+        if (full && feature_badges[region][keys[i]].px) { /* the whole logo, as on the case's back */
             const feature_badge* fb = &feature_badges[region][keys[i]];
             id = fb_get(region, keys[i], &pw, &ph);
             if (id >= 0) {
@@ -1381,15 +1350,15 @@ static void
 draw_viewer(void) {
     char lines[3][20];
     float top, bottom;
-    blist_rows_extent_px(&glist, &top, &bottom);
-    gfx_pane(VIEW_PANE_X, top, VIEW_PANE_W, bottom - top, PANE_Z, BSCENE_PANE_ARGB);
+    top = 24.0f, bottom = 334.0f;
+    gfx_plate(VIEW_PANE_X, top, VIEW_PANE_W, bottom - top, PANE_Z, GFX_PLATE_ARGB);
     const gd_item* cur = uil_item(uil_cursor());
     if (cur) {
         float y = top + 10.0f;
         int n = wrap_text(cur->name, 15, lines, 3);
         for (int i = 0; i < n; i++) {
             gfx_text(lines[i], VIEW_PANE_X + 10.0f, y, 0.5f, 0xFFFFFFFFu, 1);
-            y += GFX_LINE_H - 4.0f;
+            y += 26.0f;
         }
         char info[2][24];
         int k = game_info_lines(cur, info);
@@ -1398,17 +1367,13 @@ draw_viewer(void) {
             gfx_text(info[i], VIEW_PANE_X + 10.0f, y, 0.5f, 0xFFC0C0C0u, 1);
             y += GFX_LINE_H - 4.0f;
         }
-        y += 2.0f;
-        y += draw_features(cur, VIEW_PANE_X + 10.0f, y, VIEW_PANE_W - 20.0f, bottom - 8.0f);
+        gfx_rect(VIEW_PANE_X + 10.0f, y + 2.0f, VIEW_PANE_W - 20.0f, 1.0f, 0.5f, 0x60FFFFFFu);
         /* the scrolling information (Up/Down) */
         if (cur != info_item) {
             info_build(cur, (int)VIEW_PANE_W - 24);
             viewer_scroll = 0;
         }
         y += 6.0f;
-        if (y > bottom - 10.0f - INFO_LINE_H) { /* the logos filled the box: one line of the text is kept at its foot */
-            y = bottom - 10.0f - INFO_LINE_H;
-        }
         int visible = (int)((bottom - 10.0f - y) / INFO_LINE_H);
         visible = visible < 1 ? 1 : visible;
         viewer_lines_max = info_count > visible ? info_count - visible : 0;
@@ -1417,15 +1382,10 @@ draw_viewer(void) {
             gfx_text_scaled(info_lines[viewer_scroll + i], VIEW_PANE_X + 10.0f, y + (float)i * INFO_LINE_H, 0.5f, 0xFFE0E0E0u,
                             INFO_SCALE);
         }
-        if (viewer_scroll > 0) {
-            gfx_text_scaled("^", VIEW_PANE_X + VIEW_PANE_W - 18.0f, y, 0.5f, 0xFFFFFFFFu, INFO_SCALE);
-        }
-        if (viewer_scroll < viewer_lines_max) {
-            gfx_text_scaled("v", VIEW_PANE_X + VIEW_PANE_W - 18.0f, y + (float)(visible - 1) * INFO_LINE_H, 0.5f, 0xFFFFFFFFu,
-                            INFO_SCALE);
-        }
+        up_scroll_at(VIEW_PANE_X + VIEW_PANE_W - 8.0f, y, (float)visible * INFO_LINE_H, viewer_scroll, visible, info_count, UP_PAGE_Z - 0.05f);
     }
-    draw_feature_strip(cur, 140.0f, 372.0f, 460.0f, 1);
+    ub_line("A: Start  Y: Turn  X: Options  B: Back", 156.0f, 420.0f, 0.5f, UP_SOFT);
+    draw_feature_strip(cur, 140.0f, 340.0f, 460.0f, 1);
     float rot[3] = {viewer_rot[0], viewer_rot[1], 0.0f};
     bcase_draw_posed(&gcase, &menu.scene, VIEW_CX, (top + bottom) / 2.0f, VIEW_SIZE * viewer_zoom, rot, case_bind, NULL,
                      near_sink(gfx_sink()));
@@ -2001,27 +1961,6 @@ draw_settings_info(void) {
     ub_line(keys, x0, y0 + 2.0f * INFO_PITCH + 3.0f, 0.5f, 0xFFD0D0D0u);
 }
 
-/* A five-pointed star. */
-static void
-draw_star(float cx, float cy, float r, float z, uint32_t argb) {
-    static const float at[11][2] = {{0.0f, -1.0f}, {0.235f, -0.324f}, {0.951f, -0.309f}, {0.380f, 0.124f}, {0.588f, 0.809f}, {0.0f, 0.4f},
-                                    {-0.588f, 0.809f}, {-0.380f, 0.124f}, {-0.951f, -0.309f}, {-0.235f, -0.324f}, {0.0f, -1.0f}};
-    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
-    for (int i = 0; i < 10; i++) {
-        bscene_vtx v[3];
-        memset(v, 0, sizeof(v));
-        for (int k = 0; k < 3; k++) {
-            v[k].x = cx + (k ? at[i + k - 1][0] * r : 0.0f);
-            v[k].y = cy + (k ? at[i + k - 1][1] * r : 0.0f);
-            v[k].invw = z;
-            v[k].argb = argb;
-        }
-        gfx_sink()->strip(gfx_sink()->user, v, 3, none);
-    }
-}
-
-#define STAR_COLOUR 0xFFF0D040u
-
 static void
 draw_settings(void) {
     if (credits_open) { /* a page of its own: the rows and their help would show through its panel */
@@ -2038,7 +1977,7 @@ draw_settings(void) {
     for (int s = 0; s < BPAGE_SLOTS; s++) { /* the starred rows: a star at the end of the value */
         const int row = bpage_row_in_slot(&page, s);
         if (row >= 0 && uis_starred(row) && !(page.editing && row == page.cursor)) {
-            draw_star(598.0f, bpage_slot_y_px(s), 9.0f, 0.5f, STAR_COLOUR);
+            up_star(598.0f, bpage_slot_y_px(s), 9.0f, 0.5f);
         }
     }
     draw_settings_info();

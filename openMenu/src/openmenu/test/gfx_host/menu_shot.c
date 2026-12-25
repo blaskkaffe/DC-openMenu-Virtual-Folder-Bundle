@@ -42,6 +42,7 @@ static db_item meta_one = {4, 8, ACCESORIES_JUMP_PACK | ACCESORIES_VGA | ACCESOR
 static int cursor;
 const gd_item* uil_item(int i) { return i >= 0 && i < 13 ? &games[i] : NULL; }
 int uil_cursor(void) { return cursor; }
+int favorites_is(const gd_item* g) { return g == &games[2] || g == &games[5]; }
 int uil_count(void) { return 13; }
 int uil_is_folder(const gd_item* g) { return 0; }
 int uil_disc_total(const gd_item* g) { return gd_item_disc_total(g->disc); }
@@ -101,7 +102,7 @@ static void go(int n) {
             accent = BMENU_ACCENT_PLAY; bcase_step(&gcase);
             blist_set_cursor(&glist, cursor); glist.side = !viewer_open;
             glist.disc_number = gd_item_disc_total(games[cursor].disc) > 1;
-            for (int s = 0; s < glist.slots; s++) { const int r = blist_row_in_slot(&glist, s); char line[64]; snprintf(line, sizeof(line), r < 0 ? "" : r == 3 ? "* %.24s" : "%.24s", r < 0 ? "" : names[r]); gfx_set_label((uint16_t)BLIST_TEXT_ID(s), line); }
+            for (int s = 0; s < glist.slots; s++) { const int r = blist_row_in_slot(&glist, s); char line[64]; snprintf(line, sizeof(line), r < 0 ? "" : "%.24s", r < 0 ? "" : names[r]); gfx_set_label((uint16_t)BLIST_TEXT_ID(s), line); }
             blist_sync(&glist);
         } else if (scr == SETTINGS) { accent = BMENU_ACCENT_SETTINGS; settings_sync(); }
         else bdt_sync(&dtedit);
