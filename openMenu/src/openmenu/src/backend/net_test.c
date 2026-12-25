@@ -31,7 +31,11 @@ static void
 push(int level, const char* fmt, const char* a, int n) {
     mutex_lock(&lines_mutex);
     if (count < NT_LINES) {
-        snprintf(lines[count].text, NT_TEXT, fmt, a ? a : "", n);
+        if (a) { /* one of the two: a text (%s) or a number (%d) */
+            snprintf(lines[count].text, NT_TEXT, fmt, a);
+        } else {
+            snprintf(lines[count].text, NT_TEXT, fmt, n);
+        }
         lines[count].level = level;
         count++;
     }
