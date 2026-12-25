@@ -29,6 +29,16 @@ namespace DiscUtils.Gdrom
         public bool RawMode { get; set; }
         public bool TruncateData { get; set; }
 
+        /// <summary>
+        /// The menu's songs, in a data track of their own (MusicTrackPath) between track 4 and the last one, with a sound track after it so
+        /// that data and sound take turns as on every disc: 3 data, 4 sound, 5 songs, 6 sound, 7 the menu's files. The file is not read
+        /// here, only its place on the disc and the names in it (folder MUSIC) are put into the disc's directory. Not for RawMode.
+        /// </summary>
+        public GDMENUCardManager.Core.Audio.MusicFolder.Track Music { get; set; }
+        public string MusicTrackName { get; set; }
+        private const string AfterMusicName = "track06.raw";
+        private long musicGap; // sectors between the songs and the menu's files
+
         public GDromBuilder()
         {
             VolumeIdentifier = "DREAMCAST";
@@ -70,7 +80,19 @@ namespace DiscUtils.Gdrom
                 retval = ReadCDDA(cdda);
             }
             DirectoryInfo di = new DirectoryInfo(data);
-            PopulateFromFolder(builder, di, di.FullName, bootBin);
+            if (Music != null)
+            {
+                if (RawMode || retval.Count != 1)
+                {
+                    throw new NotSupportedException("The songs' track needs a disc with one sound track and 2048 byte sectors.");
+                }
+                musicGap = 150 + RoundUp(retval[0].FileSize, RAW_SECTOR_SIZE) / RAW_SECTOR_SIZE + 150;
+                foreach (var f in Music.Files)
+                {
+                    builder.AddFile("MUSIC" + Path.DirectorySeparatorChar + f.Name, new EmptyStream(f.Size));
+                }
+            }
+            PopulateFromFolder(builder, di, di.FullName, bootBin, Music != null);
 
             using (BuiltStream isoStream = (BuiltStream)builder.Build())
             {
@@ -104,7 +126,11 @@ namespace DiscUtils.Gdrom
         public List<DiscTrack> BuildGDROM(string data, string ipbin, List<string> cdda, string outDir)
         {
             Track03Path = Path.Combine(outDir, "track03.iso");
-            LastTrackPath = Path.Combine(outDir, GetLastTrackName(cdda != null ? cdda.Count : 0));
+            LastTrackPath = Path.Combine(outDir, GetLastTrackName((cdda != null ? cdda.Count : 0) + (Music != null ? 2 : 0)));
+            if (Music != null)
+            {
+                File.Copy(cdda[0], Path.Combine(outDir, AfterMusicName), true);
+            }
             return BuildGDROM(data, ipbin, cdda);
         }
 
@@ -255,6 +281,23 @@ namespace DiscUtils.Gdrom
             if (TruncateData)
             {
                 trackEnd = (int)lastHeaderEnd;
+            }
+            if (Music != null)
+            {
+                //The first file is the first of the songs: their track, then the sound track, then the menu's files
+                long sectors = Music.Bytes / DATA_SECTOR_SIZE;
+                DiscTrack after = new DiscTrack();
+                after.FileName = AfterMusicName;
+                after.FileSize = tracks[0].FileSize;
+                after.LBA = (uint)(GD_START_LBA + firstFileStart + sectors + 150);
+                DiscTrack songs = new DiscTrack();
+                songs.FileName = MusicTrackName;
+                songs.FileSize = Music.Bytes;
+                songs.LBA = (uint)(GD_START_LBA + firstFileStart);
+                songs.Type = 4;
+                tracks.Add(songs);
+                tracks.Add(after);
+                firstFileStart += sectors + musicGap;
             }
             DiscTrack track3 = new DiscTrack();
             track3.FileName = Path.GetFileName(Track03Path);
@@ -619,7 +662,31 @@ namespace DiscUtils.Gdrom
             return System.Text.Encoding.ASCII.GetString(name).Trim();
         }
 
-        private void PopulateFromFolder(CDBuilder builder, DirectoryInfo di, string basePath, string bootBin)
+        /// <summary>A file whose bytes are somewhere else.</summary>
+        private class EmptyStream : Stream
+        {
+            private readonly long length;
+            public EmptyStream(long length) { this.length = length; }
+            public override bool CanRead => true;
+            public override bool CanSeek => true;
+            public override bool CanWrite => false;
+            public override long Length => length;
+            public override long Position { get; set; }
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                int n = (int)Math.Max(0, Math.Min(count, length - Position));
+                Array.Clear(buffer, offset, n);
+                Position += n;
+                return n;
+            }
+            public override long Seek(long offset, SeekOrigin origin) =>
+                Position = origin == SeekOrigin.Begin ? offset : origin == SeekOrigin.Current ? Position + offset : length + offset;
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override void Flush() { }
+        }
+
+        private void PopulateFromFolder(CDBuilder builder, DirectoryInfo di, string basePath, string bootBin, bool afterMusic = false)
         {
             FileInfo bootBinFile = null;
             FileInfo[] folderFiles = di.GetFiles();
@@ -640,7 +707,12 @@ namespace DiscUtils.Gdrom
                 }
                 else
                 {
-                    builder.AddFile(filePath, file.FullName);
+                    var added = builder.AddFile(filePath, file.FullName);
+                    if (afterMusic && file.Length > 0 && builder.GapBeforeFile == null)
+                    {
+                        builder.GapBeforeFile = added;
+                        builder.GapSectors = musicGap;
+                    }
                 }
             }
 

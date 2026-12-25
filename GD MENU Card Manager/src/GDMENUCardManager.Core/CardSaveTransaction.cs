@@ -35,6 +35,9 @@ namespace GDMENUCardManager.Core
             public string Final { get; set; } = "01";
             public DiscDbEntry Entry { get; set; }
             public bool HadOld { get; set; }
+            /// <summary>A file of the old folder that is moved into the new one instead of being written again, or null.</summary>
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string Keep { get; set; }
             public string Phase { get; set; } = "Preparing";
         }
 
@@ -239,10 +242,19 @@ namespace GDMENUCardManager.Core
             return Staged(journal.Menu.Stage);
         }
 
-        internal void PublishMenu(DiscDbEntry entry = null, Action<string> replacementPublished = null)
+        internal void PublishMenu(DiscDbEntry entry = null, Action<string> replacementPublished = null, string keep = null)
         {
             journal.Menu.Entry = entry;
             RequireDirectory(Staged(journal.Menu.Stage));
+            if (keep != null)
+            {
+                if (!journal.Menu.HadOld || !IsKept(keep))
+                    throw new IOException($"This file cannot be kept from the old menu: {keep}");
+                RequireFile(Path.Combine(Card(journal.Menu.Final), keep));
+                RequireAbsent(Path.Combine(Staged(journal.Menu.Stage), keep));
+                journal.Menu.Keep = keep;
+                journal.Version = KeepVersion; // an older program would delete the file with the old folder
+            }
             journal.Menu.Phase = "Publishing";
             Persist();
             RecoverMenu(replacementPublished);
@@ -266,6 +278,16 @@ namespace GDMENUCardManager.Core
                         ResolveMove(final, backup);
                     else
                         RequireAbsent(backup);
+                    if (menu.Keep != null)
+                    {
+                        string from = Path.Combine(backup, menu.Keep), to = Path.Combine(prepared, menu.Keep);
+                        if (File.Exists(from) || !File.Exists(to)) // else it was moved before the save was interrupted
+                        {
+                            RequireFile(from);
+                            RequireAbsent(to);
+                            File.Move(from, to);
+                        }
+                    }
                     MoveDirectory(prepared, final);
                 }
                 else
@@ -281,6 +303,8 @@ namespace GDMENUCardManager.Core
             }
             RequireDirectory(final);
             RequireAbsent(prepared);
+            if (menu.Keep != null)
+                RequireFile(Path.Combine(final, menu.Keep)); // before the old folder is deleted
             if (!menu.HadOld)
                 RequireAbsent(backup);
             replacementPublished?.Invoke(menu.Stage);
@@ -295,6 +319,7 @@ namespace GDMENUCardManager.Core
                 Directory.Delete(backup, true);
             }
             journal.Menu = null;
+            journal.Version = 1;
             Persist();
         }
 
@@ -484,7 +509,7 @@ namespace GDMENUCardManager.Core
             CheckNotReparse(staging);
             CheckNotReparse(Path.Combine(root, JournalFileName));
             CheckNotReparse(Path.Combine(root, JournalFileName) + NextSuffix);
-            if (journal == null || journal.Owner != "GDMENUCardManager.Save" || journal.Version != 1 ||
+            if (journal == null || journal.Owner != "GDMENUCardManager.Save" || journal.Version != (journal.Menu?.Keep != null ? KeepVersion : 1) ||
                 journal.Moves == null || journal.Imports == null ||
                 !new[] { "Prepared", "Publishing", "Restaging", "Restoring", "Finalize", "Committed" }.Contains(journal.Phase))
                 throw new IOException($"Unrecognized save recovery record: {staging}");
@@ -527,6 +552,8 @@ namespace GDMENUCardManager.Core
                     !IsStage(menu.Backup, "backup-") || !stages.Add(menu.Backup) ||
                     !new[] { "Preparing", "Publishing", "Cleanup" }.Contains(menu.Phase))
                     throw new IOException($"Invalid menu record in {staging}");
+                if (menu.Keep != null && (!IsKept(menu.Keep) || !menu.HadOld || menu.Phase == "Preparing"))
+                    throw new IOException($"Invalid menu record in {staging}");
                 CheckNotReparse(Card(menu.Final));
                 records.Add("update-" + menu.Final + ".json" + NextSuffix);
             }
@@ -546,6 +573,12 @@ namespace GDMENUCardManager.Core
                 }
         }
 
+        private const int KeepVersion = 2;
+
+        /// <summary>trackNN.iso and nothing else: the name comes from a file on the card.</summary>
+        private static bool IsKept(string name) => name != null && name.Length == 11 && name.StartsWith("track", StringComparison.Ordinal) &&
+            name.EndsWith(".iso", StringComparison.Ordinal) && name[5] >= '0' && name[5] <= '9' && name[6] >= '0' && name[6] <= '9';
+
         private static bool IsStage(string value, string prefix) => value != null && value.StartsWith(prefix, StringComparison.Ordinal) &&
             value.Length > prefix.Length && value.All(c => (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') || c == '-');
 
@@ -563,6 +596,13 @@ namespace GDMENUCardManager.Core
         {
             if (File.Exists(path) || Directory.Exists(path))
                 throw new IOException($"Save destination is already occupied: {path}");
+        }
+
+        private static void RequireFile(string path)
+        {
+            CheckNotReparse(path);
+            if (!File.Exists(path))
+                throw new IOException($"Expected save file is missing: {path}");
         }
 
         private static void RequireDirectory(string path)

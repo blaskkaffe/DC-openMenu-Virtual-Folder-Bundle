@@ -578,6 +578,14 @@ line for each: file, seconds, folder, artist, title, tabs between, ASCII. 999 so
 at its end silence follows until the last sample was heard, then RADIO_ENDED), `urd_tick` goes on to the next one on every screen. Shuffle is
 in More (not saved). No network is needed. Test: `test/radio_play_test.sh` compares what would be heard with the file.
 
+The songs are a track of the menu disc of their own (2026-12-25), so that a save does not write up to a gigabyte again: 3 data (the directory),
+4 sound, 5 songs, 6 sound, 7 the menu's files; without a MUSIC folder the disc is as before (3 data, 4 sound, 5 files). The file does not depend on
+its place on the disc. Its first sectors (`MUSIC.IDX`, written last) hold its contents and a key of the MUSIC folder (names, sizes, times of the
+MP3s). When the key is still the same, `Manager.GenerateMenuImageAsync` only makes the other tracks and `CardSaveTransaction` (`Menu.Keep`) moves
+the file from the old menu's folder into the new one, between the two renames of the folders; an interrupted save is finished at the next start
+(`SaveTests.cs` stops it at every step; the journal is version 2 meanwhile, so an older program leaves it alone). `MusicTests.cs` reads such a disc
+back as the console does, and it runs in Flycast. **Not tried on a GDEMU**: three data tracks are in no Dreamcast game.
+
 Songs also come from the `MUSIC` folder of the serial SD card (`music_sd.c`): plain MP3s, no Card Manager; its folders, one level deep, follow the
 disc's in the list, loose files are under "SD card". Artist and title are from the file name ("03 - Artist - Title.mp3"), the length is not known.
 At most 600. The port is shared with the W5500, so the file is read half a ring at a time (4 s of 128 kbit/s), and a tag with a picture is jumped

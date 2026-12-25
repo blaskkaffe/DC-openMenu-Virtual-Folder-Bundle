@@ -194,6 +194,10 @@ namespace DiscUtils.Iso9660
             set { _buildParams.EndSector = value; }
         }
 
+        /// <summary>This many sectors are left empty before this file (for the sound track between two data tracks of a GD-ROM).</summary>
+        internal BuildFileInfo GapBeforeFile { get; set; }
+        internal long GapSectors { get; set; }
+
         /// <summary>
         /// Adds a directory to the ISO image.
         /// </summary>
@@ -347,6 +351,10 @@ namespace DiscUtils.Iso9660
             // Find end of the file data, fixing the files in place as we go
             foreach (BuildFileInfo fi in _files)
             {
+                if (fi == GapBeforeFile)
+                {
+                    focus += GapSectors * IsoUtilities.SectorSize;
+                }
                 primaryLocationTable.Add(fi, (uint)(focus / IsoUtilities.SectorSize));
                 supplementaryLocationTable.Add(fi, (uint)(focus / IsoUtilities.SectorSize));
                 FileExtent extent = new FileExtent(fi, focus);

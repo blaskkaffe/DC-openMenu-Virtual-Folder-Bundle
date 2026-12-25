@@ -2218,7 +2218,12 @@ namespace GDMENUCardManager.Core
             var menuDataPath = Path.Combine(currentAppPath, "tools", MenuKindSelected.ToString(), "menu_data");
             result.MenuBaseSize = Helper.GetDirectorySize(menuGdiPath) + Helper.GetDirectorySize(menuDataPath);
             if (MenuKindSelected == MenuKind.openMenu)
-                result.MenuBaseSize += Audio.MusicFolder.Size(Audio.MusicFolder.Find(sdPath)); // its songs go into the menu disc
+            {
+                // Its songs go into the menu disc, unless they are there already.
+                var music = Audio.MusicFolder.Find(sdPath);
+                if (Audio.MusicFolder.Open(Path.Combine(folder01, Audio.MusicFolder.TrackFileName), Audio.MusicFolder.Key(music)) == null)
+                    result.MenuBaseSize += Audio.MusicFolder.Size(music);
+            }
 
             // Find folders that will be deleted (unused numbered folders)
             foreach (var item in await Helper.GetDirectoriesAsync(sdPath))
@@ -2541,6 +2546,12 @@ namespace GDMENUCardManager.Core
             }
         }
 
+        /// <summary>
+        /// The songs' track of the menu that was generated last, when it is still the one in folder 01: it is not in the generated image
+        /// then, PublishMenuToCard moves it over.
+        /// </summary>
+        private string keptMusicTrack;
+
         private async Task PublishMenuToCard(string source, GdItem preparedMenu = null)
         {
             string existing = Path.Combine(sdPath, "01");
@@ -2551,13 +2562,16 @@ namespace GDMENUCardManager.Core
                 if (oldMenu == null || !oldMenu.IsMenuItem)
                     throw new IOException($"The menu destination contains an unrecognized game: {existing}");
             }
+            string keep = keptMusicTrack; // the songs have not changed: their file goes from the old folder into the new one
+            if (keep != null && !File.Exists(Path.Combine(existing, keep)))
+                throw new IOException($"The songs of the menu are gone: {Path.Combine(existing, keep)}. Please save again.");
             string prepared = saveTransaction.BeginMenu(hadOld);
             await Helper.CopyDirectoryAsync(source, prepared);
             var live = ItemList.FirstOrDefault(x => x.IsMenuItem);
             preparedMenu ??= live?.CreateArchivePreparationCopy();
             pendingReplacementPublication = (live, preparedMenu, prepared, 1, true);
             pendingReplacementCommitted = false;
-            saveTransaction.PublishMenu(replacementPublished: ObserveReplacementPublication);
+            saveTransaction.PublishMenu(replacementPublished: ObserveReplacementPublication, keep: keep);
             pendingReplacementCommitted = true;
         }
 
@@ -3362,6 +3376,9 @@ namespace GDMENUCardManager.Core
             bool publishMenuItem = true,
             bool stageUnsavedMenuData = false)
         {
+            Audio.MusicFolder.Track music = null;
+            keptMusicTrack = null;
+
             MenuProjectionGenerated?.Invoke(
                 listText,
                 openmenuListText,
@@ -3467,9 +3484,6 @@ namespace GDMENUCardManager.Core
                 // The games' own disc labels (0GDTEX.PVR) for the launcher's disc models.
                 await BuildDiscLabelDatAsync(dataPath);
 
-                // The MP3 files of the card's MUSIC folder, for the menu's music screen.
-                await Task.Run(() => Audio.MusicFolder.Build(Audio.MusicFolder.Find(sdPath), dataPath));
-
                 await Helper.CopyDirectoryAsync(menuGdiSrc, cdiPath);
                 /* Copy to low density */
                 if (await Helper.DirectoryExistsAsync(menuLowSrc))
@@ -3491,6 +3505,23 @@ namespace GDMENUCardManager.Core
                 if (debugEnabled)
                     await Helper.WriteTextFileAsync(Path.Combine(tempDirectory, "MENU_DEBUG.TXT"), openmenuListText);
                 //await Helper.WriteTextFileAsync(Path.Combine(currentAppPath, "OPENMENU.INI"), openmenuListText);
+
+                // The MP3 files of the card's MUSIC folder, for the menu's music screen: a track of their own, which stays on the card as
+                // long as the folder does not change.
+                var musicFolder = Audio.MusicFolder.Find(sdPath);
+                if (musicFolder != null)
+                    await Task.Run(() =>
+                    {
+                        long rest = new DirectoryInfo(dataPath).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+                        music = Audio.MusicFolder.Open(Path.Combine(sdPath, "01", Audio.MusicFolder.TrackFileName), Audio.MusicFolder.Key(musicFolder));
+                        if (music != null)
+                        {
+                            Audio.MusicFolder.CheckRoom(rest, music.Bytes);
+                            keptMusicTrack = Audio.MusicFolder.TrackFileName;
+                        }
+                        else
+                            music = Audio.MusicFolder.Write(musicFolder, Path.Combine(cdiPath, Audio.MusicFolder.TrackFileName), rest);
+                    });
             }
             else
             {
@@ -3503,6 +3534,8 @@ namespace GDMENUCardManager.Core
             {
                 RawMode = false,
                 TruncateData = TruncateMenuGDI,
+                Music = music,
+                MusicTrackName = Audio.MusicFolder.TrackFileName,
                 VolumeIdentifier = MenuKindSelected == MenuKind.gdMenu ? "GDMENU" : "OPENMENU"
             };
             //builder.ReportProgress += ProgressReport;

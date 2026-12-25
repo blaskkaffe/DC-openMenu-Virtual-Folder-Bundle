@@ -39,7 +39,6 @@ namespace GDMENUCardManager.Core.Audio
         {
             public List<Song> Songs = new List<Song>();
             public List<string> Skipped = new List<string>(); // files that are not MP3 inside
-            public long Bytes;
         }
 
         /// <summary>The card's MUSIC folder, in any case, or null.</summary>
@@ -74,17 +73,11 @@ namespace GDMENUCardManager.Core.Audio
 
         public static long Size(string folder) => Files(folder).Sum(f => new FileInfo(f).Length);
 
-        /// <summary>
-        /// Puts the songs into the menu disc's staging folder. Nothing is written when there are none. Throws when they do not fit: the
-        /// save stops before the card is touched.
-        /// </summary>
-        public static Result Build(string folder, string discData)
+        /// <summary>The songs in the order of the list. Files that are not MP3 inside are in Skipped.</summary>
+        public static Result Scan(string folder)
         {
             var result = new Result();
-            var files = Files(folder);
-            if (files.Count == 0)
-                return result;
-            foreach (var f in files)
+            foreach (var f in Files(folder))
             {
                 var song = Read(f);
                 if (song == null)
@@ -98,9 +91,6 @@ namespace GDMENUCardManager.Core.Audio
             }
             if (result.Songs.Count > MaxSongs)
                 throw new InvalidDataException($"The MUSIC folder has {result.Songs.Count} songs. The menu can take {MaxSongs}.");
-            if (result.Songs.Count == 0)
-                return result;
-
             // An album is in the order of its track numbers; a folder of songs from anywhere (numbers more than once, or missing) by file name.
             result.Songs = result.Songs.GroupBy(s => s.Folder)
                 .OrderBy(g => g.Key.Length > 0).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Key, StringComparer.Ordinal)
@@ -109,34 +99,150 @@ namespace GDMENUCardManager.Core.Audio
                     bool album = g.All(s => s.Track > 0) && g.Select(s => s.Track).Distinct().Count() == g.Count();
                     return g.OrderBy(s => album ? s.Track : 0).ThenBy(s => Path.GetFileName(s.Path), StringComparer.OrdinalIgnoreCase);
                 }).ToList();
+            return result;
+        }
 
-            long rest = new DirectoryInfo(discData).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
-            long need = result.Songs.Sum(s => s.End - s.Start);
+        // ---- the songs' own track ----
+
+        /// <summary>
+        /// The songs are a track of the menu disc of their own, so a save that does not change them can leave the file on the card (it is
+        /// moved into the new menu's folder) instead of writing up to a gigabyte again. The file does not depend on where on the disc it
+        /// lies. It holds MUSIC.IDX (what is in the file, and the key of the folder it was made from; written last, so half a file is never
+        /// taken for a whole one), the songs, and MUSIC.LST, each from the start of a sector.
+        /// </summary>
+        public class Track
+        {
+            public string Key;
+            public long Bytes;
+            public List<(string Name, long Size)> Files = new List<(string, long)>();
+        }
+
+        public const string TrackFileName = "track05.iso";
+        private const string IndexName = "MUSIC.IDX";
+        private const string IndexHead = "#MUSICTRACK 1 ";
+        private const int Sector = 2048;
+
+        private static long Sectors(long bytes) => (bytes + Sector - 1) / Sector * Sector;
+
+        /// <summary>Changes with every song that is added, removed, renamed or edited; null without MP3 files. Reads no file.</summary>
+        public static string Key(string folder)
+        {
+            var files = Files(folder);
+            if (files.Count == 0)
+                return null;
+            var text = new StringBuilder(IndexHead);
+            // a FAT card knows the time of a file to two seconds
+            foreach (var line in files.Select(f => new FileInfo(f)).Select(f => Path.GetRelativePath(folder, f.FullName).Replace(Path.DirectorySeparatorChar, '/') + "\t" +
+                         f.Length + "\t" + f.LastWriteTimeUtc.Ticks / (2 * TimeSpan.TicksPerSecond)).OrderBy(l => l, StringComparer.Ordinal))
+                text.Append(line).Append('\n');
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text.ToString()))).Replace("-", "");
+        }
+
+        /// <summary>The track in this file if it is whole and was made from songs with this key, else null.</summary>
+        public static Track Open(string path, string key)
+        {
+            if (key == null || !File.Exists(path))
+                return null;
+            try
+            {
+                using (var f = File.OpenRead(path))
+                {
+                    var head = new byte[Sector];
+                    if (!Fill(f, head))
+                        return null;
+                    var first = Encoding.ASCII.GetString(head).Split('\n')[0].Split(' '); // #MUSICTRACK 1 key bytes indexBytes
+                    if (first.Length != 5 || first[0] + " " + first[1] + " " != IndexHead || first[2] != key || !long.TryParse(first[3], out long bytes) ||
+                        !int.TryParse(first[4], out int size) || bytes != f.Length || size < Sector || size % Sector != 0 || size > 1 << 20)
+                        return null;
+                    var all = new byte[size];
+                    f.Position = 0;
+                    if (!Fill(f, all))
+                        return null;
+                    var track = new Track { Key = key, Bytes = bytes };
+                    long at = 0;
+                    foreach (var line in Encoding.ASCII.GetString(all).Split('\n').Skip(1).TakeWhile(l => l != "#END"))
+                    {
+                        var part = line.Split('\t');
+                        if (part.Length != 2 || !long.TryParse(part[1], out long n) || n <= 0)
+                            return null;
+                        track.Files.Add((part[0], n));
+                        at += Sectors(n);
+                    }
+                    return at == bytes && track.Files.Count > 2 && track.Files[0].Name == IndexName && track.Files[track.Files.Count - 1].Name == ListName ? track : null;
+                }
+            }
+            catch (IOException)
+            {
+                return null; // it is made again
+            }
+        }
+
+        /// <summary>
+        /// Writes the track. Null, and no file, when there is no song. Throws when the songs do not fit beside the rest of the menu disc: the
+        /// save stops before the card is touched.
+        /// </summary>
+        public static Track Write(string folder, string path, long rest)
+        {
+            var key = Key(folder); // before the songs are read: a change meanwhile is seen by the next save
+            var result = Scan(folder);
+            if (result.Songs.Count == 0)
+                return null;
+            CheckRoom(rest, result.Songs.Sum(s => s.End - s.Start));
+
+            var track = new Track { Key = key };
+            int indexSize = (int)Sectors(200 + 30L * (result.Songs.Count + 2)); // "XXXXXXXX.MP3", a tab and the size: 24 at most
+            track.Files.Add((IndexName, indexSize));
+            var list = new StringBuilder("#MUSIC 1\n");
+            var written = new HashSet<string>();
+            using (var to = new FileStream(path, FileMode.Create, FileAccess.ReadWrite))
+            {
+                to.SetLength(indexSize);
+                foreach (var s in result.Songs)
+                {
+                    long at = Sectors(to.Length);
+                    to.Position = at;
+                    CopySound(s, to);
+                    if (written.Add(s.DiscName))
+                        track.Files.Add((s.DiscName, s.End - s.Start));
+                    else
+                        to.SetLength(at); // the same song twice: one file, two lines
+                    list.Append(s.DiscName).Append('\t').Append((int)Math.Round(s.Seconds)).Append('\t').Append(s.Folder).Append('\t')
+                        .Append(s.Artist).Append('\t').Append(s.Title).Append('\n');
+                }
+                var text = Encoding.ASCII.GetBytes(list.ToString());
+                track.Files.Add((ListName, text.Length));
+                to.Position = Sectors(to.Length);
+                to.Write(text, 0, text.Length);
+                track.Bytes = Sectors(to.Length);
+                to.SetLength(track.Bytes);
+                to.Flush(true);
+
+                var index = new StringBuilder(IndexHead).Append(key).Append(' ').Append(track.Bytes).Append(' ').Append(indexSize).Append('\n');
+                foreach (var f in track.Files)
+                    index.Append(f.Name).Append('\t').Append(f.Size).Append('\n');
+                var head = Encoding.ASCII.GetBytes(index.Append("#END\n").ToString());
+                if (head.Length > indexSize)
+                    throw new InvalidDataException("The list of songs is too long.");
+                to.Position = 0;
+                to.Write(head, 0, head.Length);
+            }
+            return track;
+        }
+
+        /// <summary>Throws when songs of this size do not fit beside the rest of the menu disc.</summary>
+        public static void CheckRoom(long rest, long need)
+        {
             if (rest + need > MaxDiscBytes)
                 throw new InvalidDataException(
                     $"The songs in the MUSIC folder are {need / 1_000_000} MB, but the menu disc only has room for {Math.Max(0, MaxDiscBytes - rest) / 1_000_000} MB. " +
                     "Take some songs out of the folder and save again.");
-
-            var target = Path.Combine(discData, FolderName);
-            Directory.CreateDirectory(target);
-            var list = new StringBuilder("#MUSIC 1\n");
-            var written = new HashSet<string>();
-            foreach (var s in result.Songs)
-            {
-                CopySound(s, target, written, result);
-                list.Append(s.DiscName).Append('\t').Append((int)Math.Round(s.Seconds)).Append('\t').Append(s.Folder).Append('\t')
-                    .Append(s.Artist).Append('\t').Append(s.Title).Append('\n');
-            }
-            File.WriteAllText(Path.Combine(target, ListName), list.ToString(), Encoding.ASCII);
-            return result;
         }
 
-        private static void CopySound(Song s, string target, HashSet<string> written, Result result)
+        private static void CopySound(Song s, Stream to)
         {
-            var temp = Path.Combine(target, "SONG.TMP");
             uint crc = 0xFFFFFFFF;
             using (var from = File.OpenRead(s.Path))
-            using (var to = File.Create(temp))
             {
                 from.Position = s.Start;
                 var buffer = new byte[1 << 18];
@@ -153,15 +259,6 @@ namespace GDMENUCardManager.Core.Audio
                 }
             }
             s.DiscName = (crc ^ 0xFFFFFFFF).ToString("X8") + ".MP3";
-            if (written.Add(s.DiscName))
-            {
-                File.Move(temp, Path.Combine(target, s.DiscName));
-                result.Bytes += s.End - s.Start;
-            }
-            else
-            {
-                File.Delete(temp); // the same song twice: one file, two lines
-            }
         }
 
         // ---- reading an MP3 ----

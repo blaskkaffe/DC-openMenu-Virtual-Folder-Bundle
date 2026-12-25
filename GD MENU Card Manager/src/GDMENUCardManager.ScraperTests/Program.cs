@@ -280,6 +280,7 @@ class P
         Directory.Delete(tmp, true);
 
         MusicTests.Run(Check);
+        SaveTests.Run(Check);
 
         Console.WriteLine(fails == 0 ? "scraper tests: ok" : $"scraper tests: {fails} failed");
         Environment.Exit(fails == 0 ? 0 : 1);

@@ -415,6 +415,9 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Shuffle in More; Y stars a song, the star is still there after a restart and after songs were added
 - [ ] A game starts while a song plays
 - [ ] How long does saving take with a large MUSIC folder? =>
+- [ ] The songs' own track, first with 2 or 3 MP3s in MUSIC: does the menu start on the GDEMU, do the songs play? (If it does not start: take the folder MUSIC off the card and save again, the disc is the old kind then.) =>
+- [ ] Save again after renaming a game: the menu starts, the songs still play; how long did it take now? =>
+- [ ] Add a song and save: it is in the list
 
 ### File windows and the date popup (2026-12-25): back up the cards first
 - [ ] File: A on a save shows its icon, name and date
