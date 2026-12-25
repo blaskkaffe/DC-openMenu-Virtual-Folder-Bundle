@@ -266,7 +266,6 @@ uil_button(button_t btn, const gd_item** launch) {
             move_cursor(btn == BTN_LEFT ? -UIL_VISIBLE : UIL_VISIBLE);
             return UIL_REDRAW;
         case BTN_A:
-        case BTN_START:
             if (!item) {
                 return UIL_NONE;
             }

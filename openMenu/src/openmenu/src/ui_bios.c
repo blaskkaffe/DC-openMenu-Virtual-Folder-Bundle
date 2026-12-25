@@ -166,8 +166,7 @@ pointer_screen_x(void) {
     float ux = (float)pointer.x;
     return sf_aspect[0] == ASPECT_WIDE ? 320.0f + (ux - 320.0f) / 0.75f : ux;
 }
-static int settings_popup;     /* a settings row popup is open */
-static int settings_popup_sel;
+static int quick_open;         /* quick settings are down or on their way */
 static int games_opened;  /* the game browser has been opened once (last game restored) */
 static int recent_open;   /* recently played popup (also the favorites list: popup_favorites) */
 static int popup_favorites; /* that popup shows the favorites, not the recently played games */
@@ -1453,7 +1452,6 @@ handle_viewer(button_t b) {
     switch (b) {
         case BTN_B: close_viewer(); break;
         case BTN_A:
-        case BTN_START:
             if (pointer.clicked) { /* a click only leaves when it is on BACK (elsewhere it starts a drag) */
                 if (blist_back_at_px_l(&glist, pointer_screen_x(), (float)pointer.y)) {
                     close_viewer();
@@ -1707,7 +1705,6 @@ handle_browse(button_t b) {
         case BTN_PAGE_UP: row = row - POPUP_ROWS < 0 ? 0 : row - POPUP_ROWS; break;
         case BTN_PAGE_DOWN: row = n > 0 ? (row + POPUP_ROWS > n - 1 ? n - 1 : row + POPUP_ROWS) : 0; break;
         case BTN_A:
-        case BTN_START:
             if (n <= 0) {
                 sound_sfx(BAUDIO_SFX_ERROR);
                 break;
@@ -1743,8 +1740,7 @@ handle_vmu_menu(button_t b) {
             }
             break;
         }
-        case BTN_A:
-        case BTN_START: {
+        case BTN_A: {
             char slot[3], text[32];
             if (vmu_menu_dim(vmu_menu_row)) {
                 sound_sfx(BAUDIO_SFX_ERROR);
@@ -1789,24 +1785,20 @@ handle_vmu_menu(button_t b) {
     }
 }
 
-static const char*
-settings_choice_name(int index) {
-    return uis_choice_name(page.cursor, index);
-}
-
 /* ---- Settings page ---------------------------------------------------------------------- */
 
+/* The icon of a tab. */
 static void
 page_row(void* user, int index, bpage_row* out) {
     (void)user;
-    int icon = uis_icon(index);
-    out->icon = icon >= 0 ? BPAGE_ICON_BIOS(icon) : BPAGE_ICON_DIGIT(index % 10); /* the numbers of UIS_ICON_* are those of BPAGE_ICON_*; digits for rows without an icon yet */
+    out->icon = uis_group_icon(index);
 }
 
-/* Text of the visible rows and of the help box, then the objects themselves. */
+/* Text of the visible rows, then the objects themselves. */
 static void
 settings_sync(void) {
     char line[BPAGE_LABEL_MAX];
+    page.editing = uis_editing() && !quick_open;
     for (int s = 0; s < BPAGE_SLOTS; s++) {
         int row = bpage_row_in_slot(&page, s);
         if (row >= 0) {
@@ -1930,22 +1922,20 @@ text_fitted(const char* text, float x, float y, uint32_t color, float max_w) {
     gfx_text(cut, x, y, 0.5f, color, 1);
 }
 
-/* The information under the box, as the original's help text: starting where the values do, 9 px below the top, in the menu font at its
- * own size. A longer text goes on a second line (broken at a space) and is cut with ".." only if even that is too long. */
+#define INFO_PITCH 25.0f /* three lines fit the information box */
+
+/* `text` on one or two lines of at most `width` pixels, broken at a space; what is too long even so is cut with "..". */
 static void
-draw_settings_info(void) {
-    float x0, y0, x1, y1;
-    bpage_info_rect_px(&x0, &y0, &x1, &y1);
-    const char* help = uis_help(page.cursor);
+text_two_lines(const char* text, float x, float y, float width) {
     char first[96];
-    snprintf(first, sizeof(first), "%s", help);
+    snprintf(first, sizeof(first), "%s", text);
     const char* rest = "";
-    if ((float)gfx_text_width(first) > x1 - x0) {
+    if ((float)gfx_text_width(first) > width) {
         size_t n = strlen(first), cut = 0;
         for (size_t i = 1; i < n; i++) { /* the last space that still leaves the first line inside the width */
             char keep = first[i];
             first[i] = '\0';
-            int fits = (float)gfx_text_width(first) <= x1 - x0;
+            int fits = (float)gfx_text_width(first) <= width;
             first[i] = keep;
             if (!fits) {
                 break;
@@ -1957,14 +1947,57 @@ draw_settings_info(void) {
         if (cut == 0) {
             cut = n; /* no space to break at: the whole text on one line, cut below */
         }
-        rest = help + cut + (cut < n ? 1 : 0);
+        rest = text + cut + (cut < n ? 1 : 0);
         first[cut] = '\0';
     }
-    text_fitted(first, x0, y0, 0xFFFFFFFFu, x1 - x0);
+    text_fitted(first, x, y, 0xFFFFFFFFu, width);
     if (*rest) {
-        text_fitted(rest, x0, y0 + (float)GFX_LINE_H, 0xFFFFFFFFu, x1 - x0);
+        text_fitted(rest, x, y + INFO_PITCH, 0xFFFFFFFFu, width);
     }
 }
+
+/* The information under the box, its top: the group's or the row's help, and on the last line what
+ * the buttons do. */
+static void
+draw_settings_info(void) {
+    float x0, y0, x1, y1;
+    const char* keys;
+    bpage_info_rect_px(&x0, &y0, &x1, &y1);
+    y0 -= 5.0f;
+    if (page.on_tabs) {
+        gfx_text(uis_group_name(page.tab), x0, y0, 0.5f, 0xFFFFFFFFu, 1);
+        text_fitted(uis_group_help(page.tab), x0, y0 + INFO_PITCH, 0xFFD0D0D0u, x1 - x0);
+        keys = "A: Open  X: Quick settings  B: Back";
+    } else {
+        text_two_lines(uis_help(page.cursor), x0, y0, x1 - x0);
+        keys = page.editing                          ? "Up/Down: Choose  A: Keep  B: Undo"
+               : uis_choice_count(page.cursor) < 2   ? "A: Open  X: Quick  B: Back"
+               : uis_starred(page.cursor)            ? "A: Change  Y: Unstar  X: Quick"
+                                                     : "A: Change  Y: Star  X: Quick  B: Back";
+    }
+    ub_line(keys, x0, y0 + 2.0f * INFO_PITCH + 3.0f, 0.5f, 0xFFD0D0D0u);
+}
+
+/* A five-pointed star. */
+static void
+draw_star(float cx, float cy, float r, float z, uint32_t argb) {
+    static const float at[11][2] = {{0.0f, -1.0f}, {0.235f, -0.324f}, {0.951f, -0.309f}, {0.380f, 0.124f}, {0.588f, 0.809f}, {0.0f, 0.4f},
+                                    {-0.588f, 0.809f}, {-0.380f, 0.124f}, {-0.951f, -0.309f}, {-0.235f, -0.324f}, {0.0f, -1.0f}};
+    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
+    for (int i = 0; i < 10; i++) {
+        bscene_vtx v[3];
+        memset(v, 0, sizeof(v));
+        for (int k = 0; k < 3; k++) {
+            v[k].x = cx + (k ? at[i + k - 1][0] * r : 0.0f);
+            v[k].y = cy + (k ? at[i + k - 1][1] * r : 0.0f);
+            v[k].invw = z;
+            v[k].argb = argb;
+        }
+        gfx_sink()->strip(gfx_sink()->user, v, 3, none);
+    }
+}
+
+#define STAR_COLOUR 0xFFF0D040u
 
 static void
 draw_settings(void) {
@@ -1979,14 +2012,50 @@ draw_settings(void) {
             gfx_rect(tx, ty, tw, th, 0.5f, BPAGE_THUMB_ARGB);
         }
     }
+    for (int s = 0; s < BPAGE_SLOTS; s++) { /* the starred rows: a star at the end of the value */
+        const int row = bpage_row_in_slot(&page, s);
+        if (row >= 0 && uis_starred(row) && !(page.editing && row == page.cursor)) {
+            draw_star(598.0f, bpage_slot_y_px(s), 9.0f, 0.5f, STAR_COLOUR);
+        }
+    }
     draw_settings_info();
     if (about_open) {
         draw_about();
     }
-    if (settings_popup) {
-        draw_popup(uis_label(page.cursor), "A: choose   B: cancel", uis_choice_count(page.cursor), settings_popup_sel,
-                   settings_choice_name, NULL);
+}
+
+/* ---- Quick settings: X on the main menu or in Settings brings the starred rows down from the top of the screen, like the Internet sheet
+ * but only as tall as they need. Left / Right change a value, Y takes a row out, X or B close it. ---- */
+#define QUICK_FRAMES 16
+#define QUICK_X 60.0f
+#define QUICK_W 520.0f
+#define QUICK_VALUE_X 330.0f
+#define QUICK_TOP 66.0f /* the first row */
+static int quick_rows[NP_QUICK]; /* as UIS_KEY numbers */
+static int quick_n;
+static int quick_sel;
+static int quick_t; /* frames down */
+
+static float
+quick_height(void) {
+    return QUICK_TOP + (float)(quick_n ? quick_n : 2) * (GFX_LINE_H + 4.0f) + 52.0f;
+}
+
+static void
+draw_quick(void) {
+    gfx_text("Quick settings", QUICK_X + 16.0f, 34.0f, 0.7f, 0xFFFFFFFFu, 1);
+    for (int i = 0; i < quick_n; i++) {
+        const float y = QUICK_TOP + (float)i * (GFX_LINE_H + 4.0f);
+        const int on = i == quick_sel;
+        gfx_rect(QUICK_VALUE_X - 10.0f, y, QUICK_X + QUICK_W - QUICK_VALUE_X, (float)GFX_LINE_H, 0.65f, on ? 0xFFC87840u : 0xFF7A4A86u);
+        gfx_text(uis_label(quick_rows[i]), QUICK_X + 16.0f, y + 1.0f, 0.7f, on ? 0xFFFFFFFFu : 0xFFD0D0D0u, 1);
+        gfx_text(uis_value(quick_rows[i]), QUICK_VALUE_X, y + 1.0f, 0.7f, 0xFFFFFFFFu, 1);
     }
+    if (!quick_n) {
+        gfx_text("Nothing here yet. Press Y on a", QUICK_X + 16.0f, QUICK_TOP, 0.7f, 0xFFD0D0D0u, 1);
+        gfx_text("row in Settings to star it.", QUICK_X + 16.0f, QUICK_TOP + (float)GFX_LINE_H, 0.7f, 0xFFD0D0D0u, 1);
+    }
+    ub_line(quick_n ? "Left/Right: Change  Y: Remove  B: Close" : "B: Close", QUICK_X + 16.0f, quick_height() - 40.0f, 0.7f, 0xFFD0D0D0u);
 }
 
 static void
@@ -2406,6 +2475,33 @@ static bmenu net_menu;
 static int sheet_ready;     /* net_menu is set up */
 static int sheet_t;         /* frames down, 0 up ... SHEET_FRAMES down */
 static int sheet_way;       /* 1 sliding down, -1 up, 0 at rest */
+static screen_t sheet_from; /* the screen under it: START opens it from every one and leads back to the same place */
+static void draw_screen(void);
+
+/* The grey bar as it was on the main menu, for the screens that do not have it: there it comes in from above the screen. */
+#define BAR_AWAY_PX (-72.0f)
+static bvm_obj bar_copy;
+static int have_bar_copy;
+
+static bvm_obj*
+header_bar(void) {
+    bvm_obj* bar = bvm_find(&menu.vm, BMENU_ID_HEADER);
+    return bar ? bar : have_bar_copy ? &bar_copy : NULL;
+}
+
+/* The bar moved down by dy pixels, with the logo and the clock on it. */
+static void
+draw_bar_at(float dy) {
+    bvm_obj* bar = header_bar();
+    gfx_set_shift_y(dy);
+    if (bar) {
+        menu.scene.parts = BSCENE_PART_ALL;
+        bscene_draw_object(&menu.scene, bar, gfx_sink());
+    }
+    update_logo_mode();
+    gfx_logo_badge();
+    gfx_set_shift_y(0.0f);
+}
 
 static void
 sheet_open(void) {
@@ -2416,6 +2512,8 @@ sheet_open(void) {
     uin_open(&net_menu);
     sheet_t = 0;
     sheet_way = 1;
+    sheet_from = screen;
+    update_clock(); /* its picture may be gone with the main menu */
     screen = SCREEN_INTERNET;
 }
 
@@ -2434,7 +2532,7 @@ sheet_step(void) {
     } else if (sheet_t <= 0) {
         sheet_t = 0;
         sheet_way = 0;
-        screen = SCREEN_MAIN;
+        screen = sheet_from;
     }
     if (screen == SCREEN_INTERNET) {
         bmenu_update(&net_menu);
@@ -2448,37 +2546,88 @@ sheet_px(void) {
     return (sheet_way < 0 ? 1.0f - e : e) * UIN_SHEET_H;
 }
 
+/* What a sheet covers while it moves: the screen as it was, without the bar (that is on the sheet). */
+static void
+draw_under_sheet(screen_t under) {
+    const screen_t now = screen;
+    bvm_obj* bar = bvm_find(&menu.vm, BMENU_ID_HEADER);
+    if (bar) {
+        bar->flags |= BVM_F_HIDE;
+    }
+    screen = under;
+    draw_screen();
+    screen = now;
+    if (bar) {
+        bar->flags &= ~(uint32_t)BVM_F_HIDE;
+    }
+}
+
+/* The grey of a sheet down to the bar at dy: wider than the screen for 16:9, and on under the bar. */
+static void
+draw_sheet_ground(float dy) {
+    const uint32_t grey = uis_dark() ? 0xFF000000u | bg_palette_bar_dark() : 0xFFB4B1B4u; /* the bar's own colour */
+    gfx_rect(-120.0f, dy - UIN_SHEET_H, 880.0f, UIN_SHEET_H + 100.0f, SHEET_Z, grey);
+    gfx_rect(-120.0f, dy - 1.0f, 880.0f, 1.0f, SHEET_Z + 0.0001f, 0x30000000u); /* the bar's upper edge */
+}
+
+/* From where the bar was to `down`, `part` of the way: on the main menu it starts in its place, elsewhere above the screen. */
+static float
+bar_px(screen_t under, float part, float down) {
+    const float up = under == SCREEN_MAIN ? 0.0f : BAR_AWAY_PX;
+    return up + (down - up) * part;
+}
+
 static void
 draw_sheet(void) {
-    const float dy = sheet_px();
-    const uint32_t grey = uis_dark() ? 0xFF000000u | bg_palette_bar_dark() : 0xFFB4B1B4u; /* the bar's own colour */
-    bvm_obj* bar = bvm_find(&menu.vm, BMENU_ID_HEADER);
-    if (sheet_way) { /* the main menu is still to be seen under it */
-        draw_background(gfx_sink());
-        if (bar) {
-            bar->flags |= BVM_F_HIDE;
-        }
-        bmenu_draw_objects(&menu, gfx_sink());
-        if (bar) {
-            bar->flags &= ~(uint32_t)BVM_F_HIDE;
-        }
-        gfx_set_on_top(GFX_TOP_POPUP);
+    const float dy = bar_px(sheet_from, sheet_px() / UIN_SHEET_H, UIN_SHEET_H);
+    if (sheet_way) { /* the screen is still to be seen under it */
+        draw_under_sheet(sheet_from);
+        gfx_set_on_top(GFX_TOP_SHEET);
     }
     gfx_set_shift_y(dy - UIN_SHEET_H);
-    /* wider than the screen for 16:9, and on under the bar */
-    gfx_rect(-120.0f, 0.0f, 880.0f, UIN_SHEET_H + 100.0f, SHEET_Z, grey);
-    gfx_rect(-120.0f, UIN_SHEET_H - 1.0f, 880.0f, 1.0f, SHEET_Z + 0.0001f, 0x30000000u); /* the bar's upper edge */
+    draw_sheet_ground(UIN_SHEET_H);
     net_menu.scene.header_bar_argb = menu.scene.header_bar_argb;
     net_menu.hw_autosort = menu.hw_autosort;
     uin_draw();
-    gfx_set_shift_y(dy);
-    if (bar) {
-        menu.scene.parts = BSCENE_PART_ALL;
-        bscene_draw_object(&menu.scene, bar, gfx_sink());
+    draw_bar_at(dy);
+    gfx_set_on_top(GFX_TOP_NONE);
+}
+
+/* START, on every screen: the Internet. */
+static void
+go_internet(void) {
+    if (sf_dcnow[0] == DCNOW_OFF) {
+        sound_sfx(BAUDIO_SFX_ERROR);
+        show_notice("Online features are off (Settings)");
+    } else if (screen == SCREEN_FILE && uif_busy()) { /* a save is being copied or deleted: that comes first */
+        sound_sfx(BAUDIO_SFX_ERROR);
+    } else {
+        sound_sfx(BAUDIO_SFX_ENTER);
+        sheet_open();
     }
-    update_logo_mode();
-    gfx_logo_badge();
-    gfx_set_shift_y(0.0f);
+}
+
+/* ---- quick settings, the sheet's part ---- */
+static void
+quick_show(void) {
+    quick_n = uis_quick(quick_rows);
+    quick_sel = 0;
+    quick_t = 0;
+    quick_open = 1;
+    sound_sfx(BAUDIO_SFX_ENTER);
+}
+
+/* Over the screen that draw_screen() has drawn (the main menu without its bar). */
+static void
+draw_quick_sheet(void) {
+    const float r = 1.0f - (float)quick_t / QUICK_FRAMES, h = quick_height();
+    const float dy = bar_px(screen, 1.0f - r * r * r, h);
+    gfx_set_on_top(GFX_TOP_SHEET);
+    gfx_set_shift_y(dy - h);
+    draw_sheet_ground(h);
+    bscene_draw_panel(&menu.scene, QUICK_X, 26.0f, QUICK_W, h - 32.0f, BMENU_ACCENT_SETTINGS, gfx_sink());
+    draw_quick();
+    draw_bar_at(dy);
     gfx_set_on_top(GFX_TOP_NONE);
 }
 
@@ -2503,6 +2652,70 @@ plugged_tick(void) {
         }
     }
     vs_plugged(pads, cards);
+}
+
+/* The screen that `screen` names, with what is open on it. */
+static void
+draw_screen(void) {
+    if (screen == SCREEN_MAIN) {
+        const bscene_sink* ms = debug_iso == 5 ? &null_sink : gfx_sink();
+        if (debug_iso != 1 && debug_iso != 3) {
+            draw_background(ms);
+        }
+        if (debug_iso != 2 && debug_iso != 3) {
+            bmenu_draw_objects(&menu, ms);
+        }
+        if (!quick_open && !quick_t && !(sheet_way && sheet_ready)) { /* else the bar is on the sheet */
+            update_logo_mode();
+            gfx_logo_badge();
+        }
+    } else if (screen == SCREEN_SETTINGS) {
+        draw_background(gfx_sink());
+        draw_settings();
+    } else if (screen == SCREEN_DATETIME) {
+        draw_background(gfx_sink());
+        draw_datetime();
+    } else if (screen == SCREEN_FILE) {
+        draw_background(gfx_sink());
+        uif_draw();
+        if (vmu_menu_open) {
+            draw_vmu_menu();
+        }
+        if (browse_open) {
+            draw_browse();
+        }
+    } else if (screen == SCREEN_CTRL) {
+        draw_background(gfx_sink());
+        uic_draw();
+    } else if (screen == SCREEN_MUSIC) {
+        draw_background(gfx_sink());
+        bcd_draw(&cdp, gfx_sink());
+    } else if (screen == SCREEN_RADIO) {
+        if (!urd_full_screen()) {
+            draw_background(gfx_sink());
+        } else {
+            vs_draw_waves(&menu.bg, 1, gfx_sink());
+        }
+        urd_draw();
+    } else {
+        draw_background(gfx_sink());
+        if (screen == SCREEN_GAMES) {
+            draw_games();
+            if (recent_open) {
+                if (popup_favorites) {
+                    draw_popup("Favorites", "A: start  Y: remove  B: close", favorites_count(), recent_row, recent_name, NULL);
+                } else {
+                    draw_popup("Recently played", "A: start  Y: remove  X: clear", history_recent_count(), recent_row, recent_name, NULL);
+                }
+            }
+            if (options_open) {
+                draw_options();
+            }
+            if (viewmenu_open) {
+                draw_popup("View", "A: choose   B: close", 5, viewmenu_row, viewmenu_name, NULL);
+            }
+        }
+    }
 }
 
 static void
@@ -2544,70 +2757,15 @@ draw_frame(void) {
     gfx_set_ground_far(!full && vs_background());
     gfx_begin_frame(top, bottom);
     gfx_text_front_only((svmu_active() ? svmu_line_count() : win_lines()) >= WINDOW_LARGE);
-    uint64_t t1 = timer_us_gettime64();
-    phase_us[0] += t1 - t0;
+    phase_us[0] += timer_us_gettime64() - t0;
 
-    if (screen == SCREEN_MAIN) {
-        const bscene_sink* ms = debug_iso == 5 ? &null_sink : gfx_sink();
-        if (debug_iso != 1 && debug_iso != 3) {
-            draw_background(ms);
-        }
-        phase_us[1] += timer_us_gettime64() - t1;
-        if (debug_iso != 2 && debug_iso != 3) {
-            bmenu_draw_objects(&menu, ms);
-        }
-    } else if (screen == SCREEN_SETTINGS) {
-        draw_background(gfx_sink());
-        draw_settings();
-    } else if (screen == SCREEN_DATETIME) {
-        draw_background(gfx_sink());
-        draw_datetime();
-    } else if (screen == SCREEN_FILE) {
-        draw_background(gfx_sink());
-        uif_draw();
-        if (vmu_menu_open) {
-            draw_vmu_menu();
-        }
-        if (browse_open) {
-            draw_browse();
-        }
-    } else if (screen == SCREEN_CTRL) {
-        draw_background(gfx_sink());
-        uic_draw();
-    } else if (screen == SCREEN_MUSIC) {
-        draw_background(gfx_sink());
-        bcd_draw(&cdp, gfx_sink());
-    } else if (screen == SCREEN_INTERNET) {
+    if (screen == SCREEN_INTERNET) {
         draw_sheet();
-    } else if (screen == SCREEN_RADIO) {
-        if (!urd_full_screen()) {
-            draw_background(gfx_sink());
-        } else {
-            vs_draw_waves(&menu.bg, 1, gfx_sink());
-        }
-        urd_draw();
+    } else if (quick_open || quick_t) {
+        draw_under_sheet(screen);
+        draw_quick_sheet();
     } else {
-        draw_background(gfx_sink());
-        if (screen == SCREEN_GAMES) {
-            draw_games();
-            if (recent_open) {
-                if (popup_favorites) {
-                    draw_popup("Favorites", "A: start  Y: remove  B: close", favorites_count(), recent_row, recent_name, NULL);
-                } else {
-                    draw_popup("Recently played", "A: start  Y: remove  X: clear", history_recent_count(), recent_row, recent_name, NULL);
-                }
-            }
-            if (options_open) {
-                draw_options();
-            }
-            if (viewmenu_open) {
-                draw_popup("View", "A: choose   B: close", 5, viewmenu_row, viewmenu_name, NULL);
-            }
-        }
-    }
-    if (screen == SCREEN_MAIN) {
-        update_logo_mode();
-        gfx_logo_badge();
+        draw_screen();
     }
     if (svmu_active() || win_open()) {
         gfx_text_front_only(0);
@@ -2666,6 +2824,23 @@ handle_report(button_t b) {
     }
 }
 
+static int settings_tab; /* the tab Settings was left on */
+
+static void
+settings_open_tab(int tab) {
+    settings_tab = page.tab = tab;
+    uis_open_group(tab);
+    bpage_set_rows(&page, uis_count());
+}
+
+static void
+open_settings(int tab) {
+    bpage_open_tabs(&page, &menu, UIS_GROUPS);
+    page.pal = console_is_pal();
+    settings_open_tab(tab);
+    screen = SCREEN_SETTINGS;
+}
+
 static void
 open_cd_player(void) {
     bcd_open(&cdp, &menu, 1, 0, 0); /* the disc of the drive is shown; nothing to play */
@@ -2688,14 +2863,9 @@ handle_main(button_t b) {
         case BTN_RIGHT:
             if (bmenu_move(&menu, BMENU_RIGHT)) sound_sfx(BAUDIO_SFX_CURSOR);
             break;
-        case BTN_START: /* the Internet sheet, whatever icon is selected */
-            if (sf_dcnow[0] != DCNOW_OFF) {
-                sound_sfx(BAUDIO_SFX_ENTER);
-                sheet_open();
-            } else {
-                sound_sfx(BAUDIO_SFX_ERROR);
-                show_notice("Online features are off (Settings)");
-            }
+        case BTN_X:
+            uis_snapshot();
+            quick_show();
             break;
         case BTN_A:
             if (menu.selected == ICON_PLAY) {
@@ -2723,10 +2893,7 @@ handle_main(button_t b) {
             } else if (menu.selected == ICON_SETTINGS) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 uis_snapshot();
-                bpage_open(&page, &menu, uis_count());
-                page.pal = console_is_pal();
-                settings_popup = 0;
-                screen = SCREEN_SETTINGS;
+                open_settings(settings_tab);
             } else if (menu.selected == ICON_MUSIC && uis_radio()) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 urd_open(&menu, console_is_pal());
@@ -2791,7 +2958,6 @@ handle_svmu(button_t b) {
             }
             break;
         case BTN_A:
-        case BTN_START:
             if (pointer.clicked && !window_over) {
                 break;
             }
@@ -3234,6 +3400,7 @@ sl_leave(void) {
     if (sl_changed) {
         sl_changed = 0;
         resort_list();
+        uis_open_group(page.tab);
         page.count = uis_count();
         if (page.cursor >= page.count) {
             page.cursor = page.top = 0;
@@ -3298,7 +3465,6 @@ handle_win(button_t b) {
             }
             break;
         case BTN_A:
-        case BTN_START:
             if (pointer.clicked && !window_over) {
                 break;
             }
@@ -3349,8 +3515,7 @@ handle_recent(button_t b) {
                 sound_sfx(BAUDIO_SFX_CURSOR);
             }
             break;
-        case BTN_A:
-        case BTN_START: {
+        case BTN_A: {
             const gd_item* g = popup_item(recent_row);
             if (g) {
                 sound_sfx(BAUDIO_SFX_ENTER);
@@ -3564,7 +3729,6 @@ handle_options(button_t b) {
             }
             break;
         case BTN_A:
-        case BTN_START:
             switch (id) {
                 case OPT_START:
                     options_open = 0;
@@ -3645,7 +3809,6 @@ handle_viewmenu(button_t b) {
             }
             break;
         case BTN_A:
-        case BTN_START:
             viewmenu_open = 0;
             view_action(viewmenu_order[viewmenu_row]);
             break;
@@ -3705,7 +3868,6 @@ handle_games(button_t b) {
                 screen = SCREEN_MAIN;
                 break;
             case BTN_A:
-            case BTN_START:
                 if (glist.side) { /* the one button: a menu of the five views */
                     viewmenu_open = 1;
                     viewmenu_row = 0;
@@ -3766,7 +3928,7 @@ handle_games(button_t b) {
             sound_sfx(BAUDIO_SFX_CURSOR);
             return;
         }
-        if (b == BTN_A || b == BTN_START || b == BTN_B) { /* BACK is on the bottom row: B goes on to the main menu */
+        if (b == BTN_A || b == BTN_B) { /* BACK is on the bottom row: B goes on to the main menu */
             sound_sfx(BAUDIO_SFX_CANCEL);
             glist.back_selected = 0;
             bmenu_show_main(&menu, ICON_PLAY);
@@ -3791,7 +3953,7 @@ handle_games(button_t b) {
     } else if (r == UIL_RECENT) {
         open_recent();
     } else if (r == UIL_REDRAW) {
-        sound_sfx(b == BTN_A || b == BTN_START ? BAUDIO_SFX_CONFIRM : (b == BTN_B ? BAUDIO_SFX_CANCEL : BAUDIO_SFX_CURSOR));
+        sound_sfx(b == BTN_A ? BAUDIO_SFX_CONFIRM : (b == BTN_B ? BAUDIO_SFX_CANCEL : BAUDIO_SFX_CURSOR));
     }
 }
 
@@ -3807,7 +3969,6 @@ handle_music(button_t b) {
             if (bcd_nav(&cdp, BCD_RIGHT)) sound_sfx(BAUDIO_SFX_CURSOR);
             break;
         case BTN_A:
-        case BTN_START:
             if (cdp.cursor != BCD_BACK) {
                 if (bcd_press(&cdp, cdp.cursor)) sound_sfx(BAUDIO_SFX_CONFIRM);
                 break;
@@ -3854,11 +4015,10 @@ enter_datetime(void) {
 
 static void
 leave_datetime(void) {
-    bpage_open(&page, &menu, uis_count());
-    page.pal = console_is_pal();
+    open_settings(settings_tab);
+    page.on_tabs = 0;
     page.cursor = saved_page_cursor;
     page.top = saved_page_top;
-    screen = SCREEN_SETTINGS;
 }
 
 static void
@@ -3877,7 +4037,6 @@ handle_datetime(button_t b) {
             if (bdt_change(&dtedit, -1)) sound_sfx(BAUDIO_SFX_CURSOR);
             break;
         case BTN_A:
-        case BTN_START:
             if (dtedit.cursor == BDT_SELECT) {
                 if (clock_set(dtedit.year, dtedit.month, dtedit.day, dtedit.hour, dtedit.minute) == 0) {
                     sound_sfx(BAUDIO_SFX_CONFIRM);
@@ -3961,11 +4120,12 @@ bench_apply(const bench_cmd* c) {
         char line[64];
         snprintf(line, sizeof(line), "forced back to the main menu from %s", log_label());
         serial_log_block("bench", line);
-        recent_open = options_open = viewmenu_open = viewer_open = settings_popup = about_open = credits_open = report_page = vmu_menu_open = 0;
+        recent_open = options_open = viewmenu_open = viewer_open = quick_open = quick_t = about_open = credits_open = report_page = vmu_menu_open = 0;
         if (browse_open) {
             close_browse();
         }
         if (screen == SCREEN_SETTINGS || screen == SCREEN_DATETIME) {
+            uis_edit_end(0);
             uis_commit();
         }
         bmenu_show_main(&menu, menu.selected);
@@ -3981,20 +4141,149 @@ bench_apply(const bench_cmd* c) {
     }
 }
 
-/* Some rows show or hide others (Serial VMU, the VMU game ID): the cursor stays on the row that was changed. */
+/* Some rows show or hide others (Serial VMU, the VMU game ID): the list is counted again, the cursor stays on the row it was on. */
 static void
-change_setting(int row, int choice) {
-    int key = uis_row_key(row), count = uis_count();
-    uis_set(row, choice);
-    if (uis_count() != count) {
+recount_rows(int key) {
+    if (uis_count() != page.count) {
         int now = uis_find_key(key);
         page.count = uis_count();
         if (now >= 0 && now != page.cursor) {
             page.top += now - page.cursor;
             page.cursor = now;
         }
+        if (page.cursor >= page.count) {
+            page.cursor = page.count > 0 ? page.count - 1 : 0;
+        }
         page.top = page.top > page.count - BPAGE_SLOTS ? page.count - BPAGE_SLOTS : page.top;
         page.top = page.top < 0 ? 0 : page.top;
+    }
+}
+
+/* The end of a change: kept, or as it was. */
+static void
+end_edit(int keep) {
+    const int key = screen == SCREEN_SETTINGS ? uis_row_key(page.cursor) : 0;
+    uis_edit_end(keep);
+    if (screen == SCREEN_SETTINGS) {
+        recount_rows(key);
+    }
+}
+
+static void
+quick_close(void) {
+    end_edit(1);
+    quick_open = 0;
+    sound_sfx(BAUDIO_SFX_CANCEL);
+    if (screen == SCREEN_MAIN) { /* Settings saves when it is left */
+        if (uis_commit() != 0) {
+            sound_sfx(BAUDIO_SFX_ERROR);
+            show_notice("Could not save settings");
+        }
+        list_set_folder_root(); /* as leave_settings: the order, multi-disc and recent list settings */
+        uil_reset();
+    }
+}
+
+static void
+handle_quick(button_t b) {
+    switch (b) {
+        case BTN_UP:
+        case BTN_DOWN:
+            if (quick_n > 1) {
+                end_edit(1); /* what was changed on the way stays */
+                quick_sel = (quick_sel + (b == BTN_UP ? quick_n - 1 : 1)) % quick_n;
+                sound_sfx(BAUDIO_SFX_CURSOR);
+            }
+            break;
+        case BTN_LEFT:
+        case BTN_RIGHT:
+        case BTN_A:
+            if (quick_n && (uis_editing() || uis_edit_begin(quick_rows[quick_sel]))) {
+                uis_edit_step(b == BTN_LEFT ? -1 : 1);
+                sound_sfx(BAUDIO_SFX_CONFIRM);
+            }
+            break;
+        case BTN_Y:
+            if (quick_n) {
+                end_edit(1);
+                uis_star(quick_rows[quick_sel]);
+                quick_n = uis_quick(quick_rows);
+                quick_sel = quick_sel < quick_n ? quick_sel : quick_n > 0 ? quick_n - 1 : 0;
+                sound_sfx(BAUDIO_SFX_CONFIRM);
+            }
+            break;
+        case BTN_X:
+        case BTN_B: quick_close(); break;
+        default: break;
+    }
+}
+
+/* A on a row: its action, or the value lights up to be changed. */
+static void
+activate_row(int row) {
+    switch (uis_action(row)) {
+        case UIS_ACTION_DATETIME:
+            sound_sfx(BAUDIO_SFX_ENTER);
+            enter_datetime();
+            break;
+        case UIS_ACTION_ABOUT:
+            sound_sfx(BAUDIO_SFX_ENTER);
+            about_open = 1;
+            break;
+        case UIS_ACTION_CREDITS:
+            sound_sfx(BAUDIO_SFX_ENTER);
+            credits_top = 0;
+            credits_open = 1;
+            break;
+        case UIS_ACTION_VMUCLOCK:
+            sound_sfx(BAUDIO_SFX_ENTER);
+            uis_run(row);
+            break;
+        case UIS_ACTION_SAVELOAD: open_saveload(); break;
+        case UIS_ACTION_BENCH:
+            leave_settings();
+            bench_begin();
+            break;
+        default: sound_sfx(uis_edit_begin(row) ? BAUDIO_SFX_ENTER : BAUDIO_SFX_ERROR); break;
+    }
+}
+
+/* The cursor on the icons: Up / Down open the next tab, Right or A go to its rows, Left to BACK as in the BIOS. */
+static void
+handle_tabs(button_t b) {
+    switch (b) {
+        case BTN_UP:
+        case BTN_DOWN:
+            if (page.back_selected) {
+                page.back_selected = 0;
+            } else {
+                settings_open_tab((page.tab + (b == BTN_UP ? UIS_GROUPS - 1 : 1)) % UIS_GROUPS);
+            }
+            sound_sfx(BAUDIO_SFX_CURSOR);
+            break;
+        case BTN_LEFT:
+            if (!page.back_selected) {
+                page.back_selected = 1;
+                sound_sfx(BAUDIO_SFX_CURSOR);
+            }
+            break;
+        case BTN_RIGHT:
+        case BTN_A:
+            if (page.back_selected) {
+                if (b == BTN_A) {
+                    leave_settings();
+                    break;
+                }
+                page.back_selected = 0;
+                sound_sfx(BAUDIO_SFX_CURSOR);
+            } else if (page.count > 0) {
+                page.on_tabs = 0;
+                sound_sfx(BAUDIO_SFX_ENTER);
+            }
+            break;
+        case BTN_X: quick_show(); break;
+        case BTN_B: leave_settings(); break;
+        default: break;
     }
 }
 
@@ -4002,7 +4291,7 @@ static void
 handle_settings(button_t b) {
     int row = page.cursor;
     if (about_open) {
-        if (b == BTN_A || b == BTN_B || b == BTN_START) {
+        if (b == BTN_A || b == BTN_B) {
             about_open = 0;
             sound_sfx(BAUDIO_SFX_CANCEL);
         }
@@ -4015,87 +4304,60 @@ handle_settings(button_t b) {
         } else if (b == BTN_DOWN && credits_top < CREDITS_N - CREDITS_ROWS) {
             credits_top++;
             sound_sfx(BAUDIO_SFX_CURSOR);
-        } else if (b == BTN_A || b == BTN_B || b == BTN_START) {
+        } else if (b == BTN_A || b == BTN_B) {
             credits_open = 0;
             sound_sfx(BAUDIO_SFX_CANCEL);
         }
         return;
     }
-    if (settings_popup) {
-        int n = uis_choice_count(row);
+    if (uis_editing()) {
         switch (b) {
             case BTN_UP:
-                if (settings_popup_sel > 0) {
-                    settings_popup_sel--;
-                    sound_sfx(BAUDIO_SFX_CURSOR);
-                }
-                break;
+            case BTN_LEFT: /* the choices in their order: up is the one before, as in a list */
             case BTN_DOWN:
-                if (settings_popup_sel < n - 1) {
-                    settings_popup_sel++;
-                    sound_sfx(BAUDIO_SFX_CURSOR);
-                }
+            case BTN_RIGHT:
+                uis_edit_step(b == BTN_UP || b == BTN_LEFT ? -1 : 1);
+                sound_sfx(BAUDIO_SFX_CURSOR);
                 break;
             case BTN_A:
-            case BTN_START:
-                change_setting(row, settings_popup_sel);
+                end_edit(1);
                 sound_sfx(BAUDIO_SFX_CONFIRM);
-                settings_popup = 0;
                 break;
             case BTN_B:
+                end_edit(0);
                 sound_sfx(BAUDIO_SFX_CANCEL);
-                settings_popup = 0;
                 break;
             default: break;
         }
         return;
     }
+    if (page.on_tabs || page.back_selected) {
+        handle_tabs(b);
+        return;
+    }
     switch (b) {
-        /* the d-pad as the BIOS Settings cursor table (0x8C037D70): rows wrap, left and right go to BACK */
         case BTN_UP:
-            if (bpage_nav(&page, BPAGE_UP)) sound_sfx(BAUDIO_SFX_CURSOR);
-            break;
-        case BTN_DOWN:
-            if (bpage_nav(&page, BPAGE_DOWN)) sound_sfx(BAUDIO_SFX_CURSOR);
-            break;
-        case BTN_LEFT:
-            if (bpage_nav(&page, BPAGE_LEFT)) sound_sfx(BAUDIO_SFX_CURSOR);
+        case BTN_DOWN: /* the rows wrap, as in the BIOS */
+            if (bpage_nav(&page, b == BTN_UP ? BPAGE_UP : BPAGE_DOWN)) sound_sfx(BAUDIO_SFX_CURSOR);
             break;
         case BTN_RIGHT:
-            if (bpage_nav(&page, BPAGE_RIGHT)) sound_sfx(BAUDIO_SFX_CURSOR);
-            break;
-        case BTN_A:
-            if (page.back_selected) {
-                leave_settings();
-            } else if (uis_action(row) == UIS_ACTION_DATETIME) {
-                sound_sfx(BAUDIO_SFX_ENTER);
-                enter_datetime();
-            } else if (uis_action(row) == UIS_ACTION_ABOUT) {
-                sound_sfx(BAUDIO_SFX_ENTER);
-                about_open = 1;
-            } else if (uis_action(row) == UIS_ACTION_CREDITS) {
-                sound_sfx(BAUDIO_SFX_ENTER);
-                credits_top = 0;
-                credits_open = 1;
-            } else if (uis_action(row) == UIS_ACTION_VMUCLOCK) {
-                sound_sfx(BAUDIO_SFX_ENTER);
-                uis_run(row);
-            } else if (uis_action(row) == UIS_ACTION_SAVELOAD) {
-                open_saveload();
-            } else if (uis_action(row) == UIS_ACTION_BENCH) {
-                leave_settings();
-                bench_begin();
-            } else if (uis_opens_popup(row)) {
-                settings_popup = 1;
-                settings_popup_sel = uis_get(row);
-                sound_sfx(BAUDIO_SFX_ENTER);
-            } else {
-                change_setting(row, (uis_get(row) + 1) % uis_choice_count(row));
+        case BTN_A: activate_row(row); break;
+        case BTN_X: quick_show(); break;
+        case BTN_Y: {
+            const int now = uis_star(row);
+            if (now >= 0) {
                 sound_sfx(BAUDIO_SFX_CONFIRM);
+            } else {
+                sound_sfx(BAUDIO_SFX_ERROR);
+                show_notice(now == -1 ? "Quick settings are full (6 rows)" : "Only rows with a value can be starred");
             }
             break;
-        case BTN_B:
-        case BTN_START: leave_settings(); break;
+        }
+        case BTN_LEFT:
+        case BTN_B: /* one level up: the icons */
+            page.on_tabs = 1;
+            sound_sfx(BAUDIO_SFX_CANCEL);
+            break;
         default: break;
     }
 }
@@ -4123,9 +4385,6 @@ apply_hover(void) {
     } else if (viewmenu_open && screen == SCREEN_GAMES) {
         popup_rows = 5;
         popup_cur = &viewmenu_row;
-    } else if (settings_popup) {
-        popup_rows = uis_choice_count(page.cursor);
-        popup_cur = &settings_popup_sel;
     } else if (vmu_menu_open && screen == SCREEN_FILE) {
         popup_rows = VMU_MENU_ROWS;
         popup_cur = &vmu_menu_row;
@@ -4145,7 +4404,16 @@ apply_hover(void) {
         files_over = popup_sel >= 0; /* for the VMU menu: a click outside its rows does nothing */
         return;
     }
-    if (about_open || credits_open) {
+    if (quick_open) {
+        const int i = (int)((uy - QUICK_TOP) / (GFX_LINE_H + 4.0f));
+        if (uy >= QUICK_TOP && i < quick_n && i != quick_sel) {
+            end_edit(1);
+            quick_sel = i;
+            sound_sfx(BAUDIO_SFX_CURSOR);
+        }
+        return;
+    }
+    if (about_open || credits_open || uis_editing()) {
         return;
     }
     switch (screen) {
@@ -4198,8 +4466,22 @@ apply_hover(void) {
                 page.back_selected = 1;
                 break;
             }
+            const int tab = bpage_tab_at_px(&page, ux, uy);
+            if (tab >= 0) {
+                if (tab != page.tab || !page.on_tabs || page.back_selected) sound_sfx(BAUDIO_SFX_CURSOR);
+                page.back_selected = 0;
+                page.on_tabs = 1;
+                if (tab != page.tab) {
+                    settings_open_tab(tab);
+                }
+                break;
+            }
             int row = bpage_row_in_slot(&page, bpage_slot_at_px(&page, ux, uy));
-            if (row >= 0 && bpage_set_cursor(&page, row)) sound_sfx(BAUDIO_SFX_CURSOR);
+            if (row >= 0) {
+                const int came = page.on_tabs;
+                page.on_tabs = 0;
+                if (bpage_set_cursor(&page, row) || came) sound_sfx(BAUDIO_SFX_CURSOR);
+            }
             break;
         }
         default: break;
@@ -4418,10 +4700,22 @@ ui_bios_run(const bios_rom* rom) {
         } else if (fade_step >= FADE_STEPS && next_warning()) {
             b = BTN_NONE;
         }
-        if (screen == SCREEN_MAIN) {
-            if (b == BTN_A && pointer.clicked && pointer.y < 62) {
-                b = BTN_START; /* a click on the bar pulls it down */
+        if (screen == SCREEN_MAIN && !quick_open && b == BTN_A && pointer.clicked && pointer.y < 62) {
+            b = BTN_START; /* a click on the bar pulls it down */
+        }
+        if (b == BTN_START && screen != SCREEN_INTERNET) { /* the Internet, from everywhere */
+            if (fade_step >= FADE_STEPS) {
+                if (quick_open) {
+                    quick_close();
+                    quick_t = 0;
+                }
+                go_internet();
             }
+            b = BTN_NONE;
+        }
+        if (quick_open) {
+            handle_quick(b);
+        } else if (screen == SCREEN_MAIN) {
             handle_main(b);
         } else if (screen == SCREEN_GAMES) {
             handle_games(b);
@@ -4450,10 +4744,7 @@ ui_bios_run(const bios_rom* rom) {
             handle_music(b);
         } else if (screen == SCREEN_RADIO) {
             const int to = urd_handle(b);
-            if (to == URD_INTERNET) {
-                bmenu_show_main(&menu, ICON_MUSIC);
-                sheet_open();
-            } else if (to == URD_LEAVE) {
+            if (to == URD_LEAVE) {
                 bmenu_show_main(&menu, ICON_MUSIC);
                 screen = SCREEN_MAIN;
             } else if (to == URD_SAVER) {
@@ -4531,6 +4822,7 @@ ui_bios_run(const bios_rom* rom) {
             if (screen == SCREEN_INTERNET) {
                 sheet_step();
             }
+            quick_t = quick_open ? (quick_t < QUICK_FRAMES ? quick_t + 1 : QUICK_FRAMES) : quick_t > 0 ? quick_t - 1 : 0;
             if (fade_step < FADE_STEPS) {
                 fade_step++;
             }
@@ -4557,6 +4849,13 @@ ui_bios_run(const bios_rom* rom) {
             }
         }
 
+        if (screen == SCREEN_MAIN && fade_step >= FADE_STEPS) {
+            const bvm_obj* bar = bvm_find(&menu.vm, BMENU_ID_HEADER);
+            if (bar) {
+                bar_copy = *bar;
+                have_bar_copy = 1;
+            }
+        }
         if (screen == SCREEN_SETTINGS) {
             settings_sync();
         } else if (screen == SCREEN_DATETIME) {
@@ -4583,7 +4882,7 @@ ui_bios_run(const bios_rom* rom) {
         }
         vmu_art_set_model(vmu_icon()); /* sent by vmu_art_tick(), inside online_tick() */
         /* the online engine: a game the DreamPi's phone page asked for starts only on the plain main menu or game list */
-        online_tick((screen == SCREEN_MAIN || screen == SCREEN_GAMES) && !recent_open && !settings_popup && !about_open && !credits_open &&
+        online_tick((screen == SCREEN_MAIN || screen == SCREEN_GAMES) && !recent_open && !quick_open && !about_open && !credits_open &&
                     !viewer_open && !options_open && !viewmenu_open && !svmu_active() && !win_open());
         clock_extender_tick(); /* openMenu 1.7.1's Clock extender: one date write per run when it is on */
 

@@ -93,7 +93,7 @@ static int npbtn;
 
 enum { PAGE_ONLINE, PAGE_PLAY, PAGE_EVENTS, PAGE_CHAT, PAGE_SETTINGS };
 static const char* const page_names[PAGES] = {"Online", "Play", "Events", "Chat", "Settings"};
-/* A page can show more than one list: START switches (Online: players / games, Events: events / news) */
+/* A page can show more than one list: X switches (Online: players / games, Events: events / news) */
 enum { VIEW_A = 0, VIEW_B = 1, VIEW_SET_ISP = 1, VIEW_SET_TEST = 2, VIEW_SET_WIFI = 3 }; /* Chat: A = the DC99 IRC chat, B = the KosNet chat */
 
 /* The lists behind the pages */
@@ -548,6 +548,8 @@ connect_or_hang_up(void) {
     }
 }
 
+static int editor_is_open(void);
+
 void
 uin_open(bmenu* m) {
     menu = m;
@@ -561,7 +563,7 @@ uin_open(bmenu* m) {
     probed = 0;
     notice_frames = 0;
     detail = 0;
-    for (int i = 0; i < PAGES; i++) {
+    for (int i = 0; i < PAGES && !editor_is_open(); i++) { /* with a text half typed everything is as it was when START put the sheet away */
         view[i] = VIEW_A; /* the settings sub-views are left too */
     }
     build_games();
@@ -596,6 +598,11 @@ typedef struct {
 } editor_t;
 static editor_t ed;
 static osk_t kb; /* the on-screen keyboard of the text editors */
+
+static int
+editor_is_open(void) {
+    return ed.active;
+}
 
 #define DIAL_SET "0123456789*#,W"
 #define TEXT_SET " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-@!"
@@ -679,7 +686,7 @@ editor_backspace(void) {
     return 1;
 }
 
-/* A or START in a chat text: the nick leads on to the password, the password starts the chat, a line goes out. */
+/* Done in a chat text: the nick leads on to the password, the password starts the chat, a line goes out. */
 static void
 chat_editor_done(void) {
     char text[ED_MAX];
@@ -810,7 +817,7 @@ editor_press(void) {
     sound_sfx(ok ? BAUDIO_SFX_CURSOR : BAUDIO_SFX_ERROR);
 }
 
-/* A keyboard is plugged in: no key grid, the text is typed. Enter is done, Escape cancels, Backspace deletes. A controller still has START, B, X (space) and Y (delete). */
+/* A keyboard is plugged in: no key grid, the text is typed. Enter is done, Escape cancels, Backspace deletes. A controller still has A (done), B, X (space) and Y (delete). */
 static void
 editor_handle_typing(button_t b) {
     int c = input_typed_ascii();
@@ -825,8 +832,7 @@ editor_handle_typing(button_t b) {
         return;
     }
     switch (b) {
-        case BTN_A:
-        case BTN_START: editor_finish(); return;
+        case BTN_A: editor_finish(); return;
         case BTN_B: ed.active = 0; sound_sfx(BAUDIO_SFX_CANCEL); return;
         case BTN_LEFT: ed.pos = ed.pos > 0 ? ed.pos - 1 : 0; break;
         case BTN_RIGHT: ed.pos = ed.pos < ed.len ? ed.pos + 1 : ed.len; break;
@@ -854,7 +860,6 @@ editor_handle(button_t b) {
     }
     switch (b) {
         case BTN_B: ed.active = 0; sound_sfx(BAUDIO_SFX_CANCEL); return;
-        case BTN_START: editor_finish(); return;
         case BTN_A:
             if (!ed.is_address) {
                 editor_press();
@@ -1235,7 +1240,7 @@ go_to_page(int to) {
 
 int
 uin_handle(button_t b) {
-    if (ed.active) {
+    if (ed.active && b != BTN_START) { /* START puts the sheet away here too; the text is still there when it comes back */
         editor_handle(b);
         return 0;
     }
@@ -2624,7 +2629,7 @@ draw_keyboard(const char* title) {
             c = key.col + key.span;
         }
     }
-    gfx_text("A key  X space  Y del  START done  B back", KB_X + 20.0f, KB_Y + KB_H - 34.0f, TEXT_Z, DIM, 1); /* one row (a text is cut at 42 characters) */
+    gfx_text("A key  X space  Y del  OK done  B back", KB_X + 20.0f, KB_Y + KB_H - 34.0f, TEXT_Z, DIM, 1); /* one row (a text is cut at 42 characters) */
 }
 
 /* The editor over the panel: the value, the cursor, the keys. */

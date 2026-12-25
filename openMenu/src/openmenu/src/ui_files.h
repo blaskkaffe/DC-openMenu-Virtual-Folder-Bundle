@@ -15,6 +15,7 @@ void uif_set_pal(int pal); /* PAL console: the BACK arrow colour; call after uif
 /* One button (taken by the screen on its next step). Returns 0. Besides the controller's buttons: Y (same game, as X), Page Up / Down
  * (a page of files, a page of icons). */
 int uif_handle(button_t b);
+int uif_busy(void); /* a save is being copied or deleted */
 
 /* The controller picked with A in the card grid's top row (1 + port), 0 if none since the last call. */
 int uif_pad_picked(void);

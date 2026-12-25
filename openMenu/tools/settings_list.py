@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prints every row of the Settings menu (ui_settings.c) with its values and the lengths that matter on the screen.
 Usage: python3 tools/settings_list.py   (from openMenu/)   Label column: about 17 characters before the value pill (10.7 px each from
-x 110 to x 304); value: about 27 characters (from x 316 to the pill's end at x 615)."""
+x 120 to x 304); value: about 27 characters (from x 316 to the pill's end at x 615)."""
 import re
 SRC = open("src/openmenu/src/ui_settings.c").read()
 LABEL_MAX, VALUE_MAX = 17, 27
@@ -11,7 +11,7 @@ for m in re.finditer(r"static const char\* const (\w+)\[\] = \{(.*?)\};", SRC, r
 rows_src = SRC[SRC.index("static const row_def rows[]"):SRC.index("#define NET_ROWS")]
 rows = []
 for m in re.finditer(r'\{(UIS_ACTION_\w+|0), (-?\w+), "([^"]*)", "([^"]*)", "([^"]*)", ([^\n]*?)(?:\n\s*([^\n]*?))?\},\n', rows_src):
-    action, icon, group, label, help_, a, b = m.groups()
+    action, number, group, label, help_, a, b = m.groups()
     rest = (a + " " + (b or "")).replace("\n", " ")
     names = next((arrays[n] for n in re.findall(r"\b(\w+)\b", rest) if n in arrays), None)
     rows.append((group, label, help_, action, names))
@@ -30,4 +30,4 @@ for i, (group, label, help_, action, names) in enumerate(rows, 1):
                 "UIS_ACTION_BENCH": "(action)", "UIS_ACTION_ABOUT": "(opens a box)", "UIS_ACTION_CREDITS": "(opens a box)"}.get(action, "")
     where = "  [Internet screen]" if i > net_first else ""
     print(f"{i:>2} {group:15} {label:20} {len(label):>3}  {vals}{flags}{where}")
-    print(f"{'':>2} {'':15} help ({len(help_)}): {help_}" + (" <- cut at 36" if len(help_) > 36 else ""))
+    print(f"{'':>2} {'':15} help ({len(help_)}): {help_}" + (" <- two lines" if len(help_) > 37 else ""))

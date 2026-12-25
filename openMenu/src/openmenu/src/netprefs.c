@@ -19,6 +19,9 @@ static uint32_t star_station[NP_STAR_STATIONS];
 static int star_station_n;
 static uint8_t visualizer = 29, saver_minutes = 10, around; /* what a card without a file starts with, as in the reset below */
 static int star_event_n;
+/* what quick settings starts with: Background, Dark mode, Sound and Serial VMU (row numbers of ui_settings.c) */
+static const uint8_t quick_first[NP_QUICK] = {17, 18, 2, 29};
+static uint8_t quick[NP_QUICK] = {17, 18, 2, 29};
 static char chat_nick[NP_CHAT_LEN], chat_pass[NP_CHAT_LEN];
 static void (*hook)(void);
 
@@ -38,6 +41,7 @@ np_reset(void) {
     visualizer = 29; /* Ripples and tunnel */
     saver_minutes = 10;
     around = 0;
+    memcpy(quick, quick_first, sizeof(quick));
     memset(chat_nick, 0, sizeof(chat_nick));
     memset(chat_pass, 0, sizeof(chat_pass));
 }
@@ -116,6 +120,7 @@ np_pack(uint8_t* out, int room) {
     out[n++] = visualizer; /* and later */
     out[n++] = saver_minutes;
     out[n++] = around; /* and this one: a file without it is from when Falling things was number 6 of the visualizers */
+    memcpy(out + n, quick, NP_QUICK), n += NP_QUICK; /* 638 bytes when everything is full */
     return n;
 }
 
@@ -195,6 +200,9 @@ np_unpack(const uint8_t* in, int len) {
             }
             if (n < len) {
                 around = in[n++] & 1;
+                if (n + NP_QUICK <= len) {
+                    memcpy(quick, in + n, NP_QUICK), n += NP_QUICK;
+                }
             } else if ((visualizer & 127) == 5) { /* now the blob with the controllers around it */
                 visualizer = (uint8_t)((visualizer & 128) | 31);
                 around = 1;
@@ -480,4 +488,40 @@ int
 np_star_stations(const uint32_t** hashes) {
     *hashes = star_station;
     return star_station_n;
+}
+
+int
+np_quick(int index) {
+    return index >= 0 && index < NP_QUICK ? quick[index] : 0;
+}
+
+int
+np_quick_find(int id) {
+    for (int i = 0; i < NP_QUICK; i++) {
+        if (id > 0 && quick[i] == id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int
+np_quick_toggle(int id) {
+    int at = np_quick_find(id), n = 0;
+    if (id <= 0 || id > 255) {
+        return -1;
+    }
+    while (n < NP_QUICK && quick[n]) {
+        n++;
+    }
+    if (at >= 0) {
+        memmove(quick + at, quick + at + 1, (size_t)(NP_QUICK - 1 - at));
+        quick[NP_QUICK - 1] = 0;
+    } else if (n < NP_QUICK) {
+        quick[n] = (uint8_t)id;
+    } else {
+        return -1;
+    }
+    changed();
+    return at < 0;
 }

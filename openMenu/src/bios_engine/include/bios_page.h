@@ -30,6 +30,7 @@ extern "C" {
 #define BPAGE_ICON_DISC 25             /* the GD-ROM disc (ROM model 61) */
 #define BPAGE_ICON_MAIN_PAD 26         /* the main menu's controller (ROM model 4), with its motion */
 #define BPAGE_ICON_MAIN_CLOCK 27       /* the main menu's alarm clock (ROM model 3), with its motion */
+#define BPAGE_ICON_TV 29               /* a television (built in) */
 #define BPAGE_ICON_PODIUM 28           /* a winners' stand with the CD player's digits 1 2 3 (built in) */
 
 /* Where the text goes (pixels), copied from the original Settings screen (photo of the console): the label is centred between the icon
@@ -52,6 +53,10 @@ typedef struct bpage {
     int pal;    /* PAL console: the BACK arrow colour */
     int rows;   /* the original's four separate rows (bpage_open_rows) instead of the box of rows */
     int shown;  /* rows mode: the rows are visible */
+    int tabs;   /* tabs mode (bpage_open_tabs): icons in the column at the left, 0 else */
+    int tab;    /* the open one */
+    int on_tabs; /* the cursor is on the icons, not on the rows */
+    int editing; /* the selected row's value is being changed: the date editor's arrows stand in its pill */
 } bpage;
 
 typedef struct bpage_row {
@@ -62,6 +67,16 @@ typedef void (*bpage_row_fn)(void* user, int index, bpage_row* out);
 
 /* Replace the scene by the settings page with `count` rows. */
 void bpage_open(bpage* p, bmenu* m, int count);
+
+/* The settings page with its groups as tabs: `tabs` icons (BPAGE_TABS_MAX at most) in a box of their own at the left, the open group's rows
+ * without icons in the box beside it, the information box a little wider. In this mode the row function is asked for the icon of a tab, not of
+ * a row. bpage_set_rows gives the open group's rows (the cursor goes to the first one). */
+#define BPAGE_TABS_MAX 6
+void bpage_open_tabs(bpage* p, bmenu* m, int tabs);
+void bpage_set_rows(bpage* p, int count);
+int bpage_tab_at_px(const bpage* p, float x, float y); /* the tab under a point, -1 if none */
+/* Where the label column's middle is in the page opened last (BPAGE_LABEL_CX_PX without tabs). */
+float bpage_label_cx_px(void);
 
 /* The Settings screen as the original draws it: BPAGE_ROWS rows of its own bar, 78 px apart, icon, name centred left of the pill, the pill
  * of the value, no box and no help text. With keep_scene the objects join those already in the scene (a screen with other buttons; no BACK
@@ -97,6 +112,9 @@ int bpage_back_at_px(float x, float y);
 
 /* Row shown in slot `slot`, -1 if the slot is empty. */
 int bpage_row_in_slot(const bpage* p, int slot);
+
+/* The middle of a slot's row in pixels. */
+float bpage_slot_y_px(int slot);
 
 /* The slot whose bar is under a point (pixels), -1 if none. */
 int bpage_slot_at_px(const bpage* p, float x, float y);

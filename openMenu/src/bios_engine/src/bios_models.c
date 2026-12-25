@@ -371,6 +371,31 @@ build_podium(builder* b) {
     }
 }
 
+/* A television of the console's time: a light grey cabinet that narrows to the back, a dark frame, a blue picture with a light corner, two
+ * knobs and two feet. About 9 units wide and 8 tall, centred on the origin. The faces are in drawing order (they are not depth sorted). */
+static void
+build_tv(builder* b) {
+    const int feet = poly_new(b, -1, 0xFF50525Au, 0), body = poly_new(b, -1, 0xFFC9CBD4u, 0), frame = poly_new(b, -1, 0xFF34363Eu, 0);
+    const int glass = poly_new(b, -1, 0xFF2E6CC8u, 0), shine = poly_new(b, -1, 0xFF8CB8F0u, 0), knob = poly_new(b, -1, 0xFFE8681Cu, 0);
+    const v3 front = v3m(0, 0, 1);
+    for (int i = -1; i <= 1; i += 2) {
+        const float x = 2.6f * (float)i;
+        quad(b, feet, v3m(x - 0.7f, -4.1f, 1.0f), v3m(x + 0.7f, -4.1f, 1.0f), v3m(x + 0.7f, -3.2f, 1.0f), v3m(x - 0.7f, -3.2f, 1.0f), NULL, front);
+    }
+    const v3 f00 = v3m(-4.5f, -3.3f, 1.4f), f10 = v3m(4.5f, -3.3f, 1.4f), f11 = v3m(4.5f, 3.6f, 1.4f), f01 = v3m(-4.5f, 3.6f, 1.4f);
+    const v3 b00 = v3m(-3.2f, -2.9f, -2.2f), b10 = v3m(3.2f, -2.9f, -2.2f), b11 = v3m(3.2f, 2.8f, -2.2f), b01 = v3m(-3.2f, 2.8f, -2.2f);
+    quad(b, body, b01, f01, f11, b11, NULL, v3m(0, 1, 0));
+    quad(b, body, f00, b00, b10, f10, NULL, v3m(0, -1, 0));
+    quad(b, body, f10, b10, b11, f11, NULL, v3m(1, 0, 0));
+    quad(b, body, b00, f00, f01, b01, NULL, v3m(-1, 0, 0));
+    quad(b, body, f00, f10, f11, f01, NULL, front);
+    quad(b, frame, v3m(-3.9f, -2.7f, 1.45f), v3m(2.7f, -2.7f, 1.45f), v3m(2.7f, 3.0f, 1.45f), v3m(-3.9f, 3.0f, 1.45f), NULL, front);
+    quad(b, glass, v3m(-3.4f, -2.2f, 1.5f), v3m(2.2f, -2.2f, 1.5f), v3m(2.2f, 2.5f, 1.5f), v3m(-3.4f, 2.5f, 1.5f), NULL, front);
+    quad(b, shine, v3m(-3.0f, 0.9f, 1.55f), v3m(-2.2f, 0.9f, 1.55f), v3m(-0.9f, 2.1f, 1.55f), v3m(-3.0f, 2.1f, 1.55f), NULL, front);
+    quad(b, knob, v3m(3.1f, 1.8f, 1.5f), v3m(4.1f, 1.8f, 1.5f), v3m(4.1f, 2.8f, 1.5f), v3m(3.1f, 2.8f, 1.5f), NULL, front);
+    quad(b, frame, v3m(3.1f, 0.2f, 1.5f), v3m(4.1f, 0.2f, 1.5f), v3m(4.1f, 1.2f, 1.5f), v3m(3.1f, 1.2f, 1.5f), NULL, front);
+}
+
 #define GLOBE_R 4.6f
 #define GLOBE_FRONT_LON (-75.0f) /* the Americas face the viewer */
 #define GLOBE_LEAN 0.35f           /* the north pole leans toward the viewer (radians) */
@@ -816,6 +841,7 @@ build_by_id(builder* b, int id) {
         case BMODEL_PHONE: build_phone(b); return 0;
         case BMODEL_GLOBE: build_globe(b); return 0;
         case BMODEL_PODIUM: build_podium(b); return 0;
+        case BMODEL_TV: build_tv(b); return 0;
         case BMODEL_CASE_WHITE: build_jewel(b, &jewel_looks[0]); return 0;
         case BMODEL_CASE_DARK: build_jewel(b, &jewel_looks[1]); return 0;
         case BMODEL_CASE_CLEAR_WHITE: build_jewel(b, &jewel_looks[2]); return 0;
@@ -849,7 +875,7 @@ bmodel_build(int id, nj_object* out) {
         builder_free(&b);
         return -1;
     }
-    if (id != BMODEL_PHONE && id != BMODEL_GLOBE && id != BMODEL_PODIUM) {
+    if (id != BMODEL_PHONE && id != BMODEL_GLOBE && id != BMODEL_PODIUM && id != BMODEL_TV) {
         case_merge(&b);
     }
     return builder_finish(&b, out);

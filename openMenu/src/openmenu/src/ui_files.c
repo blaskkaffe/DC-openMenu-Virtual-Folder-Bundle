@@ -426,6 +426,12 @@ uif_open(bmenu* m) {
     bfs_open(&fs);
 }
 
+/* A save is being copied or deleted (or is about to be). */
+int
+uif_busy(void) {
+    return bfs_pending(&fs) != NULL;
+}
+
 int
 uif_handle(button_t b) {
     switch (b) {
@@ -433,8 +439,7 @@ uif_handle(button_t b) {
         case BTN_DOWN: bfs_key(&fs, BFS_KEY_DOWN); break;
         case BTN_LEFT: bfs_key(&fs, BFS_KEY_LEFT); break;
         case BTN_RIGHT: bfs_key(&fs, BFS_KEY_RIGHT); break;
-        case BTN_A:
-        case BTN_START: bfs_key(&fs, BFS_KEY_A); break;
+        case BTN_A: bfs_key(&fs, BFS_KEY_A); break;
         case BTN_B: bfs_key(&fs, BFS_KEY_B); break;
         case BTN_X: bfs_key(&fs, BFS_KEY_X); break;
         case BTN_Y: bfs_key(&fs, BFS_KEY_Y); break;

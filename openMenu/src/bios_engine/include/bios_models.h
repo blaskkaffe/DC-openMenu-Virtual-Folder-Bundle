@@ -47,6 +47,7 @@ enum {
     BMODEL_LCASE_DARK_DOUBLE,
     BMODEL_LCASE_CLEAR_WHITE_DOUBLE,
     BMODEL_LCASE_CLEAR_BLACK_DOUBLE,
+    BMODEL_TV,                   /* a small television with a blue picture (Settings: Display) */
     BMODEL_END
 };
 #define BMODEL_COUNT (BMODEL_END - BMODEL_BASE)

@@ -20,10 +20,10 @@ void gfx_begin_frame(uint32_t top_argb, uint32_t bottom_argb);
 void gfx_set_ground_far(int on);
 
 /* What is drawn from now on goes over what is drawn before it, at a level: GFX_TOP_MARK a flat mark on a 3D model,
- * GFX_TOP_POPUP pop-up windows over a screen's 3D objects and labels, GFX_TOP_CURSOR the pointer and the screensaver over
+ * GFX_TOP_POPUP pop-up windows over a screen's 3D objects and labels, GFX_TOP_SHEET a sheet over those, GFX_TOP_CURSOR the pointer and the screensaver over
  * everything; GFX_TOP_NONE back to normal. In both PVR sort modes (no depth test; lifted in depth). Off at each
  * gfx_begin_frame(). */
-enum { GFX_TOP_NONE = 0, GFX_TOP_MARK, GFX_TOP_POPUP, GFX_TOP_CURSOR };
+enum { GFX_TOP_NONE = 0, GFX_TOP_MARK, GFX_TOP_POPUP, GFX_TOP_SHEET, GFX_TOP_CURSOR };
 void gfx_set_on_top(int level);
 /* Everything from now on is drawn `dy` pixels lower (the Internet sheet sliding down). Off at each gfx_begin_frame(). */
 void gfx_set_shift_y(float dy);

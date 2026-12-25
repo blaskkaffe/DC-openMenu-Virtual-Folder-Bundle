@@ -26,8 +26,8 @@
 
 typedef struct {
     int action;        /* UIS_ACTION_*, 0 for a choice */
-    int icon;          /* -1 digit, 0..3 BIOS icon */
-    const char* group;
+    int id;            /* the row's own number for good (the starred rows are saved by it): never reused, 1..255 */
+    const char* group; /* one of groups[] */
     const char* label; /* up to about 20 characters */
     const char* help;  /* up to about 40 characters */
     uint8_t** var;     /* points at the saved setting (a pointer into the save file buffer) */
@@ -80,65 +80,80 @@ static uint8_t* dark_var = dark_byte;
 static uint8_t* jplogo_var = jplogo_byte;
 static uint8_t* radio_var = radio_byte;
 
-/* To add a setting, add a row here (and the choice names above). The rows run in the order of the Settings list; the last NET_ROWS rows
- * are not in it, the Internet screen shows them (uis_net_first). */
+/* To add a setting, add a row here (and the choice names above) with the next free number. The rows run in the order of their tab; the last
+ * NET_ROWS rows are not in the list, the Internet screen shows them (uis_net_first). */
 static const row_def rows[] = {
-    /* the BIOS settings come first, as in the BIOS menu; the bytes live in the BIOS's RAM copy of the system settings and
-     * are written to the flash with the clock */
-    {0, UIS_ICON_LANGUAGE, "BIOS", "Language", "Language of the BIOS messages", NULL, 6, languages, 5},
-    {0, UIS_ICON_SOUND, "BIOS", "Sound", "Stereo or mono output", NULL, 2, sound_modes, 6},
-    {0, UIS_ICON_SOUND, "BIOS", "Play BGM", "The background music on the card", &sf_music, MUSIC_END + 1, on_off},
-    {0, UIS_ICON_OTHER, "BIOS", "Auto start", "Start the disc in the drive at power on", NULL, 2, autostart_modes, 7},
-    /* everything about the clock and the date, one group: the BIOS clock, the header clock, and the three ways to keep it right */
-    {UIS_ACTION_DATETIME, UIS_ICON_CLOCK, "Clock and date", "Date and time", "Set the clock of the console", NULL, 0, NULL, 0},
-    {0, UIS_ICON_CLOCK, "Clock and date", "Clock", "The header clock (shared with openMenu 1.7)", &sf_clock, CLOCK_END + 1, clock_modes},
-    {0, UIS_ICON_CLOCK, "Clock and date", ".beat time", "After the clock; zone from Online time sync", &beat_var, 2, on_off},
-    {UIS_ACTION_VMUCLOCK, UIS_ICON_CLOCK, "Clock and date", "Memory card clock", "Set the clock of the memory cards", NULL, 0, NULL, 0},
-    {0, UIS_ICON_CLOCK, "Clock and date", "Clock extender", "Keep the date in flash at each start", &sf_clock_extender, CLOCK_EXTENDER_END + 1,
-     on_off},
-    {0, UIS_ICON_CLOCK, "Clock and date", "VMU time sync", "Set the clock from a VMU at start", &sf_vmu_time_sync, VMU_TIME_SYNC_END + 1, on_off},
-    {0, UIS_ICON_CLOCK, "Clock and date", "Online time sync", "Set the clock from the internet", &sf_online_time_sync, ONLINE_TIME_SYNC_END + 1,
+    /* Console. The BIOS settings come first; the bytes live in the BIOS's RAM copy of the system settings and are written to the flash with
+     * the clock */
+    {0, 1, "Console", "Language", "Language of the BIOS messages", NULL, 6, languages, 5},
+    {0, 2, "Console", "Sound", "Stereo or mono output", NULL, 2, sound_modes, 6},
+    {0, 3, "Console", "Play BGM", "The background music on the card", &sf_music, MUSIC_END + 1, on_off},
+    {0, 4, "Console", "Auto start", "Start the disc in the drive at power on", NULL, 2, autostart_modes, 7},
+    {0, 5, "Console", "Mouse speed", "Speed of the mouse pointer", &sf_mouse_cursor_speed, MOUSE_SPEED_END + 1, mouse_speeds},
+    {0, 6, "Console", "Mouse wheel", "Speed of the mouse wheel", &sf_mouse_scroll_speed, MOUSE_SPEED_END + 1, mouse_speeds},
+    {UIS_ACTION_BENCH, 7, "Console", "Performance test", "Scripted run, results on serial port", NULL, 0, NULL},
+    {UIS_ACTION_ABOUT, 8, "Console", "About", "Version and BIOS", NULL, 0, NULL},
+    {UIS_ACTION_CREDITS, 9, "Console", "Credits", "The people this menu is built on", NULL, 0, NULL},
+    /* everything about the clock and the date: the BIOS clock, the header clock, and the three ways to keep it right */
+    {UIS_ACTION_DATETIME, 10, "Clock", "Date and time", "Set the clock of the console", NULL, 0, NULL, 0},
+    {0, 11, "Clock", "Clock", "The header clock (shared with openMenu 1.7)", &sf_clock, CLOCK_END + 1, clock_modes},
+    {0, 12, "Clock", ".beat time", "After the clock; zone from Online time sync", &beat_var, 2, on_off},
+    {0, 13, "Clock", "Online time sync", "Set the clock from the internet", &sf_online_time_sync, ONLINE_TIME_SYNC_END + 1,
      time_sync_modes},
-    {0, -1, "Display", "Aspect ratio", "16:9 is squeezed for wide TVs", &sf_aspect, ASPECT_END + 1, aspect_modes},
-    {0, -1, "Display", "Background", "Colour of the menu background", &bg_var, BG_PALETTE_COUNT, bg_modes},
-    {0, -1, "Display", "Dark mode", "Dim the background", &dark_var, 2, on_off},
-    {0, -1, "Display", "Screensaver", "Time without input; follows the music", &saver_var, 7, saver_modes},
-    {0, -1, "Display", "Japanese logos", "Japanese games' feature logos", &jplogo_var, 2, jp_logo_modes},
-    {0, UIS_ICON_DISC, "Game list", "Game order", "Order of the games", &sf_sort, 3, sort_modes},
-    {0, UIS_ICON_DISC, "Game list", "Multi-disc games", "List every disc or one entry per set", &sf_multidisc, MULTIDISC_END + 1,
-     multidisc_modes},
-    {0, UIS_ICON_DISC, "Game list", "Disc sets from", "Where the other discs are looked for", &sf_multidisc_grouping,
-     MULTIDISC_GROUPING_END + 1, multidisc_groups},
-    {0, UIS_ICON_DISC, "Game list", "Recently played", "Games in the Recent button's list", &sf_recently_played, RECENTLY_PLAYED_END + 1,
-     recent_modes},
-    {0, UIS_ICON_DISC, "Game list", "Remember last game", "Start browsing where you left off", &sf_remember_last_game,
-     REMEMBER_LAST_GAME_END + 1, on_off},
-    {0, UIS_ICON_VMU, "Game list", "Serial VMU", "Each game's VMU image kept on the serial SD card", &sf_serial_vmu, SERIAL_VMU_END + 1,
-     serial_vmu_modes},
-    {0, UIS_ICON_VMU, "Game list", "Serial VMU Slots", "Five VMU images per game, asked at each start", &sf_serial_vmu_multislot,
-     SERIAL_VMU_MULTISLOT_END + 1, on_off},
-    {0, UIS_ICON_DISC, "Starting games", "Boot animation", "What the BIOS shows before a game", &sf_boot_mode, BOOT_MODE_END + 1, boot_modes},
-    {0, UIS_ICON_DISC, "Starting games", "Exit to BIOS", "How other discs return to the BIOS", &sf_bios_3d, BIOS_3D_END + 1, disc_exit},
-    {0, UIS_ICON_SOUND, "System", "VMU beep on save", "The VMU beeps when a save is written", &sf_beep, BEEP_END + 1, on_off},
-    {0, UIS_ICON_VMU, "System", "VM2 game ID", "Tell VM2, VMU Pro and co. the game", &sf_vm2_send_all, VM2_SEND_END + 1, vm2_modes},
-    {0, UIS_ICON_PAD, "System", "Mouse cursor speed", "Speed of the mouse pointer", &sf_mouse_cursor_speed, MOUSE_SPEED_END + 1, mouse_speeds},
-    {0, UIS_ICON_PAD, "System", "Mouse scroll speed", "Speed of the mouse wheel", &sf_mouse_scroll_speed, MOUSE_SPEED_END + 1, mouse_speeds},
-    {UIS_ACTION_SAVELOAD, UIS_ICON_VMU, "System", "Save/Load", "Settings to or from a memory card or the SD card", NULL, 0, NULL},
-    /* the main branch's online (DC Now) setting, same values: Off, On, Auto-connect. While it is on, the third main
-     * Internet sheet can be opened (START on the main menu). It stays here: the Internet screen only exists once it is on. */
-    {0, -1, "Internet", "Online features", "On: START in the main menu: Internet", &sf_dcnow, DCNOW_END + 1, online_modes},
-    {0, UIS_ICON_SOUND, "Internet", "Music button", "Web radio turns Online features on", &radio_var, 2, music_button_modes},
-    {0, -1, "Other", "Card defaults", "Use DEFAULTS.INI [BIOSMENU] at start", &sf_honor_defaults, HONOR_DEFAULTS_END + 1,
+    {0, 14, "Clock", "VMU time sync", "Set the clock from a VMU at start", &sf_vmu_time_sync, VMU_TIME_SYNC_END + 1, on_off},
+    {UIS_ACTION_VMUCLOCK, 15, "Clock", "Memory card clock", "Set the clock of the memory cards", NULL, 0, NULL, 0},
+    {0, 16, "Clock", "Clock extender", "Keep the date in flash at each start", &sf_clock_extender, CLOCK_EXTENDER_END + 1,
      on_off},
-    {UIS_ACTION_BENCH, -1, "Other", "Performance test", "Scripted run, results on serial port", NULL, 0, NULL},
-    {UIS_ACTION_ABOUT, UIS_ICON_OTHER, "Other", "About", "Version and BIOS", NULL, 0, NULL},
-    {UIS_ACTION_CREDITS, UIS_ICON_OTHER, "Other", "Credits", "The people this menu is built on", NULL, 0, NULL},
+    {0, 17, "Display", "Background", "Colour of the menu background", &bg_var, BG_PALETTE_COUNT, bg_modes},
+    {0, 18, "Display", "Dark mode", "Dim the background", &dark_var, 2, on_off},
+    {0, 19, "Display", "Aspect ratio", "16:9 is squeezed for wide TVs", &sf_aspect, ASPECT_END + 1, aspect_modes},
+    {0, 20, "Display", "Screensaver", "Time without input; follows the music", &saver_var, 7, saver_modes},
+    {0, 21, "Display", "Japanese logos", "Japanese games' feature logos", &jplogo_var, 2, jp_logo_modes},
+    {0, 22, "Games", "Game order", "Order of the games", &sf_sort, 3, sort_modes},
+    {0, 23, "Games", "Multi-disc games", "List every disc or one entry per set", &sf_multidisc, MULTIDISC_END + 1,
+     multidisc_modes},
+    {0, 24, "Games", "Disc sets from", "Where the other discs are looked for", &sf_multidisc_grouping,
+     MULTIDISC_GROUPING_END + 1, multidisc_groups},
+    {0, 25, "Games", "Recently played", "Games in the Recent button's list", &sf_recently_played, RECENTLY_PLAYED_END + 1,
+     recent_modes},
+    {0, 26, "Games", "Remember place", "Start browsing where you left off", &sf_remember_last_game,
+     REMEMBER_LAST_GAME_END + 1, on_off},
+    {0, 27, "Games", "Boot animation", "What the BIOS shows before a game", &sf_boot_mode, BOOT_MODE_END + 1, boot_modes},
+    {0, 28, "Games", "Exit to BIOS", "How other discs return to the BIOS", &sf_bios_3d, BIOS_3D_END + 1, disc_exit},
+    {0, 29, "Cards", "Serial VMU", "Each game's VMU image kept on the serial SD card", &sf_serial_vmu, SERIAL_VMU_END + 1,
+     serial_vmu_modes},
+    {0, 30, "Cards", "Serial VMU Slots", "Five VMU images per game, asked at each start", &sf_serial_vmu_multislot,
+     SERIAL_VMU_MULTISLOT_END + 1, on_off},
+    {0, 31, "Cards", "VMU beep on save", "The VMU beeps when a save is written", &sf_beep, BEEP_END + 1, on_off},
+    {0, 32, "Cards", "VM2 game ID", "Tell VM2, VMU Pro and co. the game", &sf_vm2_send_all, VM2_SEND_END + 1, vm2_modes},
+    {UIS_ACTION_SAVELOAD, 33, "Cards", "Save/Load", "Settings to or from a memory card or the SD card", NULL, 0, NULL},
+    {0, 34, "Cards", "Card defaults", "Use DEFAULTS.INI [BIOSMENU] at start", &sf_honor_defaults, HONOR_DEFAULTS_END + 1,
+     on_off},
+    /* the main branch's online (DC Now) setting, same values: Off, On, Auto-connect. It stays here: the Internet screen (START) only
+     * opens once it is on. */
+    {0, 35, "Internet", "Online features", "On: START opens the Internet anywhere", &sf_dcnow, DCNOW_END + 1, online_modes},
+    {0, 36, "Internet", "Music button", "Web radio turns Online features on", &radio_var, 2, music_button_modes},
     /* shown on the Internet screen's Settings page */
-    {0, -1, "Internet", "Player list refresh", "How often the online lists update", &sf_dcnow_refresh, DCNOW_REFRESH_END + 1,
+    {0, 37, "Internet", "Player list refresh", "How often the online lists update", &sf_dcnow_refresh, DCNOW_REFRESH_END + 1,
      refresh_modes},
-    {0, -1, "Internet", "VMU online status", "Online status on the VMU screen", &sf_dcnow_vmu, DCNOW_VMU_END + 1, on_off},
-    /* (Online time sync is in Clock and date, once) */
+    {0, 38, "Internet", "VMU online status", "Online status on the VMU screen", &sf_dcnow_vmu, DCNOW_VMU_END + 1, on_off},
+    /* (Online time sync is in Clock, once) */
 };
+
+/* The groups are the tabs of the Settings screen, in this order. */
+static const struct {
+    const char* name;
+    const char* help;
+    int icon;
+} groups[UIS_GROUPS] = {
+    {"Console", "Language, sound and this menu", UIS_ICON_PAD},
+    {"Clock", "Date, time and what keeps them right", UIS_ICON_CLOCK},
+    {"Display", "Colours, picture and screensaver", UIS_ICON_TV},
+    {"Games", "The game list and starting games", UIS_ICON_DISC},
+    {"Cards", "Memory cards, Serial VMU and saving", UIS_ICON_VMU},
+    {"Internet", "Going online and the web radio", UIS_ICON_GLOBE},
+};
+static int open_group;
 
 #define NET_ROWS 2
 #define NUM_ROWS ((int)(sizeof(rows) / sizeof(rows[0])))
@@ -179,7 +194,7 @@ static void
 build_shown(void) {
     shown_count = 0;
     for (int r = 0; r < NUM_ROWS - NET_ROWS; r++) {
-        if (row_shows(r)) {
+        if (row_shows(r) && !strcmp(rows[r].group, groups[open_group].name)) {
             shown[shown_count++] = r;
         }
     }
@@ -187,6 +202,9 @@ build_shown(void) {
 
 static int
 ROW(int row) {
+    if (row >= UIS_KEY(0)) { /* by its lasting number, whatever tab is open */
+        return row - UIS_KEY(0) < NUM_ROWS ? row - UIS_KEY(0) : -1;
+    }
     if (shown_count < 0) {
         build_shown();
     }
@@ -249,6 +267,67 @@ uis_find_key(int key) {
     return -1;
 }
 
+/* ---- the tabs ---- */
+
+void
+uis_open_group(int group) {
+    if (group >= 0 && group < UIS_GROUPS) {
+        open_group = group;
+        build_shown();
+    }
+}
+
+const char*
+uis_group_name(int group) {
+    return group >= 0 && group < UIS_GROUPS ? groups[group].name : "";
+}
+
+const char*
+uis_group_help(int group) {
+    return group >= 0 && group < UIS_GROUPS ? groups[group].help : "";
+}
+
+int
+uis_group_icon(int group) {
+    return group >= 0 && group < UIS_GROUPS ? groups[group].icon : UIS_ICON_OTHER;
+}
+
+/* ---- the starred rows: quick settings (kept by the row's number in netprefs.h) ---- */
+
+static int
+row_by_id(int id) {
+    for (int r = 0; r < NUM_ROWS - NET_ROWS; r++) {
+        if (rows[r].id == id) {
+            return r;
+        }
+    }
+    return -1;
+}
+
+int
+uis_starred(int row) {
+    row = ROW(row);
+    return VALID(row) && np_quick_find(rows[row].id) >= 0;
+}
+
+int
+uis_star(int row) {
+    row = ROW(row);
+    return VALID(row) && rows[row].count > 1 ? np_quick_toggle(rows[row].id) : -2;
+}
+
+int
+uis_quick(int* out) {
+    int n = 0;
+    for (int i = 0; i < NP_QUICK; i++) {
+        int r = row_by_id(np_quick(i));
+        if (r >= 0 && row_shows(r)) {
+            out[n++] = UIS_KEY(r);
+        }
+    }
+    return n;
+}
+
 int
 uis_net_first(void) {
     return NUM_ROWS - NET_ROWS;
@@ -297,6 +376,8 @@ static char vmu_result[24] = "";
 
 /* The .beat time after the header clock: a flag of this menu's own file (favorites.h). The clock itself is written as the BIOS does
  * (clock_header_text), so OPENMENU.SYS's sf_clock (1.7.1's format choice) is left as it is for the other themes. */
+static int edit_row = -1, edit_choice, edit_old; /* the value being changed (uis_edit_*): an entry of rows[] */
+
 int
 uis_beat(void) {
     return (favorites_flags() & FORK_FLAG_BEAT) != 0;
@@ -403,21 +484,81 @@ uis_set(int row, int choice) {
     }
 }
 
+/* ---- Changing a value: every step is shown, A keeps it, B puts the old one back ----
+ * What can be seen or heard at once (the background, dark mode, the picture's shape, stereo) follows every step; the others are set when
+ * they are kept: "Off" on the way through the choices of Online features must not hang up. The two in the favorites file are not written
+ * while stepping (that takes a good part of a second on a memory card): the drawing asks background_choice() and uis_dark(). */
+static int
+edit_live(int r) {
+    return rows[r].var == &sf_aspect || rows[r].sysoff == 6;
+}
+
+int
+uis_edit_begin(int row) {
+    int r = ROW(row);
+    if (!VALID(r) || rows[r].count < 2) {
+        return 0;
+    }
+    edit_old = edit_choice = uis_get(row);
+    edit_row = r;
+    return 1;
+}
+
+int
+uis_editing(void) {
+    return edit_row >= 0;
+}
+
+void
+uis_edit_to(int choice) {
+    if (edit_row >= 0 && choice >= 0 && choice < rows[edit_row].count) {
+        edit_choice = choice;
+        if (edit_live(edit_row)) {
+            set_row(edit_row, choice);
+        }
+    }
+}
+
+void
+uis_edit_step(int delta) {
+    if (edit_row >= 0) {
+        const int n = rows[edit_row].count;
+        uis_edit_to(((edit_choice + delta) % n + n) % n);
+    }
+}
+
+void
+uis_edit_end(int keep) {
+    const int r = edit_row;
+    if (r < 0) {
+        return;
+    }
+    edit_row = -1;
+    if (keep && edit_choice != edit_old) {
+        uis_set(UIS_KEY(r), edit_choice);
+    } else if (!keep && edit_live(r) && edit_choice != edit_old) {
+        set_row(r, edit_old);
+    }
+}
+
+static int
+background_choice(void) {
+    return edit_row >= 0 && rows[edit_row].var == &bg_var ? edit_choice : (int)((favorites_flags() & FORK_BG_MASK) >> FORK_BG_SHIFT);
+}
+
 void
 uis_background(uint32_t* top, uint32_t* bottom) {
-    unsigned f = favorites_flags();
-    bg_palette_apply((int)((f & FORK_BG_MASK) >> FORK_BG_SHIFT), (f & FORK_FLAG_DARK) != 0, top, bottom);
+    bg_palette_apply(background_choice(), uis_dark(), top, bottom);
 }
 
 int
 uis_dark(void) {
-    return (favorites_flags() & FORK_FLAG_DARK) != 0;
+    return edit_row >= 0 && rows[edit_row].var == &dark_var ? edit_choice : (favorites_flags() & FORK_FLAG_DARK) != 0;
 }
 
 uint32_t
 uis_wave_tint(void) {
-    unsigned f = favorites_flags();
-    return bg_palette_wave_tint((int)((f & FORK_BG_MASK) >> FORK_BG_SHIFT), (f & FORK_FLAG_DARK) != 0);
+    return bg_palette_wave_tint(background_choice(), uis_dark());
 }
 
 const char*
@@ -436,24 +577,13 @@ uis_value(int shown_row) {
     if (VALID(row) && rows[row].action) {
         return "";
     }
-    return uis_choice_name(shown_row, uis_get(shown_row));
+    return uis_choice_name(shown_row, VALID(row) && row == edit_row ? edit_choice : uis_get(shown_row));
 }
 
 int
 uis_action(int row) {
     row = ROW(row);
     return VALID(row) ? rows[row].action : UIS_ACTION_NONE;
-}
-
-int
-uis_icon(int row) {
-    row = ROW(row);
-    return VALID(row) ? rows[row].icon : -1;
-}
-
-int
-uis_opens_popup(int row) {
-    return uis_choice_count(row) > 2;
 }
 
 void
@@ -530,7 +660,7 @@ uis_commit(void) {
  *   game_order=sd_card_order
  *   online_features=on_auto_connect
  *   recently_played=last_20
- * With "Card defaults" on (Settings > Other, the 1.7.1 Honor Menu Defaults byte) the keys that are there win at every
+ * With "Card defaults" on (Settings > Cards, the 1.7.1 Honor Menu Defaults byte) the keys that are there win at every
  * start; rows without a key keep what was saved, and what is changed on the console lasts until the next start. The
  * BIOS's own rows (language, sound, auto start: flash, not the save file) are not taken from the card. */
 static void
@@ -578,6 +708,13 @@ cfg_handler(void* user, const char* section, const char* name, const char* value
     char key[48], want[48], have[48], line[96];
     cfg_norm(name, key, sizeof(key));
     cfg_norm(value, want, sizeof(want));
+    static const char* const renamed[][2] = { /* labels that became shorter: a file with the old key still works */
+        {"mouse_cursor_speed", "mouse_speed"}, {"mouse_scroll_speed", "mouse_wheel"}, {"remember_last_game", "remember_place"}};
+    for (size_t i = 0; i < sizeof(renamed) / sizeof(renamed[0]); i++) {
+        if (!strcmp(key, renamed[i][0])) {
+            snprintf(key, sizeof(key), "%s", renamed[i][1]);
+        }
+    }
     for (int r = 0; r < NUM_ROWS; r++) {
         if (!rows[r].var || rows[r].sysoff || rows[r].var == &sf_honor_defaults || rows[r].var == &bg_var ||
             rows[r].var == &dark_var || rows[r].var == &jplogo_var || rows[r].var == &beat_var || rows[r].var == &saver_var) { /* those live in the favorites file, which is read after this */

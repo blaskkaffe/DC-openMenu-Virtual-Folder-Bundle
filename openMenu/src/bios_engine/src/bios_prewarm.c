@@ -53,7 +53,9 @@ bmenu_prewarm_screens(bmenu* m, const bscene_sink* sink, bpage_row_fn row, void*
             blist_draw(&list, sink);
         }
     }
-    bpage_open(&page, m, page_rows > 0 ? page_rows : 8);
+    bpage_open_tabs(&page, m, BPAGE_TABS_MAX);
+    bpage_set_rows(&page, page_rows > 0 ? page_rows : 8);
+    page.editing = 1; /* the arrows in the pill */
     for (int f = 0; f < FRAMES; f++) {
         bvm_update(&m->vm);
         bpage_sync(&page, row, user);

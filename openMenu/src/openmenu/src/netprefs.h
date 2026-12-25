@@ -17,6 +17,7 @@
 #define NP_STAR_GAMES 20
 #define NP_STAR_EVENTS 10
 #define NP_STAR_STATIONS 16 /* web radio */
+#define NP_QUICK 6 /* quick settings */
 #define NP_DIAL_LEN 16
 #define NP_CHAT_LEN 21 /* an IRC nick is at most 20 characters */
 
@@ -77,6 +78,11 @@ void np_set_visualizer(int v);
 /* Minutes without input until the screensaver, 0: never. The BIOS's 10 when nothing is saved. */
 int np_saver_minutes(void);
 void np_set_saver_minutes(int minutes);
+/* The starred settings (quick settings), by the row numbers of ui_settings.c: the number at a place (0: none), the place of a number (-1: not
+ * there), and the toggle as the stars'. */
+int np_quick(int index);
+int np_quick_find(int id);
+int np_quick_toggle(int id);
 /* The controllers and memory cards that are plugged in go round the visualizers' blob (off at first). */
 int np_around(void);
 void np_set_around(int on);

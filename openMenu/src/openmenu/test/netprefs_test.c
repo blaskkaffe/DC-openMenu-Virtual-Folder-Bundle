@@ -59,6 +59,8 @@ int main(void) {
         CHECK(np_saver_minutes() == 3);
         int m = np_pack(buf, NP_MAX_BYTES);
         CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 3 && np_visualizer() == 5 && np_around());
+        m -= NP_QUICK; /* the quick settings came after these */
+        CHECK(np_unpack(buf, m) == 0 && np_quick(0) == 17 && np_around());
         /* from before that byte: Falling things was number 5 (from 0), those after it one further */
         CHECK(np_unpack(buf, m - 1) == 0 && np_saver_minutes() == 3 && np_visualizer() == 31 && np_around());
         buf[m - 3] = 128 | 30;
@@ -72,6 +74,22 @@ int main(void) {
         CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 0);
         CHECK(np_unpack(buf, n) == 0);
     }
+    { /* quick settings: four to start with, six at most, in the order they were starred */
+        uint8_t q[NP_MAX_BYTES];
+        CHECK(np_quick_find(17) == 0 && np_quick_find(29) == 3 && np_quick_find(0) == -1 && np_quick(4) == 0);
+        CHECK(np_quick_toggle(17) == 0 && np_quick(0) == 18 && np_quick_find(17) == -1);
+        CHECK(np_quick_toggle(17) == 1 && np_quick_toggle(5) == 1 && np_quick_toggle(6) == 1 && np_quick_toggle(7) == -1 && np_quick(5) == 6);
+        int m = np_pack(q, NP_MAX_BYTES);
+        np_reset();
+        CHECK(np_unpack(q, m) == 0 && np_quick(5) == 6 && np_quick(3) == 17);
+        while (np_quick(0)) np_quick_toggle(np_quick(0));
+        m = np_pack(q, NP_MAX_BYTES);
+        CHECK(np_unpack(q, m) == 0 && np_quick(0) == 0); /* emptied stays empty */
+        np_reset();
+        CHECK(np_quick(0) == 17);
+    }
+    np_reset();
+    np_player_toggle("Alice"), np_player_toggle("Bob"), np_game_toggle(0xDEADBEEF);
     /* toggling off */
     CHECK(np_player_toggle("Alice") == 0 && !np_player_starred("Alice") && np_star_player_count() == 1);
     CHECK(np_game_toggle(0xDEADBEEF) == 0 && np_star_game_count() == 0);
@@ -81,7 +99,7 @@ int main(void) {
     /* garbage and short files leave the defaults */
     CHECK(np_unpack(buf, 5) == -1 && np_iface() == 0);
     buf[0] = 'X'; CHECK(np_unpack(buf, n) == -1);
-    buf[0] = 'N'; CHECK(np_unpack(buf, n - 2 * NP_CHAT_LEN - 5) == -1 && np_star_player_count() == 0); /* truncated tail */
+    buf[0] = 'N'; CHECK(np_unpack(buf, n - NP_QUICK - 2 * NP_CHAT_LEN - 5) == -1 && np_star_player_count() == 0); /* truncated tail */
     printf(bad ? "%d failed\n" : "netprefs ok\n", bad);
     return bad != 0;
 }

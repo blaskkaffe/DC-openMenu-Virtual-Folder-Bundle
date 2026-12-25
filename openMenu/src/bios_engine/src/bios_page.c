@@ -57,6 +57,20 @@
 #define ID_BAR(s) ((uint16_t)(0x1780 + (s)))
 #define ROWS_FIRST_PX 78.4f /* the original's first row, its middle */
 #define ID_DOWN 0x1761
+/* tabs mode: a column of icons in a box as tall as the rows' */
+#define ID_TABBOX 0x1702
+#define ID_TABPILL 0x1703
+#define ID_TAB(i) ((uint16_t)(0x1790 + (i)))
+#define ID_EDIT_UP 0x1762
+#define ID_EDIT_DOWN 0x1763
+#define TABS_LEFT_PX 40.0f
+#define TABS_RIGHT_PX 108.0f
+#define TABS_PITCH_PX 46.0f
+#define TABS_ROWS_LEFT_PX 114.0f
+#define TABS_ICON_SIZE 0.86f /* of a row's icon */
+#define TABS_INFO_TEXT_X_PX 202.0f
+#define EDIT_ARROW_X_PX 598.0f
+#define EDIT_ARROW_DY_PX 10.5f
 
 static float
 bar_left_px(void) {
@@ -91,6 +105,7 @@ icon_model(int icon, uint16_t* model, uint16_t* motion, float* scale) {
         case BPAGE_ICON_PAD: *model = 17; *scale = 0.55f; return;
         case BPAGE_ICON_GLOBE: *model = BMODEL_GLOBE; *scale = 0.4f; return;
         case BPAGE_ICON_PHONE: *model = BMODEL_PHONE; *scale = 0.42f; return;
+        case BPAGE_ICON_TV: *model = BMODEL_TV; *scale = 0.37f; return;
         case BPAGE_ICON_PODIUM: *model = BMODEL_PODIUM; *scale = 0.6f; return;
         case BPAGE_ICON_MAIN_PAD: *model = 4; *motion = 7; *scale = 0.34f; return;
         case BPAGE_ICON_MAIN_CLOCK: *model = 3; *motion = 5; *scale = 0.40f; return;
@@ -127,7 +142,13 @@ icon_dx(int icon) {
 }
 
 /* Frames each slot's row has been selected (0: not selected): the icons animate only while their row is selected, as in the BIOS. */
-static int icon_age[BPAGE_SLOTS];
+static int icon_age[BPAGE_SLOTS > BPAGE_TABS_MAX ? BPAGE_SLOTS : BPAGE_TABS_MAX];
+static float label_cx = BPAGE_LABEL_CX_PX;
+
+float
+bpage_label_cx_px(void) {
+    return label_cx;
+}
 
 /* The BIOS icons play a motion while selected that shrinks them to about 70% (width) and back, once in 60 frames, starting full size (measured
  * on the lips, the clock, the speaker and the question mark). The icons without a motion of their own do the same with their scale. */
@@ -160,6 +181,8 @@ bpage_open(bpage* p, bmenu* m, int count) {
     p->back_selected = 0;
     p->anim = 0;
     p->rows = 0;
+    p->tabs = p->tab = p->on_tabs = p->editing = 0;
+    label_cx = BPAGE_LABEL_CX_PX;
     bvm_kill_all(&m->vm);
     bvm_create(&m->vm, 0x49, ID_BOX, PRIO);  /* the box of the rows: the row bar, made taller in bpage_draw */
     bvm_create(&m->vm, 0x49, ID_INFO, PRIO); /* the box of the information under it */
@@ -182,6 +205,53 @@ bpage_open(bpage* p, bmenu* m, int count) {
         back->pos_tw[0].cur = -17.57812f;
         back->pos_tw[1].cur = -14.25781f;
     }
+}
+
+void
+bpage_open_tabs(bpage* p, bmenu* m, int tabs) {
+    bpage_open(p, m, 0);
+    p->tabs = tabs < BPAGE_TABS_MAX ? tabs : BPAGE_TABS_MAX;
+    p->on_tabs = 1;
+    label_cx = (TABS_ROWS_LEFT_PX + 6.0f + BPAGE_PILL_LEFT_PX) * 0.5f;
+    for (int s = 0; s < BPAGE_SLOTS; s++) { /* the rows have no icons */
+        bvm_obj* icon = bvm_find(&m->vm, ID_ICON(s));
+        if (icon) {
+            set_hidden(icon, 1);
+        }
+    }
+    bvm_create(&m->vm, 0x49, ID_TABBOX, PRIO);
+    bvm_create(&m->vm, 0x1d, ID_TABPILL, PRIO);
+    for (int i = 0; i < p->tabs; i++) {
+        bvm_create(&m->vm, 0x4d, ID_TAB(i), PRIO);
+        icon_age[i] = 0;
+    }
+    bvm_create(&m->vm, 0x3d, ID_EDIT_UP, PRIO);
+    bvm_create(&m->vm, 0x3e, ID_EDIT_DOWN, PRIO);
+}
+
+void
+bpage_set_rows(bpage* p, int count) {
+    p->count = count < 0 ? 0 : count;
+    p->cursor = p->top = 0;
+    p->editing = 0;
+}
+
+static float
+tab_y_px(int tab, int tabs) {
+    return (BOX_TOP_PX + BOX_BOTTOM_PX) * 0.5f + ((float)tab - (float)(tabs - 1) * 0.5f) * TABS_PITCH_PX;
+}
+
+int
+bpage_tab_at_px(const bpage* p, float x, float y) {
+    if (!p->tabs || x < TABS_LEFT_PX || x > TABS_RIGHT_PX) {
+        return -1;
+    }
+    for (int i = 0; i < p->tabs; i++) {
+        if (fabsf(y - tab_y_px(i, p->tabs)) <= TABS_PITCH_PX * 0.5f) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 int
@@ -224,7 +294,7 @@ bpage_row_in_slot(const bpage* p, int slot) {
 }
 
 static void
-sync_icon(bvm_obj* icon, int s, int row, int on, int sel, float y, bpage_row_fn row_fn, void* user) {
+sync_icon(bvm_obj* icon, int s, int row, int on, int sel, float x, float y, float size, bpage_row_fn row_fn, void* user) {
     if (icon) {
         icon->var[0] = sel;
         set_hidden(icon, !on);
@@ -232,17 +302,18 @@ sync_icon(bvm_obj* icon, int s, int row, int on, int sel, float y, bpage_row_fn 
             icon_age[s] = 0;
         }
         if (on) {
-            set_pos(icon, ICON_X, y, ICON_Z);
+            set_pos(icon, x, y, ICON_Z);
             if (row_fn) {
                 bpage_row r = {0};
                 float scale;
                 row_fn(user, row, &r);
                 icon_model(r.icon, &icon->model, &icon->motion, &scale);
+                scale *= size;
                 icon->texlist = icon->model;
                 /* only the selected row's icon animates */
                 icon_age[s] = sel ? icon_age[s] + 1 : 0;
                 const float f = !icon->motion && sel ? icon_shrink(icon_age[s] - 1) : 1.0f;
-                set_pos(icon, ICON_X + icon_dx(r.icon) * scale * f, y + icon_dy(r.icon) * scale * f, ICON_Z);
+                set_pos(icon, x + icon_dx(r.icon) * scale * f, y + icon_dy(r.icon) * scale * f, ICON_Z);
                 for (int a = 0; a < 3; a++) {
                     icon->scale_tw[a].cur = scale * f; /* the BIOS icons at the original's size */
                     icon->rot_tw[a].step = 0;
@@ -285,6 +356,7 @@ bpage_open_rows(bpage* p, bmenu* m, int keep_scene) {
     p->anim = 0;
     p->rows = 1;
     p->shown = 0;
+    p->tabs = p->tab = p->on_tabs = p->editing = 0;
     if (!keep_scene) {
         bvm_kill_all(&m->vm);
     }
@@ -334,7 +406,7 @@ sync_rows(bpage* p, bpage_row_fn row_fn, void* user) {
             pill->var[1] = sel;
             set_hidden(pill, !on);
         }
-        sync_icon(icon, s, s, on, sel, y, row_fn, user);
+        sync_icon(icon, s, s, on, sel, ICON_X, y, 1.0f, row_fn, user);
     }
 }
 
@@ -346,12 +418,13 @@ bpage_sync(bpage* p, bpage_row_fn row_fn, void* user) {
     }
     bvm* vm = &p->m->vm;
     p->anim++;
+    const float box_x = p->tabs ? (TABS_ROWS_LEFT_PX - 320.0f) / PX_PER_UNIT - BAR_LEFT_UNIT * BAR_SCALE : ANCHOR_X;
     float box_y = (240.0f - (BOX_TOP_PX + BOX_BOTTOM_PX) * 0.5f) / PX_PER_UNIT;
     float info_y = (240.0f - (INFO_TOP_PX + INFO_BOTTOM_PX) * 0.5f) / PX_PER_UNIT;
     bvm_obj* box = bvm_find(vm, ID_BOX);
     bvm_obj* info = bvm_find(vm, ID_INFO);
     if (box) {
-        set_pos(box, ANCHOR_X, box_y, ROW_Z);
+        set_pos(box, box_x, box_y, ROW_Z);
         box->scale_tw[0].cur = box->scale_tw[2].cur = BAR_SCALE;
         box->scale_tw[1].cur = BAR_SCALE;
         set_hidden(box, 0);
@@ -368,7 +441,7 @@ bpage_sync(bpage* p, bpage_row_fn row_fn, void* user) {
         bvm_obj* icon = bvm_find(vm, ID_ICON(s));
         bvm_obj* text = bvm_find(vm, (uint16_t)BPAGE_TEXT_ID(s));
         int on = row >= 0;
-        int sel = on && row == p->cursor && !p->back_selected;
+        int sel = on && row == p->cursor && !p->back_selected && !p->on_tabs;
         float y = row_y(s);
         if (pill) {
             set_pos(pill, (PILL_LEFT_PX - 320.0f) / PX_PER_UNIT - PILL_LEFT_UNIT * PILL_SCALE, y, ROW_Z + 0.78f);
@@ -377,12 +450,42 @@ bpage_sync(bpage* p, bpage_row_fn row_fn, void* user) {
             pill->var[1] = sel;
             set_hidden(pill, !on);
         }
-        sync_icon(icon, s, row, on, sel, y, row_fn, user);
+        if (!p->tabs) {
+            sync_icon(icon, s, row, on, sel, ICON_X, y, 1.0f, row_fn, user);
+        }
         if (text) {
             text->text_w = 512;
             text->text_h = 32;
             set_pos(text, TEXT_X, y, ROW_Z + 1.5f);
             text->flags = on ? (text->flags | BVM_F_TEXT) : (text->flags & ~(uint32_t)BVM_F_TEXT);
+        }
+    }
+    if (p->tabs) {
+        const float cx = ((TABS_LEFT_PX + TABS_RIGHT_PX) * 0.5f - 320.0f) / PX_PER_UNIT;
+        bvm_obj* tabbox = bvm_find(vm, ID_TABBOX);
+        bvm_obj* pill = bvm_find(vm, ID_TABPILL);
+        if (tabbox) {
+            set_pos(tabbox, (TABS_LEFT_PX - 320.0f) / PX_PER_UNIT - BAR_LEFT_UNIT * BAR_SCALE, box_y, ROW_Z);
+            tabbox->scale_tw[0].cur = tabbox->scale_tw[1].cur = tabbox->scale_tw[2].cur = BAR_SCALE;
+            set_hidden(tabbox, 0);
+        }
+        if (pill) { /* behind the open group's icon: lit while the cursor is on the icons */
+            set_pos(pill, (TABS_LEFT_PX + 6.0f - 320.0f) / PX_PER_UNIT - PILL_LEFT_UNIT * PILL_SCALE, (240.0f - tab_y_px(p->tab, p->tabs)) / PX_PER_UNIT, ROW_Z + 0.78f);
+            pill->scale_tw[0].cur = pill->scale_tw[1].cur = pill->scale_tw[2].cur = PILL_SCALE;
+            pill->var[1] = p->on_tabs && !p->back_selected;
+            set_hidden(pill, 0);
+        }
+        for (int i = 0; i < p->tabs; i++) {
+            sync_icon(bvm_find(vm, ID_TAB(i)), i, i, 1, i == p->tab && p->on_tabs && !p->back_selected, cx,
+                      (240.0f - tab_y_px(i, p->tabs)) / PX_PER_UNIT, TABS_ICON_SIZE, row_fn, user);
+        }
+        for (int i = 0; i < 2; i++) {
+            bvm_obj* a = bvm_find(vm, i ? ID_EDIT_DOWN : ID_EDIT_UP);
+            if (a) {
+                set_pos(a, (EDIT_ARROW_X_PX - 320.0f) / PX_PER_UNIT, row_y(p->cursor - p->top) + (i ? -EDIT_ARROW_DY_PX : EDIT_ARROW_DY_PX) / PX_PER_UNIT, ROW_Z + 2.0f);
+                a->scale_tw[0].cur = a->scale_tw[1].cur = a->scale_tw[2].cur = ARROW_SCALE;
+                set_hidden(a, !p->editing);
+            }
         }
     }
     /* the green arrows at the top and bottom of the box, in the margin to its right, only when there are rows out of sight that way */
@@ -401,9 +504,14 @@ bpage_sync(bpage* p, bpage_row_fn row_fn, void* user) {
     }
 }
 
+float
+bpage_slot_y_px(int slot) {
+    return 240.0f - row_y(slot) * PX_PER_UNIT;
+}
+
 int
 bpage_slot_at_px(const bpage* p, float x, float y) {
-    if (x < bar_left_px() || x > bar_right_px()) {
+    if (x < (p->tabs ? TABS_ROWS_LEFT_PX : bar_left_px()) || x > (p->tabs ? INFO_RIGHT_PX : bar_right_px())) {
         return -1;
     }
     for (int s = 0; s < BPAGE_SLOTS; s++) {
@@ -417,7 +525,7 @@ bpage_slot_at_px(const bpage* p, float x, float y) {
 
 void
 bpage_info_rect_px(float* x0, float* y0, float* x1, float* y1) {
-    *x0 = BPAGE_VALUE_X_PX;
+    *x0 = label_cx == BPAGE_LABEL_CX_PX ? BPAGE_VALUE_X_PX : TABS_INFO_TEXT_X_PX;
     *x1 = INFO_RIGHT_PX - INFO_PAD_R_PX;
     *y0 = INFO_TOP_PX + INFO_TEXT_TOP_PAD_PX;
     *y1 = INFO_BOTTOM_PX;
@@ -461,24 +569,25 @@ bpage_draw(bpage* p, const bscene_sink* sink) {
             const bvm_obj* o = &m->vm.objs[m->vm.order[i]];
             /* grow the bars along y without squeezing their corners (as the game list's box) */
             m->scene.stretch_yc = m->scene.stretch_yd = m->scene.stretch_yx = 0.0f;
-            m->scene.stretch_on = !p->rows && (o->id == ID_INFO || (o->id >= ID_PILL(0) && o->id < ID_PILL(BPAGE_SLOTS))); /* both are shorter than the original's */
-            m->scene.small_left = o->id == ID_INFO; /* the information box has the help box's small corners all round */
-            if (m->scene.stretch_on && o->id != ID_INFO) {
-                float want = (PILL_RIGHT_PX - PILL_LEFT_PX) / (PX_PER_UNIT * PILL_SCALE);
+            const int bar = p->tabs && (o->id == ID_BOX || o->id == ID_TABBOX); /* the two boxes side by side */
+            m->scene.stretch_on = !p->rows && (bar || o->id == ID_INFO || o->id == ID_TABPILL || (o->id >= ID_PILL(0) && o->id < ID_PILL(BPAGE_SLOTS))); /* both are shorter than the original's */
+            m->scene.small_left = bar || o->id == ID_INFO; /* the information box has the help box's small corners all round */
+            if (m->scene.stretch_on && !bar && o->id != ID_INFO) {
+                float want = (o->id == ID_TABPILL ? TABS_RIGHT_PX - TABS_LEFT_PX - 12.0f : PILL_RIGHT_PX - PILL_LEFT_PX) / (PX_PER_UNIT * PILL_SCALE);
                 m->scene.stretch_a = PILL_CAP_L;
                 m->scene.stretch_b = PILL_CAP_R;
                 m->scene.stretch_f = (PILL_CAP_R - PILL_CAP_L - (PILL_WIDTH_UNIT - want)) / (PILL_CAP_R - PILL_CAP_L);
             }
-            if (o->id == ID_INFO) {
-                float want = (INFO_RIGHT_PX - INFO_LEFT_PX) / (PX_PER_UNIT * BAR_SCALE); /* model units */
+            if (bar || o->id == ID_INFO) {
+                float want = (o->id == ID_BOX ? INFO_RIGHT_PX - TABS_ROWS_LEFT_PX : o->id == ID_TABBOX ? TABS_RIGHT_PX - TABS_LEFT_PX : INFO_RIGHT_PX - INFO_LEFT_PX) / (PX_PER_UNIT * BAR_SCALE); /* model units */
                 m->scene.stretch_a = BAR_CAP_L;
                 m->scene.stretch_b = BAR_CAP_R;
                 m->scene.stretch_f = (BAR_CAP_R - BAR_CAP_L - (BAR_WIDTH_UNIT - want)) / (BAR_CAP_R - BAR_CAP_L);
             }
-            if (o->id == ID_BOX || o->id == ID_INFO) {
+            if (o->id == ID_BOX || o->id == ID_TABBOX || o->id == ID_INFO) {
                 m->scene.stretch_yc = 0.72f;
                 m->scene.stretch_yx = BAR_LEFT_UNIT;
-                m->scene.stretch_yd = grow_units(o->id == ID_BOX ? BOX_BOTTOM_PX - BOX_TOP_PX : INFO_BOTTOM_PX - INFO_TOP_PX);
+                m->scene.stretch_yd = grow_units(o->id == ID_INFO ? INFO_BOTTOM_PX - INFO_TOP_PX : BOX_BOTTOM_PX - BOX_TOP_PX);
             }
             bscene_draw_object(&m->scene, o, sink);
         }

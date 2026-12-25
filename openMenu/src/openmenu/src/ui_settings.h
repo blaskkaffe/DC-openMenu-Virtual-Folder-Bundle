@@ -1,17 +1,40 @@
 /*
  * ui_settings: the launcher's settings as a registry of rows. Logic only; the front end draws
- * them as a scrollable list (bios_page) and shows the choices of a row in a popup.
+ * them as tabs with a scrollable list each (bios_page).
  *
- * A row is a choice of one of a few named values. Rows with two values toggle when selected;
- * rows with more open a popup menu with their values. Each row belongs to a group (shown in the
- * help box) and has a one-line help text.
+ * A row is a choice of one of a few named values, changed in place (uis_edit_*), or an action.
+ * Each row belongs to a group (a tab) and has a one-line help text. Rows can be starred: those
+ * are the quick settings.
  */
 #pragma once
 
 #include <stddef.h>
 #include <stdint.h>
 
-/* uis_count rows are the Settings list. The Internet screen's Settings page shows uis_net_count rows from uis_net_first on, with the
+/* The tabs. uis_open_group makes a group's rows the ones the calls below count (0 .. uis_count() - 1). */
+#define UIS_GROUPS 6
+void uis_open_group(int group);
+const char* uis_group_name(int group);
+const char* uis_group_help(int group);
+int uis_group_icon(int group); /* UIS_ICON_* */
+/* A row by its uis_row_key, whatever group is open: every call that takes a row takes this too. */
+#define UIS_KEY(key) (1000 + (key))
+
+/* Quick settings: the starred rows. uis_star: 1 now starred, 0 not any more, -1 there are NP_QUICK (netprefs.h) already, -2 not a row with
+ * choices. uis_quick writes the rows that show now (as UIS_KEY numbers, NP_QUICK at most) and returns how many. */
+int uis_starred(int row);
+int uis_star(int row);
+int uis_quick(int* out);
+
+/* Change the value of a row in place: begin (0: it has no choices), step or go to a choice (uis_value shows it, and what can be seen or heard
+ * at once follows), end with keep 1 or 0 (the old value again). Nothing is written to a card before uis_edit_end. */
+int uis_edit_begin(int row);
+int uis_editing(void);
+void uis_edit_step(int delta);
+void uis_edit_to(int choice);
+void uis_edit_end(int keep);
+
+/* uis_count rows are the open group's. The Internet screen's Settings page shows uis_net_count rows from uis_net_first on, with the
  * same calls (label, value, uis_change, uis_commit). */
 int uis_count(void);
 /* Look for the devices some rows need (a VM2 or the like, a mouse); call before opening the Settings list. */
@@ -47,9 +70,7 @@ enum { UIS_ACTION_NONE, UIS_ACTION_DATETIME, UIS_ACTION_ABOUT, UIS_ACTION_VMUCLO
 void uis_run(int row);
 int uis_action(int row);
 
-/* Icon of a row: UIS_ICON_*, or -1 for a placeholder digit. The numbers are those of BPAGE_ICON_* in bios_page.h (a row's icon is
- * handed to the page as it is). Which kind of setting gets which icon: clock and date, anything with a time: the clock; sound: the
- * speaker; memory card, VMU and saving: the VMU; games and discs: the GD-ROM disc; controllers and mice: the controller; the BIOS language: the lips; the rest: the question mark or none yet. */
+/* Icon of a group: the numbers are those of BPAGE_ICON_* in bios_page.h (handed to the page as they are). */
 enum {
     UIS_ICON_LANGUAGE = 0, /* the lips */
     UIS_ICON_CLOCK = 1,
@@ -59,12 +80,9 @@ enum {
     UIS_ICON_PAD = 21,     /* the controller */
     UIS_ICON_GLOBE = 22,
     UIS_ICON_PHONE = 23,
-    UIS_ICON_DISC = 25     /* the GD-ROM disc */
+    UIS_ICON_DISC = 25,    /* the GD-ROM disc */
+    UIS_ICON_TV = 29
 };
-int uis_icon(int row);
-
-/* Rows with more than two choices open a popup. */
-int uis_opens_popup(int row);
 
 /* Step to the next/previous choice (wraps). */
 void uis_change(int row, int delta);
@@ -76,7 +94,7 @@ int uis_commit(void);
  * still (every block waits for a vblank), so leaving Settings without a change must not do it. */
 void uis_snapshot(void);
 
-/* The .beat time after the header clock is on (Settings > Clock and date > .beat time). */
+/* The .beat time after the header clock is on (Settings > Clock > .beat time). */
 int uis_beat(void);
 int uis_radio(void); /* the Music button is the web radio */
 void uis_clock_migrate(void);

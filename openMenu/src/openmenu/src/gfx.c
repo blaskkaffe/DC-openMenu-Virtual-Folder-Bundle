@@ -2093,7 +2093,7 @@ gfx_set_on_top(int level) {
         /* Presort screens: the depth test is off, the order of drawing decides. Autosort screens (all but the main menu):
          * the PVR orders by depth, so the level lifts the depth too. A mark a hair above its own model; pop-ups above
          * every 3D object and label (1/w stays below 1 for them); the pointer and the screensaver above the pop-ups. */
-        on_top_lift = level == GFX_TOP_MARK ? 0.001f : (level == GFX_TOP_POPUP ? 1.0f : (level == GFX_TOP_CURSOR ? 2.0f : 0.0f));
+        on_top_lift = level == GFX_TOP_MARK ? 0.001f : (level == GFX_TOP_POPUP ? 1.0f : (level == GFX_TOP_SHEET ? 2.0f : (level == GFX_TOP_CURSOR ? 4.0f : 0.0f)));
         hdr_valid = 0; /* the next polygon gets a header with the new depth test */
     }
 }
@@ -2362,7 +2362,7 @@ sink_text(void* user, const bvm_obj* obj, float x, float y, float invw) {
                 *tab = '\0';
                 gfx_text(tab + 1, BPAGE_VALUE_X_PX, ly, invw + TEXT_Z_BIAS, 0xFFFFFFFFu, 1);
             }
-            gfx_text(part, BPAGE_LABEL_CX_PX - (float)gfx_text_width(part) / 2.0f, ly, invw + TEXT_Z_BIAS, 0xFFFFFFFFu, 1);
+            gfx_text(part, bpage_label_cx_px() - (float)gfx_text_width(part) / 2.0f, ly, invw + TEXT_Z_BIAS, 0xFFFFFFFFu, 1);
             p += n;
             if (*p == '\n') {
                 p++;

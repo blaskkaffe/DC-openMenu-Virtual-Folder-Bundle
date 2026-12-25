@@ -23,7 +23,7 @@ static blist glist;
 static bcase gcase;
 static bpage page;
 static bdt dtedit;
-static int about_open, credits_open, credits_top, settings_popup, settings_popup_sel, viewer_open, sel_opt;
+static int about_open, credits_open, credits_top, quick_open, viewer_open, sel_opt;
 static int have_meta = 1;
 static uint8_t sf_sort[1];
 enum { SORT_DEFAULT, SORT_NAME, SORT_DATE };
@@ -52,16 +52,21 @@ static int case_bind(void* user, const char* tag) { return 0; }
 
 /* ---- Settings ---- */
 static void draw_viewer(void);
-static const char* settings_choice_name(int i);
 #include "menu_extract.inc"
-#define SET_ROWS ((int)(sizeof(set_rows) / sizeof(set_rows[0])) - 9) /* without the Pico2Maple rows and the Internet screen's */
+#define SET_ROWS ((int)(sizeof(set_rows) / sizeof(set_rows[0])) - 2) /* without the Internet screen's */
 static int set_value(int i) { const char* l = set_rows[i].label; return !strcmp(l, "Language") ? 1 : !strcmp(l, "Clock") ? 1 : !strcmp(l, "Screensaver") ? 4 : !strcmp(l, "Multi-disc games") ? 1 : !strcmp(l, "Recently played") ? 2 : !strcmp(l, "Serial VMU") ? 1 : !strcmp(l, "Online features") ? 2 : !strcmp(l, "Music button") ? 1 : 0; }
-int uis_icon(int i) { return set_rows[i].icon; }
-const char* uis_label(int i) { return set_rows[i].label; }
-const char* uis_help(int i) { return set_rows[i].help; }
-const char* uis_value(int i) { return !strcmp(set_rows[i].label, "Date and time") ? "12-24 17:45" : set_rows[i].names ? set_rows[i].names[set_value(i)] : ""; }
-int uis_choice_count(int i) { return set_rows[i].n; }
-static const char* settings_choice_name(int i) { return set_rows[page.cursor].names[i]; }
+static int shown[40], nshown, editing;
+static int R(int i) { return i >= 1000 ? i - 1000 : shown[i]; }
+static void tab(int t) { page.tab = t; nshown = 0; for (int i = 0; i < SET_ROWS; i++) if (!strcmp(set_rows[i].group, groups[t].name)) shown[nshown++] = i; bpage_set_rows(&page, nshown); }
+int uis_group_icon(int g) { return groups[g].icon; }
+const char* uis_group_name(int g) { return groups[g].name; }
+const char* uis_group_help(int g) { return groups[g].help; }
+int uis_editing(void) { return editing; }
+int uis_starred(int i) { const int n = set_rows[R(i)].id; return n == 17 || n == 18 || n == 2 || n == 29; }
+const char* uis_label(int i) { return set_rows[R(i)].label; }
+const char* uis_help(int i) { return set_rows[R(i)].help; }
+const char* uis_value(int i) { i = R(i); return !strcmp(set_rows[i].label, "Date and time") ? "12-24 17:45" : set_rows[i].names ? set_rows[i].names[set_value(i)] : ""; }
+int uis_choice_count(int i) { return set_rows[R(i)].n; }
 
 /* ---- a frame ---- */
 static enum { GAMES, SETTINGS, DATETIME } scr;
@@ -72,6 +77,13 @@ static const char* vmu_name(int i) { return ((const char*[]){"Set as Serial VMU"
 static void o_options(void) { draw_popup(names[cursor], "A: select   B: back", 6, sel_opt, opt_name, NULL); }
 static void o_recent(void) { draw_popup("Recently played", "A: start  Y: remove  X: clear", 13, sel_opt, game_name, NULL); }
 static void o_favorites(void) { draw_popup("Favorites", "A: start  Y: remove  B: close", 5, sel_opt, game_name, NULL); }
+static void o_quick(void) { /* as draw_quick_sheet(), at rest */
+    gfx_set_on_top(GFX_TOP_SHEET);
+    gfx_rect(-120.0f, 0.0f, 880.0f, quick_height() + 34.0f, 0.0027f, dark ? 0xFF000000u | bg_palette_bar_dark() : 0xFFB4B1B4u);
+    bscene_draw_panel(&menu.scene, QUICK_X, 26.0f, QUICK_W, quick_height() - 32.0f, BMENU_ACCENT_SETTINGS, gfx_sink());
+    draw_quick();
+    gfx_set_on_top(GFX_TOP_NONE);
+}
 static void o_view(void) { draw_popup("View", "A: choose   B: close", 5, sel_opt, viewmenu_name, NULL); }
 
 static void go(int n) {
@@ -130,13 +142,16 @@ int main(int argc, char** argv) {
     LINES(WIN_EXIT, "Exit to BIOS", "*Create/Restore Serial VMU", "+  + Mount disc + Exit to BIOS", "*Create/Restore Serial VMU", "+  + Exit to BIOS", "*Mount disc + Exit to BIOS", "*Exit to BIOS", "*Close", "", "Region and VGA patching are not applied", "when launching games from the BIOS. Select", "\"Disc Image Options\" in GD MENU Card", "Manager to patch instead.");
     go(3); shot(d, "list_exit"); over = NULL;
     viewer_open = 1; go(60); shot(d, "viewer"); viewer_open = 0;
-    scr = SETTINGS; bpage_open(&page, &menu, SET_ROWS); go(60);
-    for (int i = 0, k = 0; i < SET_ROWS; i += 5, k++) { char name[32]; int c = i + 4 < SET_ROWS ? i + 4 : SET_ROWS - 1; bpage_set_cursor(&page, i); go(2); bpage_set_cursor(&page, c); go(20); snprintf(name, sizeof(name), "settings_%d", k + 1); shot(d, name); }
-    for (int i = 0; i < SET_ROWS; i++) if (!strcmp(set_rows[i].label, "Screensaver")) bpage_set_cursor(&page, i);
-    settings_popup = 1; settings_popup_sel = 4; go(20); shot(d, "settings_choice"); settings_popup = 0;
-    bpage_set_cursor(&page, SET_ROWS - 1); about_open = 1; go(20); shot(d, "settings_about"); about_open = 0;
+    scr = SETTINGS; bpage_open_tabs(&page, &menu, UIS_GROUPS);
+    for (int g = 0; g < UIS_GROUPS; g++) { char name[32]; tab(g); page.on_tabs = 1; go(25); snprintf(name, sizeof(name), "settings_tab_%s", groups[g].name); shot(d, name); }
+    tab(3); page.on_tabs = 0; bpage_set_cursor(&page, nshown - 1); go(20); shot(d, "settings_scrolled");
+    tab(2); bpage_set_cursor(&page, 1); go(20); shot(d, "settings_row"); editing = 1; go(20); shot(d, "settings_change"); editing = 0;
+    tab(4); bpage_set_cursor(&page, 0); go(20); shot(d, "settings_two_lines"); page.on_tabs = 1; page.back_selected = 1; go(20); shot(d, "settings_back"); page.back_selected = 0; page.on_tabs = 0;
+    for (int i = 0; i < SET_ROWS; i++) { const int n = set_rows[i].id; if (n == 17 || n == 18 || n == 2 || n == 29) quick_rows[quick_n++] = 1000 + i; }
+    quick_sel = 1; over = o_quick; go(3); shot(d, "quick"); quick_n = 0; go(3); shot(d, "quick_empty"); over = NULL;
+    tab(0); about_open = 1; go(20); shot(d, "settings_about"); about_open = 0;
     credits_open = 1; go(5); shot(d, "credits"); credits_top = CREDITS_N - CREDITS_ROWS; go(5); shot(d, "credits_end"); credits_open = 0;
-    dark = 1; go(20); shot(d, "settings_dark"); dark = 0; back_colour = 1; go(20); shot(d, "settings_green"); back_colour = 0;
+    dark = 1; go(20); shot(d, "settings_dark"); over = o_quick; quick_n = 4; go(3); shot(d, "quick_dark"); over = NULL; dark = 0; back_colour = 1; go(20); shot(d, "settings_green"); back_colour = 0;
     scr = DATETIME; accent = BMENU_ACCENT_SETTINGS; bdt_open(&dtedit, &menu, 1, 2026, 12, 24, 17, 45); go(40); shot(d, "datetime");
     return 0;
 }

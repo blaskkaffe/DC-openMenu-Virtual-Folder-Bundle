@@ -437,7 +437,7 @@ handle_vis(button_t b, int busy) {
             return 1;
         case BTN_UP: volume_step(10); return 1;
         case BTN_DOWN: volume_step(-10); return 1;
-        default: return 0; /* stations, the star and START as on the player */
+        default: return 0; /* stations, the star as on the player */
     }
 }
 
@@ -492,14 +492,6 @@ handle_more(button_t b) {
 
 int
 urd_handle(button_t b) {
-    if (b == BTN_START) { /* the Internet, from everywhere */
-        if (more_open || vis_on) {
-            vs_save();
-        }
-        more_open = vis_on = list_open = 0;
-        sound_sfx(BAUDIO_SFX_ENTER);
-        return leave(URD_INTERNET);
-    }
     if (list_open) {
         return handle_list(b);
     }

@@ -238,7 +238,6 @@ uic_handle(button_t b) {
             }
             break;
         case BTN_A:
-        case BTN_START:
             if (on_back) {
                 sound_sfx(BAUDIO_SFX_CANCEL);
                 free_textures();
