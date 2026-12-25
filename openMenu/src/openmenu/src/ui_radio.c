@@ -18,6 +18,7 @@
 #include "gfx.h"
 #include "netprefs.h"
 #include "radio_vis.h"
+#include "sd_saves.h"
 #include "sound.h"
 #include "ui_buttons.h"
 #include "ui_popup.h"

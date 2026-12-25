@@ -379,6 +379,10 @@ sync_card(void) {
 
 static int
 make_folder(const char* path) {
+#ifdef SDS_TEST
+    (void)path;
+    return 0;
+#endif
     struct stat st;
     return stat(path, &st) == 0 || mkdir(path, 0755) == 0 ? 0 : -1;
 }

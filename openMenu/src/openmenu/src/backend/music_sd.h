@@ -8,7 +8,9 @@
 
 #include <stddef.h>
 
+#ifndef MSD_ROOT
 #define MSD_ROOT "/sd/MUSIC"
+#endif
 #define MSD_MOST 600 /* songs */
 
 /* `head` (may be NULL), then the songs under `root`; *len: its length. malloc'd; NULL when there is neither. */

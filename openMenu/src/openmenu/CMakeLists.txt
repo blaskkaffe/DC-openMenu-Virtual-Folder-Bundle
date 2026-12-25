@@ -96,6 +96,10 @@ set_source_files_properties(src/gfx.c PROPERTIES COMPILE_OPTIONS "-fbuiltin;-fno
 set_source_files_properties(src/backend/radio.c PROPERTIES COMPILE_OPTIONS "-I${CMAKE_SOURCE_DIR}/external/minimp3;-fbuiltin;-w") # the MP3 decoder is in it
 
 set(GFX_PRESORT 1 CACHE STRING "Draw translucent polygons in submission order instead of PVR autosort")
+option(OM_SD_TEST "Emulator only: /cd/SD stands for the serial SD card, what is copied to it goes to /ram" OFF)
+if(OM_SD_TEST)
+    target_compile_definitions(openmenu PRIVATE SDS_TEST=1 SDS_ROOT="/cd/SD" SDS_SAVES="/ram" MSD_ROOT="/cd/SD/MUSIC")
+endif()
 target_compile_definitions(openmenu PRIVATE GFX_PRESORT=${GFX_PRESORT})
 set(GFX_VERTEX_DMA 1 CACHE STRING "Send the TA lists by DMA as the BIOS does (KOS vertex DMA mode), 0 = store queues")
 target_compile_definitions(openmenu PRIVATE GFX_VERTEX_DMA=${GFX_VERTEX_DMA})

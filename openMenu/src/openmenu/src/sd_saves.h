@@ -15,12 +15,20 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef SDS_TEST
+#include <openmenu_savefile.h>
+#endif
 #include "vmu_files.h"
 
 #ifndef SDS_ROOT
 #define SDS_ROOT "/sd"
 #endif
+#ifndef SDS_SAVES
 #define SDS_SAVES SDS_ROOT "/OPENMENU/VMU" /* the saves copied here from memory cards */
+#endif
+#ifdef SDS_TEST /* CMake OM_SD_TEST: the emulator has no serial SD card */
+#define savefile_sd_available() 1
+#endif
 #define SDS_IMAGE_SIZE (256 * 512)
 #define SDS_PATH 256
 

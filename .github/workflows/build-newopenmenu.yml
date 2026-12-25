@@ -12,6 +12,10 @@ on:
         description: 'Also push 1ST_READ.BIN and the ELF to the ci-binaries branch (for emulator tests; no BIOS data in them)'
         type: boolean
         default: false
+      sd_test:
+        description: 'For the emulator: the disc folder /cd/SD stands for the serial SD card, copies to it go to /ram (not for a console)'
+        type: boolean
+        default: false
   # Also run as the first job of "Build Card Manager", which packs this 1ST_READ.BIN into the Card Manager
   workflow_call:
 
@@ -163,7 +167,7 @@ jobs:
             -v "$PWD/openMenu:/workspaces/openmenu" -w /workspaces/openmenu \
             openmenu-build:ci bash -c '
               source /opt/toolchains/dc/kos/environ.sh &&
-              cmake --preset dc-release &&
+              cmake --preset dc-release ${{ inputs.sd_test && '-DOM_SD_TEST=ON' || '' }} &&
               cmake --build --preset dc-release' 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
           # compiler errors and warnings as annotations, so they can be read without the full log
