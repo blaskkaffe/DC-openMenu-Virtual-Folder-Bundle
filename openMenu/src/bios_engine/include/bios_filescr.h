@@ -176,6 +176,8 @@ typedef struct bfs {
     int warp;             /* 1 + the cursor position the pointer asked for, 0 none (bfs_point) */
     char pad_name[4][12]; /* what each controller is, shown on the plate while the cursor is on it (bfs_set_pad_name) */
     unsigned pad_name_sig[4];
+    float pad_lift[4];
+    int pad_model[4];     /* the model of the device in the port, 0: the ROM's controller (bfs_set_pad_model) */
     int pad_event;        /* 1 + the controller (port) the user picked with A on the card grid, 0 none: bfs_pad_event() */
     int serial_mark;      /* 1 + the slot that carries the Serial VMU's SD card mark, 0 none (bfs_set_serial_slot) */
     /* tables from the ROM */
@@ -258,6 +260,8 @@ int bfs_pad_px(bfs* fs, int port, float* x, float* y);
 int bfs_pad_event(bfs* fs);
 /* What controller `port` is, up to 10 characters ("Joy-Con"), for the plate that shows while the cursor is on it. */
 void bfs_set_pad_name(bfs* fs, int port, const char* name);
+/* Which device is drawn above the port's cards: a BMODEL_PAD_* (pad_kind_model()), 0 the ROM's controller. */
+void bfs_set_pad_model(bfs* fs, int port, int model);
 /* The controller the cursor is on (0..3), -1 when it is on a card or BACK */
 int bfs_pad_selected(const bfs* fs);
 /* The slot (0 A1, 1 A2, 2 B1 ... 7 D2) whose card carries the small SD card mark of the Serial VMU, -1 for none. The mark is drawn by

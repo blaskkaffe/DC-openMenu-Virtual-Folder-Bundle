@@ -861,12 +861,105 @@ build_by_id(builder* b, int id) {
     }
 }
 
+/* ---- the devices for a controller port: tables made from the owner's models ---- */
+
+typedef struct {
+    int16_t x, y, z;
+    int8_t nx, ny, nz;
+} pad_vtx;
+typedef struct {
+    uint32_t diffuse, ambient;
+    uint16_t ntris;
+} pad_mat;
+typedef struct {
+    const pad_vtx* v;
+    const uint16_t* i;
+    const pad_mat* m;
+    uint16_t nv, nm;
+} pad_model;
+
+#include "bios_pads.inc"
+
+float
+bmodel_pad_scale(int id) {
+    /* The ROM's controller is 6.5 units for its 155 mm. The mouse has its real size beside it. The others are up to 370 mm (keyboard): they are
+     * drawn larger than the controller, but not as much as they are (about with the root), and a column of the grid takes 7.8 x 6 units. */
+    static const float scale[BMODEL_PAD_TRAIN - BMODEL_PAD_MOUSE + 1] = {0.50f, 0.75f, 0.80f, 0.67f, 0.64f, 0.56f, 0.72f, 0.75f, 0.73f};
+    return id >= BMODEL_PAD_MOUSE && id <= BMODEL_PAD_TRAIN ? scale[id - BMODEL_PAD_MOUSE] : 1.0f;
+}
+
+float
+bmodel_pad_lift(int id) {
+    if (id < BMODEL_PAD_MOUSE || id > BMODEL_PAD_TRAIN) {
+        return 0.0f;
+    }
+    const pad_model* p = &pad_models[id - BMODEL_PAD_MOUSE];
+    int low = 0;
+    for (int i = 0; i < p->nv; i++) {
+        low = p->v[i].y < low ? p->v[i].y : low;
+    }
+    const float y = (float)low * 0.001f * bmodel_pad_scale(id);
+    return y < -2.5f ? -2.5f - y : 0.0f; /* the controller is at -2.93, but only with its narrow grips */
+}
+
+static int
+build_pad(const pad_model* p, nj_object* out) {
+    nj_node* node = (nj_node*)calloc(1, sizeof(*node));
+    nj_mesh* mesh = (nj_mesh*)calloc(1, sizeof(*mesh));
+    nj_vertex* verts = (nj_vertex*)calloc(p->nv, sizeof(*verts));
+    nj_poly* polys = (nj_poly*)calloc(p->nm, sizeof(*polys));
+    out->count = 1;
+    out->nodes = node;
+    if (!node || !mesh || !verts || !polys) {
+        free(polys);
+        free(verts);
+        free(mesh);
+        nj_object_free(out);
+        return -1;
+    }
+    node->parent = -1;
+    node->scl = v3m(1.0f, 1.0f, 1.0f);
+    node->mesh = mesh;
+    mesh->nverts = p->nv;
+    mesh->verts = verts;
+    mesh->npolys = p->nm;
+    mesh->polys = polys;
+    for (int i = 0; i < p->nv; i++) {
+        const pad_vtx* v = &p->v[i];
+        verts[i].pos = v3m((float)v->x * 0.001f, (float)v->y * 0.001f, (float)v->z * 0.001f);
+        verts[i].nrm = norm(v3m(v->nx, v->ny, v->nz));
+        verts[i].valid = verts[i].has_nrm = 1;
+    }
+    const uint16_t* at = p->i;
+    for (int k = 0; k < p->nm; k++) {
+        nj_poly* q = &polys[k];
+        q->tex = -1;
+        q->diffuse = p->m[k].diffuse;
+        q->ambient = p->m[k].ambient;
+        q->has_diffuse = q->has_ambient = 1;
+        q->strip_flags = 0x0A; /* as the ROM's controller */
+        q->corners = (nj_corner*)calloc(3u * p->m[k].ntris, sizeof(nj_corner));
+        if (!q->corners) {
+            nj_object_free(out);
+            return -1;
+        }
+        q->ntris = p->m[k].ntris;
+        for (int c = 0; c < 3 * q->ntris; c++) {
+            q->corners[c].idx = *at++;
+        }
+    }
+    return 0;
+}
+
 int
 bmodel_build(int id, nj_object* out) {
     if (!out) {
         return -1;
     }
     memset(out, 0, sizeof(*out));
+    if (id >= BMODEL_PAD_MOUSE && id <= BMODEL_PAD_TRAIN) {
+        return build_pad(&pad_models[id - BMODEL_PAD_MOUSE], out);
+    }
     builder b;
     if (builder_start(&b) != 0) {
         return -1;

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "bios_models.h"
 #include "pad_kind.h"
 
 /* Maple function codes (the bits of a device's function mask) */
@@ -118,6 +119,24 @@ const char* pad_kind_name(uint32_t functions, const char* product_name, char out
     }
     snprintf(out, PAD_KIND_MAX, "Unknown");
     return out;
+}
+
+int
+pad_kind_model(const char* kind) {
+    static const struct {
+        const char* kind;
+        int model;
+    } models[] = {
+        {"Mouse", BMODEL_PAD_MOUSE},     {"Keyboard", BMODEL_PAD_KEYBOARD}, {"Lightgun", BMODEL_PAD_LIGHTGUN},
+        {"Fishing", BMODEL_PAD_FISHING}, {"Maracas", BMODEL_PAD_MARACAS},   {"Racing", BMODEL_PAD_WHEEL},
+        {"Arcade", BMODEL_PAD_ARCADE},   {"Twin", BMODEL_PAD_TWIN},         {"Train", BMODEL_PAD_TRAIN},
+    };
+    for (unsigned i = 0; kind && i < sizeof(models) / sizeof(models[0]); i++) {
+        if (!strcmp(kind, models[i].kind)) {
+            return models[i].model;
+        }
+    }
+    return 0;
 }
 
 /* The controller picture of the grid is about 66 x 62 pixels around the position of its object (measured on the BIOS's grid). */

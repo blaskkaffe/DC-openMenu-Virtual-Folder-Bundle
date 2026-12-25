@@ -11,6 +11,10 @@
 #define PAD_KIND_MAX 20
 const char* pad_kind_name(uint32_t functions, const char* product_name, char out[PAD_KIND_MAX]);
 
+/* The model for a device of this name (what pad_kind_name() gave; NULL: a standard controller): a BMODEL_PAD_* of bios_models.h, 0 when there is
+ * none for it, which is shown as a controller. */
+int pad_kind_model(const char* kind);
+
 /* Where the label of a port goes on the card grid: a pill over the lower right corner of the controller picture, text centred in
  * it. `pad_x`, `pad_y` is where the grid draws the controller (bfs_pad_px), `text_w` the width of the text in pixels. */
 typedef struct pad_label_rect {

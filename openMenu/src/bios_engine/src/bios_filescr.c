@@ -1,5 +1,6 @@
 /* bios_filescr: see bios_filescr.h. Function and data names in the comments are those of the boot ROM decompile. */
 #include "bios_filescr.h"
+#include "bios_models.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -31,6 +32,7 @@
 
 #define MODEL_CARD(i) (0x3E + (i) % BFS_SD)
 #define MODEL_SOCKET 0x10
+#define MODEL_PAD 0x11
 #define MODEL_PLATE 18
 #define MODEL_WINDOW 38
 
@@ -362,10 +364,22 @@ fx_plate(bfs* fs, bvm_obj* o) {
     }
 }
 
+/* The device in a port: its model, and a controller the cursor is on is lifted and enlarged, as a card is (this app's) */
+static void
+pad_look(const bfs* fs, bvm_obj* o, int port) {
+    const int model = fs->pad_model[port], on = fs->g_cursor == GRID_PAD0 + port;
+    const float size = bmodel_pad_scale(model);
+    o->model = (uint16_t)(model ? model : MODEL_PAD);
+    o->model_scale = on ? size * PAD_SELECT_SCALE : model ? size : 0.0f;
+    o->model_off[1] = fs->pad_lift[port] + (on ? PAD_SELECT_LIFT : 0.0f);
+    o->model_off[2] = on ? PAD_SELECT_NEAR : 0.0f;
+}
+
 /* FUN_8C021780: a controller that is not plugged in is not drawn */
 static void
 fx_pad(bfs* fs, bvm_obj* o) {
     int port = o->var[0];
+    pad_look(fs, o, (int)(o->id - ID_PAD(0)));
     if ((fs->ports >> port) & 1) {
         o->flags &= ~(uint32_t)BVM_F_HIDE;
     } else {
@@ -531,14 +545,10 @@ grid_select(bfs* fs) {
             c->motion_tw.cur = 15.0f;
         }
     }
-    /* a controller the cursor is on is lifted and enlarged, as a card is (this app's) */
     for (int p = 0; p < 4; p++) {
         bvm_obj* pad = obj(fs, ID_PAD(p));
-        int on = fs->g_cursor == GRID_PAD0 + p;
         if (pad) {
-            pad->model_scale = on ? PAD_SELECT_SCALE : 0.0f;
-            pad->model_off[1] = on ? PAD_SELECT_LIFT : 0.0f;
-            pad->model_off[2] = on ? PAD_SELECT_NEAR : 0.0f;
+            pad_look(fs, pad, p);
         }
     }
     if (back) {
@@ -3462,6 +3472,14 @@ bfs_set_pad_name(bfs* fs, int port, const char* name) {
         h = h * 33 + (unsigned char)*c;
     }
     fs->pad_name_sig[port] = h;
+}
+
+void
+bfs_set_pad_model(bfs* fs, int port, int model) {
+    if (port >= 0 && port < 4 && fs->pad_model[port] != model) {
+        fs->pad_lift[port] = bmodel_pad_lift(model);
+        fs->pad_model[port] = model;
+    }
 }
 
 int

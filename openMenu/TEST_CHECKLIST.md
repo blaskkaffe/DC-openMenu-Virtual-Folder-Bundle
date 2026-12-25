@@ -398,6 +398,10 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Internet: every tab, Settings and ISP settings change values and scroll; the A button says what it does
 - [ ] Chat: sign in, join, say something; long lines not cut in a bad place
 
+### Devices in File (2026-12-25)
+- [ ] Each device you have shows its own model in its port (if it is a controller with a name on it: what does the name say?) =>
+- [ ] Unplug it and plug a controller in: the picture changes
+
 ### The serial SD card in File, songs from it (2026-12-25): back up the cards first
 - [ ] SD adapter: File says "Press Y Button for the SD card."; Y lists its folders. The same with the DC-PicoLink / Project Atlantis (slot card, virtual card)
 - [ ] Copy a save from a VMU to the SD card; it is under Copied saves, and the cable's web page or a PC can read OPENMENU/VMU/<name>.DCI

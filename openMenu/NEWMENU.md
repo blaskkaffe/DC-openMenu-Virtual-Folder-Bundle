@@ -323,6 +323,14 @@ real devices; `BIOS_PREVIEW_PADLABELS="Keyboard,Mouse"` shows the pills' place o
   unused become free space). Untested on hardware: do it on a spare card first. A memory reset keeps the extended size (the root block is
   kept), a card that already uses it says so.
 
+## Devices above the cards in File (2026-12-25)
+A mouse, keyboard, light gun, fishing controller, maracas, race controller, arcade stick, twin stick and train controller are drawn with their own
+model (the owner's, `tools/peripherals/*.obj`, turned into tables by `tools/gen_pads.py`; `BMODEL_PAD_*`, `pad_kind_model`). Their materials are the
+BIOS controller's. A device there is no model for is a controller with the pill that names it. The standard controller stays the BIOS's
+(model 17); `gamepad.obj` is not used. Sizes (`bmodel_pad_scale`): the mouse as large as it is beside the controller, the others larger than the
+controller but not to scale (a keyboard is 2.4 times as wide), a column has room for 7.8 x 6 units. Triangles: the BIOS's controller here has 314, the
+main menu's 486, these 207 (mouse) to 620 (keyboard).
+
 ## The serial SD card in File (2026-12-25)
 Y on the card grid opens the list of the serial SD card (an SD adapter or the DC-PicoLink / Project Atlantis cable; `ui_sdcard.c`, a popup;
 the second line of the grid's message says so while there is a card). It shows the folders, the images of memory cards (131072 bytes, `.VMU` /

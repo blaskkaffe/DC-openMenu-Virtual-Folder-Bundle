@@ -582,8 +582,8 @@ uif_sync(void) {
     }
 }
 
-/* The File screen's card grid shows a pill over each controller that is not a standard one: keyboard, mouse, light gun, fishing
- * rod, arcade stick and so on, made like the main menu's caption pills (body and lighter border, in the colours of the pill of the same position: A as Play, B as
+/* The File screen's card grid draws a keyboard, mouse, light gun, fishing rod, arcade stick and so on with its own model. A device there is
+ * no model for is a controller with a pill over it that says what it is, made like the main menu's caption pills (body and lighter border, in the colours of the pill of the same position: A as Play, B as
  * File, C as Music, D as Settings). */
 static void
 draw_pad_labels(void) {
@@ -596,6 +596,7 @@ draw_pad_labels(void) {
         tw[p] = 0.0f;
         if (!dev || !dev->valid) {
             bfs_set_pad_name(&fs, p, "");
+            bfs_set_pad_model(&fs, p, 0);
             pad_adapter[p][0] = '\0';
             continue;
         }
@@ -604,7 +605,10 @@ draw_pad_labels(void) {
         }
         memcpy(product, dev->info.product_name, sizeof(dev->info.product_name));
         product[sizeof(dev->info.product_name)] = '\0';
-        if (!pad_kind_name(dev->info.functions, product, kind[p])) {
+        const char* known = pad_kind_name(dev->info.functions, product, kind[p]);
+        const int model = pad_kind_model(known);
+        bfs_set_pad_model(&fs, p, model);
+        if (!known) {
             /* a standard controller has no pill, unless it is an adapter that was opened here: then its name */
             if (!pad_adapter[p][0]) {
                 bfs_set_pad_name(&fs, p, "Controller");
@@ -613,6 +617,9 @@ draw_pad_labels(void) {
             snprintf(kind[p], PAD_KIND_MAX, "%s", pad_adapter[p]);
         }
         bfs_set_pad_name(&fs, p, kind[p]); /* the plate of the selected controller says what it is */
+        if (model) {
+            continue; /* it is seen what it is */
+        }
         if (!bfs_pad_px(&fs, p, &px[p], &py[p])) {
             continue;
         }

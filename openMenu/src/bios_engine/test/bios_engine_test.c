@@ -830,6 +830,49 @@ test_pad_kind(void) {
 }
 
 /* The File screen with its windows drawn by the app: copying to a card chosen in a window, over a file of the same name; delete. */
+/* The devices above the cards: a model for each kind there is one for, whole and of the size of the controller's place. */
+static void
+test_pad_models(const bios_rom* rom) {
+    static const char* const names[] = {"Dreamcast Mouse", "Keyboard", "Dreamcast Gun", "Dreamcast Fishing Controller", "Maracas Controller",
+                                        "Racing Controller", "Arcade Stick", "Twin Stick", "Densha de Go"};
+    static bmenu m;
+    static bfs fs;
+    for (int i = 0; i < 9; i++) {
+        char kind[PAD_KIND_MAX];
+        const int id = pad_kind_model(pad_kind_name(0x01000000u, names[i], kind));
+        nj_object o;
+        CHECK(id == BMODEL_PAD_MOUSE + i && bmodel_build(id, &o) == 0);
+        const nj_mesh* q = o.nodes[0].mesh;
+        const float s = bmodel_pad_scale(id), up = bmodel_pad_lift(id);
+        int tris = 0, ok = 1;
+        for (int p = 0; p < q->npolys; p++) {
+            tris += q->polys[p].ntris;
+            for (int c = 0; c < 3 * q->polys[p].ntris; c++) {
+                ok &= q->polys[p].corners[c].idx < q->nverts;
+            }
+        }
+        for (int v = 0; v < q->nverts; v++) {
+            ok &= fabsf(q->verts[v].pos.x * s) <= 4.0f && q->verts[v].pos.y * s + up >= -2.95f && q->verts[v].pos.y * s + up <= 3.6f;
+        }
+        CHECK(ok && tris > 200 && tris <= 620);
+        nj_object_free(&o);
+    }
+    CHECK(pad_kind_model(NULL) == 0 && pad_kind_model("Panther") == 0 && bmodel_pad_scale(0) == 1.0f && bmodel_pad_lift(0) == 0.0f);
+    bmenu_init(&m, rom, NULL);
+    memset(fsc_cards, 0, sizeof(fsc_cards));
+    bfs_init(&fs, &m, NULL, fsc_cards);
+    fs.ports = 3;
+    bfs_open(&fs);
+    bfs_set_pad_model(&fs, 1, BMODEL_PAD_KEYBOARD);
+    fs_steps(&m, &fs, 40, 0);
+    const bvm_obj *a = bvm_find(&m.vm, 0x1002), *b = bvm_find(&m.vm, 0x1003);
+    CHECK(a && b && a->model == 17 && a->model_scale == 0.0f && b->model == BMODEL_PAD_KEYBOARD && b->model_scale == bmodel_pad_scale(BMODEL_PAD_KEYBOARD));
+    bfs_set_pad_model(&fs, 1, 0); /* a controller is plugged in instead */
+    fs_steps(&m, &fs, 2, 0);
+    CHECK(b->model == 17 && b->model_scale == 0.0f && b->model_off[1] == 0.0f);
+    bmenu_free(&m);
+}
+
 /* What an SD card holds, shown as a ninth card, and files copied to it. */
 static void
 test_filescr_sd(const bios_rom* rom) {
@@ -1259,6 +1302,7 @@ test_real_rom(const char* path) {
     test_filescr_real(&rom);
     test_filescr_windows(&rom);
     test_filescr_sd(&rom);
+    test_pad_models(&rom);
     test_header_logo(&rom);
     test_strips(&rom);
     test_cache_screen(&rom, 0);
@@ -1378,7 +1422,7 @@ test_models(const bios_rom* rom) {
         for (int p = 0; p < m->npolys; p++) {
             total += m->polys[p].ntris;
         }
-        CHECK(total <= 330); /* budget: about what the main screen icons use (234 to 486 triangles) */
+        CHECK(total <= (id >= BMODEL_PAD_MOUSE ? 620 : 330)); /* budget: about what the main screen icons use (234 to 486 triangles) */
         if (bmodel_case_single(id) == BMODEL_CASE_WHITE || bmodel_case_single(id) == BMODEL_CASE_PAL || bmodel_case_single(id) == BMODEL_CASE_DARK || bmodel_case_single(id) == BMODEL_CASE_CLEAR_WHITE || bmodel_case_single(id) == BMODEL_CASE_CLEAR_BLACK) {
             const int list = bmodel_case_is_list(id); /* the game list's: open at the back, the spine a flat colour */
             CHECK(front_tris == 2 && back_tris == (list ? 0 : 2)); /* one picture slot on the front, one on the back */

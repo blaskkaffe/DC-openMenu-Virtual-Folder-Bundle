@@ -10,6 +10,7 @@
 #include <bios_surface.h>
 #include <bios_text.h>
 #include "ui_filewin.h"
+#include <pad_kind.h>
 /* the list of the SD card, with a folder of this PC as the card */
 #include "sd_saves.h"
 #include "ui_sdcard.h"
@@ -83,6 +84,22 @@ main(int argc, char** argv) {
     bfs_open(&fs);
     go(40, 0);
     shot(d, "g0_grid");
+    static const char* const devs[] = {"mouse", "keyboard", "gun", "fishing", "maracas", "wheel", "arcade", "twin stick", "train"};
+    for (int k = 0; k < 9; k += 3) { /* the devices, the standard controller at A */
+        char kind[PAD_KIND_MAX], name[8];
+        fs.ports = 15;
+        for (int i = 0; i < 3; i++) {
+            bfs_set_pad_name(&fs, i + 1, pad_kind_name(0, devs[k + i], kind));
+            bfs_set_pad_model(&fs, i + 1, pad_kind_model(kind));
+        }
+        go(3, 0);
+        snprintf(name, sizeof(name), "p%d", k / 3);
+        shot(d, name);
+        if (k == 0) {
+            keys("URR"), shot(d, "p3_selected"), keys("LLD");
+        }
+    }
+    fs.ports = 1;
     if (system("rm -rf " SDS_ROOT "; mkdir -p " SDS_ROOT "/OPENMENU/VMU " SDS_ROOT "/OPENMENU/SAVES/MK-51000 " SDS_ROOT "/OPENMENU/SAVES/MK-51035 " SDS_ROOT "/MUSIC " SDS_ROOT "/Backups; cd " SDS_ROOT
                "; head -c 131072 /dev/zero > MYCARD.VMU; cp MYCARD.VMU OPENMENU/SAVES/MK-51000/SLOT1.VMU; head -c 1056 /dev/zero > SONIC.DCI; cp SONIC.DCI CRAZY.DCI; head -c 3000000 /dev/zero > game.bin;"
                "head -c 40000 /dev/zero > readme.txt; for i in 1 2 3 4 5; do head -c 9000 /dev/zero > OPENMENU/OPTION$i.CFG; done; touch -d 2026-12-20 MYCARD.VMU OPENMENU/SAVES/MK-51000/SLOT1.VMU")) return 1;
