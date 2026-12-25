@@ -42,10 +42,14 @@ unsigned char host_font[0x100000], host_region = 1;
 static uint64_t clock_us;
 uint64_t timer_us_gettime64(void) { return clock_us += 7; }
 uint8_t* syscall_font_address(void) { return host_font; }
-file_t fs_open(const char* p, int m) { return FILEHND_INVALID; }
+/* MUSIC=1: a menu disc with a MUSIC folder */
+static const char songs_lst[] = "#MUSIC 1\n00000001.MP3\t245\t\tThe Testers\tSong of the Blue Harbor\n00000002.MP3\t187\t\tThe Testers\tNight Ferry\n00000003.MP3\t0\t\t\tRecording 12\n"
+                                "00000004.MP3\t312\tDriving\tKite Fighters\tAlpine Circuit (Extended Mix)\n00000005.MP3\t201\tDriving\tMetro Drift\tCity Runner\n";
+static int songs_at = -1;
+file_t fs_open(const char* p, int m) { return getenv("MUSIC") && strstr(p, "MUSIC.LST") ? (songs_at = 0, 1) : FILEHND_INVALID; }
 int fs_close(file_t f) { return 0; }
-ssize_t fs_read(file_t f, void* b, size_t n) { return -1; }
-size_t fs_total(file_t f) { return 0; }
+ssize_t fs_read(file_t f, void* b, size_t n) { memcpy(b, songs_lst, n); return (ssize_t)n; }
+size_t fs_total(file_t f) { return sizeof(songs_lst) - 1; }
 int sem_init(semaphore_t* s, int v) { return 0; }
 int sem_wait(semaphore_t* s) { return 0; }
 int sem_signal(semaphore_t* s) { return 0; }
@@ -167,16 +171,19 @@ static void shot(const char* dir, const char* name) {
 
 /* ---- what the screen talks to ---- */
 static radio_status_t rs;
+static int is_song;
 static dcnow_status_t cs;
 static int vol = 80;
 void sound_sfx(int s) {}
 void dcnow_conn_poll(dcnow_status_t* o) { *o = cs; }
 void dcnow_conn_autostart(void) { cs.state = DCNOW_CONN_CONNECTING; }
-void radio_play(const rl_station* s) { memset(&rs, 0, sizeof(rs)); strcpy(rs.station, s->name); rs.state = RADIO_WAITING; }
+void radio_play(const rl_station* s) { memset(&rs, 0, sizeof(rs)); strcpy(rs.station, s->name); strcpy(rs.title, s->by); is_song = rl_is_song(s); rs.state = is_song ? RADIO_PLAYING : RADIO_WAITING; rs.kbps = 192; rs.seconds = 73; }
 void radio_stop(void) { rs.state = RADIO_OFF; }
 void radio_status(radio_status_t* o) { *o = rs; }
 void radio_set_volume(int v) { vol = v < 0 ? 0 : v > 100 ? 100 : v; }
 int radio_volume(void) { return vol; }
+int radio_is_song(void) { return is_song; }
+void radio_tick(int online) {}
 /* Something like music: 120 beats a minute with a kick, a bass line, chords, a melody and hats. */
 int heard_now(int16_t* out, int n) {
     if (rs.state != RADIO_PLAYING) { memset(out, 0, n * 2); return 0; }
@@ -267,7 +274,15 @@ int main(int argc, char** argv) {
     gfx_init(&rom);
     bmenu_init(&menu, &rom, NULL);
     vs_set_scene(&menu.scene);
-    urd_open(&menu, 0);
+    urd_open(&menu, 0, !getenv("OFFLINE"));
+    if (getenv("MUSIC")) {
+        frames(90); shot(argv[2], "m1_stopped");
+        press("A"); frames(60); shot(argv[2], "m2_song");
+        press("X"); frames(3); shot(argv[2], "m3_more"); press("AB");
+        press("RRA"); frames(3); shot(argv[2], "m4_list"); press("B"); frames(3); shot(argv[2], "m5_folders");
+        press("DA"); frames(3); shot(argv[2], "m6_folder"); press("DA"); rs.state = RADIO_ENDED; urd_tick(0, 0); frames(60); shot(argv[2], "m7_next");
+        return 0;
+    }
     frames(90); shot(argv[2], "1_stopped");
     press("U"); frames(2); shot(argv[2], "1_dial");
     press("RR"); frames(4); shot(argv[2], "1_dial_turning"); frames(60);

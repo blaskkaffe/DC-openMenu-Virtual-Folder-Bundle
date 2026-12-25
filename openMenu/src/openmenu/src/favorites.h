@@ -32,7 +32,7 @@ int favorites_save_ok(void);
 #define FORK_BG_MASK 0x0E
 #define FORK_FLAG_DARK 0x10
 #define FORK_FLAG_JP_LOGOS_EN 0x20
-#define FORK_FLAG_CD_PLAYER 0x80 /* the Music icon opens the CD player also while the online features are on; 0: the web radio (ui_radio.h) */
+/* 0x80 was the CD player behind the Music icon: free, may be set in old files */
 unsigned favorites_flags(void);
 void favorites_set_flags(unsigned flags);
 

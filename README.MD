@@ -109,8 +109,8 @@ Copying, deleting, resetting and extending write to real memory cards: back up a
 
 ### Music and Internet
 
-- **Web radio** (the Music icon while Online features are on): internet radio in the BIOS's CD player, with about 3200 MP3 stations in 17 genres, favorites, song titles and stations of your own (`RADIO.M3U`), and 35 visualizers (most after dcplaya's), behind the menu and full screen. It plays on while you browse. Not tried on a console yet. The stations were collected by enfilade for [his dcplaya](https://github.com/enfilade99/dcplaya); the decoder is [minimp3](https://github.com/lieff/minimp3).
-- **Music** is the BIOS's CD player (the disc in the drive, its buttons and digits).
+- **Your own songs**: put MP3 files in a folder named `MUSIC` on the GDEMU's SD card (folders in it become albums) and save with this repository's GD MENU Card Manager. It puts them into the menu disc, because the console cannot see the card's own files. The Music icon plays them, also without a connection. Up to 999 songs and about 1 GB; after changing the folder save again.
+- **Web radio** (in the same list while Online features are on): internet radio in the BIOS's CD player, with about 3200 MP3 stations in 17 genres, favorites, song titles and stations of your own (`RADIO.M3U`), and 35 visualizers (most after dcplaya's), behind the menu and full screen. It plays on while you browse. Not tried on a console yet. The stations were collected by enfilade for [his dcplaya](https://github.com/enfilade99/dcplaya); the decoder is [minimp3](https://github.com/lieff/minimp3).
 - With **Settings > Online features** on, the icon becomes **Internet**: players online, the games being played (A starts a game that is on the card), upcoming events and the connection settings, through Dreamcast Now! or DCNET. News needs the DreamPi companion and is not there yet. The header logo follows the network, with a turning swirl while connecting.
 - Connection through a modem, a broadband adapter, a LAN adapter or the serial cable to a DreamPi.
 

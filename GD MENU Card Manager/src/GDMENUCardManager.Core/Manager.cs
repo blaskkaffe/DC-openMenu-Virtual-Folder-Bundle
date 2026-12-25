@@ -2217,6 +2217,8 @@ namespace GDMENUCardManager.Core
             var menuGdiPath = Path.Combine(currentAppPath, "tools", MenuKindSelected.ToString(), "menu_gdi");
             var menuDataPath = Path.Combine(currentAppPath, "tools", MenuKindSelected.ToString(), "menu_data");
             result.MenuBaseSize = Helper.GetDirectorySize(menuGdiPath) + Helper.GetDirectorySize(menuDataPath);
+            if (MenuKindSelected == MenuKind.openMenu)
+                result.MenuBaseSize += Audio.MusicFolder.Size(Audio.MusicFolder.Find(sdPath)); // its songs go into the menu disc
 
             // Find folders that will be deleted (unused numbered folders)
             foreach (var item in await Helper.GetDirectoriesAsync(sdPath))
@@ -3464,6 +3466,9 @@ namespace GDMENUCardManager.Core
 
                 // The games' own disc labels (0GDTEX.PVR) for the launcher's disc models.
                 await BuildDiscLabelDatAsync(dataPath);
+
+                // The MP3 files of the card's MUSIC folder, for the menu's music screen.
+                await Task.Run(() => Audio.MusicFolder.Build(Audio.MusicFolder.Find(sdPath), dataPath));
 
                 await Helper.CopyDirectoryAsync(menuGdiSrc, cdiPath);
                 /* Copy to low density */

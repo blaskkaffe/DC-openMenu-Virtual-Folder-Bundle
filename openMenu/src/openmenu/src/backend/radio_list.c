@@ -10,7 +10,9 @@ static const char builtin[] =
 #include "radio_stations.inc"
     ;
 
-#define MAX_GENRES 32
+#define MAX_FOLDERS 48
+#define MAX_GENRES (32 + MAX_FOLDERS)
+#define MAX_SONGS 999
 #define MAX_FAVORITES 32
 #define MAX_OWN 500
 
@@ -24,7 +26,9 @@ static struct {
     int first, count;
 } genres[MAX_GENRES];
 static int genre_n;
-static int builtin_first; /* entries before it come from the M3U file */
+static int own_first, builtin_first; /* entries before own_first are songs, before builtin_first from the M3U file */
+static int web_genre;                /* the first genre that needs the network */
+static int web_on = 1;
 
 static uint32_t fav_hash[MAX_FAVORITES];
 static int fav_n;
@@ -100,9 +104,74 @@ own_name(const char* at, char* out, size_t size) {
     snprintf(out, size, "%.*s", RL_NAME - 1, url);
 }
 
+static const char* music_text;
+static size_t music_size;
+static const char* music_dir = "";
+
+void
+rl_set_music(const char* text, size_t len, const char* dir) {
+    music_text = text;
+    music_size = text ? len : 0;
+    music_dir = dir;
+}
+
+void
+rl_set_web(int on) {
+    web_on = on;
+}
+
+int
+rl_songs(void) {
+    return own_first;
+}
+
+/* Field `n` of a line of MUSIC.LST */
+static const char*
+music_field(const char* line, int n, size_t* len) {
+    const char *const end = music_text + music_size, *stop = line + line_len(line, end);
+    if (stop > line && stop[-1] == '\r') {
+        stop--;
+    }
+    for (;; n--) {
+        const char* tab = memchr(line, '\t', (size_t)(stop - line));
+        const char* e = tab ? tab : stop;
+        if (!n) {
+            *len = (size_t)(e - line);
+            return line;
+        }
+        if (!tab) {
+            *len = 0;
+            return stop;
+        }
+        line = tab + 1;
+    }
+}
+
+static void
+music_copy(const char* line, int n, char* out, size_t size) {
+    size_t len;
+    const char* p = music_field(line, n, &len);
+    snprintf(out, size, "%.*s", (int)(len < size ? len : size - 1), p);
+}
+
 static int
 entry_get(int e, rl_station* out) {
     const char* s = entries[e].line;
+    out->by[0] = '\0';
+    out->seconds = 0;
+    if (e < own_first) {
+        char field[RL_NAME];
+        music_copy(s, 0, field, sizeof(field));
+        snprintf(out->url, sizeof(out->url), "%s%s", music_dir, field);
+        music_copy(s, 1, field, sizeof(field));
+        out->seconds = atoi(field);
+        music_copy(s, 3, out->by, sizeof(out->by));
+        music_copy(s, 4, out->name, sizeof(out->name));
+        if (!out->name[0]) {
+            music_copy(s, 0, out->name, sizeof(out->name));
+        }
+        return 0;
+    }
     if (e < builtin_first) {
         own_name(s, out->name, sizeof(out->name));
         return rl_clean_url(s, line_len(s, own_text + own_size), out->url, sizeof(out->url));
@@ -154,7 +223,7 @@ rl_init(const char* own, size_t own_len) {
     for (const char* p = builtin; p < end; p++) {
         n += *p == '\n';
     }
-    entries = malloc(sizeof(entry) * (size_t)(n + MAX_OWN));
+    entries = malloc(sizeof(entry) * (size_t)(n + MAX_OWN + MAX_SONGS));
     if (!entries) {
         return 0;
     }
@@ -162,18 +231,38 @@ rl_init(const char* own, size_t own_len) {
     genres[genre_n].first = genres[genre_n].count = 0;
     genre_n++;
     n = 0;
+    /* the songs, a genre for each folder (they come sorted by it); too many folders: the last one takes the rest */
+    for (const char* p = music_text; p && p < music_text + music_size && n < MAX_SONGS;) {
+        const size_t len = line_len(p, music_text + music_size);
+        size_t file, dir, was = 0;
+        music_field(p, 0, &file);
+        if (file && *p != '#') {
+            const char* d = music_field(p, 2, &dir);
+            const char* old = n ? music_field(entries[genres[genre_n - 1].first].line, 2, &was) : NULL;
+            if (!n || ((was != dir || memcmp(old, d, dir)) && genre_n < MAX_FOLDERS)) {
+                genres[genre_n].name = dir ? d : "My music";
+                genres[genre_n].first = n;
+                genres[genre_n++].count = 0;
+            }
+            entries[n++].line = p;
+            genres[genre_n - 1].count++;
+        }
+        p += len + 1;
+    }
+    own_first = n;
+    web_genre = genre_n;
     char url[RL_URL];
-    for (const char* p = own; p && p < own + own_len && n < MAX_OWN;) {
+    for (const char* p = own; p && p < own + own_len && n < own_first + MAX_OWN;) {
         const size_t len = line_len(p, own + own_len);
         if (len && *p != '#' && rl_clean_url(p, len, url, sizeof(url)) == 0) {
             entries[n++].line = p;
         }
         p += len + 1;
     }
-    if (n) {
+    if (n > own_first) {
         genres[genre_n].name = "My stations";
-        genres[genre_n].first = 0;
-        genres[genre_n++].count = n;
+        genres[genre_n].first = own_first;
+        genres[genre_n++].count = n - own_first;
     }
     builtin_first = n;
     for (const char* p = builtin; p < end;) {
@@ -191,18 +280,18 @@ rl_init(const char* own, size_t own_len) {
         p += line_len(p, end) + 1;
     }
     find_favorites();
-    return genre_n;
+    return rl_genres();
 }
 
 int
 rl_genres(void) {
-    return genre_n;
+    return web_on || !genre_n ? genre_n : web_genre;
 }
 
 const char*
 rl_genre_name(int genre, char* out, size_t size) {
     const char* s = genre >= 0 && genre < genre_n ? genres[genre].name : "";
-    snprintf(out, size, "%.*s", (int)strcspn(s, "\n"), s);
+    snprintf(out, size, "%.*s", (int)strcspn(s, "\t\r\n"), s);
     return out;
 }
 

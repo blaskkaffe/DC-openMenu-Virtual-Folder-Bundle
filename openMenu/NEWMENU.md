@@ -530,7 +530,9 @@ The BIOS builds each list in RAM and sends it by DMA (`km_ta_list_init`, 0x8C0DA
 free meanwhile. The build now uses KOS's vertex DMA mode (`GFX_VERTEX_DMA`, `pvr_set_vertbuf`, 1 MB for the translucent list, 128 KB
 for the opaque one; a full buffer drops the rest of the frame instead of overrunning it). The CPU sorter costs 15 ms more (30 fps).
 
-## Music: the BIOS CD player
+## The BIOS CD player (engine)
+
+Not a screen of its own any more (the menu is made for GDEMU and such, there is no audio CD to play): the music screen below is built from it.
 
 `bios_engine/bios_cdplayer`: the Music screen as `music_screen_update` (0x8C018BC8) builds it: BACK (0x1110 at
 -19.53, -14.84), the five buttons 0x1301..0x1305 (scripts 0x17..0x1B), the disc 0x1200 (script 0x1C, shown and
@@ -541,18 +543,25 @@ button gets var0 = 1 (its script lights it and plays its motion), BACK var0 = 1 
 it jump (var1 = 1) with the confirm sound, as the BIOS buttons do; nothing is played. B or A on BACK leaves.
 Preview: `bios_preview dc_boot.bin out.ppm 120 <cursor> -13` (`BIOS_PREVIEW_NODISC=1`: empty drive).
 
-## Web radio
+## Music: songs and web radio
 
-The main menu's Music icon opens it (the Internet has no icon of its own any more: START). It needs Online features; with them off, or with
-Settings > Music button on CD player, the icon opens the BIOS's CD player. 
+The main menu's Music icon opens it. It lists the songs of the menu disc first and, with Online features on, the web radio's stations.
+
+Songs: the console sees only the disc image that is mounted, not the files on the GDEMU's SD card, so the Card Manager puts the MP3 files of
+the card's `MUSIC` folder into the menu disc when it saves (`Core/Audio/MusicFolder.cs`, tested in `GDMENUCardManager.ScraperTests`):
+`MUSIC/xxxxxxxx.MP3`, named by the CRC32 of the sound (a star stays with its song), without tags and pictures, and `MUSIC/MUSIC.LST` with a
+line for each: file, seconds, folder, artist, title, tabs between, ASCII. 999 songs, 48 folders, 1 GB with everything else on the menu disc.
+`radio_list.c` makes a genre of each folder ("My music": the ones in none), `radio.c` plays them (`serve_song`: the file into the same ring;
+at its end silence follows until the last sample was heard, then RADIO_ENDED), `urd_tick` goes on to the next one on every screen. Shuffle is
+in More (not saved). No network is needed. Test: `test/radio_play_test.sh` compares what would be heard with the file.
 
 The screen (`ui_radio.c`) is the BIOS's CD player without its TRACK and TIME ovals: while a station plays its number in the genre (with a
 third digit from 100) and how long it has played, with "of n" and the bit rate under them, the buttons play,
 stop and step; the fifth opens the list: genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in
 EXTENDED.SYS, `netprefs.c`). The top is a dial in the glass of the player's
 buttons (`bscene_draw_glass`: the dome of model 9 with its mirrored picture, its quarters moved apart; green as a selected button while the
-dial has the cursor) around a dark display (`draw_display`): Up goes to it, Left/Right turn it, the station it rests on plays; its first stop is the audio CD (A opens the
-CD player). Y stars the station, X opens More (full screen visualizer, which one, volume, station list), START the Internet, B leaves. It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
+dial has the cursor) around a dark display (`draw_display`): Up goes to it, Left/Right turn it, the station it rests on plays.
+Y stars the station, X opens More (shuffle, full screen visualizer, which one, volume, list), START the Internet, B leaves. It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
 
 - Stations: `backend/radio_stations.inc`, about 3200 plain http MP3 streams collected by enfilade for his dcplaya
   (https://github.com/enfilade99/dcplaya, `tools/gen_radio_stations.py` makes the file). Own ones: `RADIO.M3U` in `OPENMENU` on the serial SD card

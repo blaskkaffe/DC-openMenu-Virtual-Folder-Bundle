@@ -9,6 +9,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <kos/fs.h>
 #include <kos/thread.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -126,9 +127,14 @@ heard_off(void) {
     return -1;
 }
 
+/* the disc */
+file_t fs_open(const char* path, int mode) { return open(path, mode); }
+ssize_t fs_read(file_t f, void* buf, size_t n) { assert(!((uintptr_t)buf & 31)); usleep(3000); return read(f, buf, n); }
+int fs_close(file_t f) { return close(f); }
+
 int
 main(int argc, char** argv) { /* <url> <seconds> <file> */
-    static const char* const names[] = {"off", "waiting", "connecting", "buffering", "playing", "failed"};
+    static const char* const names[] = {"off", "waiting", "connecting", "buffering", "playing", "failed", "ended"};
     pthread_t t;
     assert(argc > 3);
     heard = fopen(argv[3], "wb");
@@ -141,7 +147,7 @@ main(int argc, char** argv) { /* <url> <seconds> <file> */
     for (int f = 0; f < atoi(argv[2]) * 60; f++) {
         radio_status_t st;
         char line[400];
-        radio_tick(f > 20);
+        radio_tick(f > 20 && argv[1][0] != '/'); /* a song does not wait for the network */
         radio_status(&st);
         snprintf(line, sizeof(line), "%s | %s | %s | %d kbps %d Hz", names[st.state], st.title, st.state == RADIO_FAILED ? st.note : "", st.kbps, st.hz);
         if (strcmp(line, last)) printf("%5.1f s (%d s played) %s\n", f / 60.0, st.seconds, strcpy(last, line));

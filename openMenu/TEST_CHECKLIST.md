@@ -304,7 +304,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] File screen, memory card grid, copy a save: nothing missing or flickering
 
 ### Web radio (the Music icon, Online features on)
-- [ ] The third icon is the music note and says Music; A opens the radio; with Settings > Music button on CD player, the CD player
+- [ ] The third icon is the music note and says Music; A opens the songs and the radio
 - [ ] A on Play while offline: it goes online by itself, then the station plays (which connection: modem / BBA / W5500 / serial?)
 - [ ] The sound: clean, right pitch, left and right the right way round, menu sounds over it
 - [ ] Ten minutes of one station: no gaps, no slow drift into noise; which kbps the screen says =>
@@ -340,7 +340,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 
 ## New look: radio dial, ovals, globe (branch new-look)
 - [ ] All button ovals are fully on the TV's picture (radio player, station list, Internet)
-- [ ] Radio: Up goes to the dial (yellow frame), Left/Right turn it, the station starts after a moment; Audio CD as its first stop, A opens the CD player
+- [ ] Radio: Up goes to the dial (green), Left/Right turn it, the station starts after a moment
 - [ ] X: More; full screen, another visualizer, volume and the station list from there
 - [ ] Y stars a station; START opens the Internet
 - [ ] Visualizer 30 / 31: ripples and tunnel turn into each other smoothly, behind the menu and full screen
@@ -397,6 +397,14 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Case viewer: text scrolls with Up/Down, logos under the case, the four buttons at the bottom not cut off
 - [ ] Internet: every tab, Settings and ISP settings change values and scroll; the A button says what it does
 - [ ] Chat: sign in, join, say something; long lines not cut in a bad place
+
+### Songs from the SD card (2026-12-25)
+- [ ] Folder MUSIC with MP3s on the GDEMU's SD card, save with the new Card Manager: Music lists them, also in folders
+- [ ] They play without a connection and with Online features off; the next one follows by itself, also in Play, File and Settings
+- [ ] No gaps or clicks in Play while covers load and while scrolling fast (128 and 320 kbit/s)
+- [ ] Shuffle in More; Y stars a song, the star is still there after a restart and after songs were added
+- [ ] A game starts while a song plays
+- [ ] How long does saving take with a large MUSIC folder? =>
 
 ### File windows and the date popup (2026-12-25): back up the cards first
 - [ ] File: A on a save shows its icon, name and date

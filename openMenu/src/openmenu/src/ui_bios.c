@@ -57,7 +57,6 @@
 #include "ui_ctrl.h"
 #include "ui_files.h"
 #include "vmu_art.h"
-#include <bios_cdplayer.h>
 #include "ui_list.h"
 #include "ui_buttons.h"
 #include "ui_popup.h"
@@ -68,7 +67,7 @@
 #include "video.h"
 #include "feature_badges.h"
 
-typedef enum { SCREEN_MAIN, SCREEN_GAMES, SCREEN_SETTINGS, SCREEN_DATETIME, SCREEN_FILE, SCREEN_MUSIC, SCREEN_INTERNET, SCREEN_RADIO, SCREEN_CTRL } screen_t;
+typedef enum { SCREEN_MAIN, SCREEN_GAMES, SCREEN_SETTINGS, SCREEN_DATETIME, SCREEN_FILE, SCREEN_INTERNET, SCREEN_RADIO, SCREEN_CTRL } screen_t;
 
 /* The BIOS runs its logic at a fixed 60 steps per second and catches up when a frame takes
  * longer; the animations were written for that rate. */
@@ -92,7 +91,7 @@ static bmenu menu; /* (defined here for set_icon_labels; the same object further
 
 static const char* const icon_names[BMENU_ICONS] = {"Play", "File", "Music", "Settings"};
 
-/* The main menu's icon labels. Music opens the web radio or the CD player (uis_radio()); the Internet has no icon: START pulls it down. */
+/* The main menu's icon labels. Music opens the songs and the web radio (ui_radio.c); the Internet has no icon: START pulls it down. */
 static void
 set_icon_labels(void) {
     for (int i = 0; i < BMENU_ICONS; i++) {
@@ -151,7 +150,6 @@ static screen_t screen;
 static bpage page;
 static blist glist;                 /* the game list screen */
 static int have_meta;               /* META.DAT loaded: players, VMU blocks */
-static bcdplayer cdp;                 /* the Music screen: the BIOS CD player, its buttons do nothing yet */
 static bdt dtedit;                    /* the date and time editor */
 static int about_open;                /* the About box over the settings */
 static int credits_open;              /* the Credits box over the settings */
@@ -1466,7 +1464,6 @@ screen_accent(void) {
         case SCREEN_GAMES: return BMENU_ACCENT_PLAY;
         case SCREEN_FILE:
         case SCREEN_CTRL: return BMENU_ACCENT_FILE;
-        case SCREEN_MUSIC:
         case SCREEN_INTERNET:
         case SCREEN_RADIO: return BMENU_ACCENT_MUSIC;
         case SCREEN_SETTINGS:
@@ -2378,7 +2375,6 @@ log_label(void) {
         case SCREEN_SETTINGS: return "settings";
         case SCREEN_DATETIME: return "date/time";
         case SCREEN_FILE: return "file";
-        case SCREEN_MUSIC: return "cd player";
         case SCREEN_INTERNET: return "internet";
         case SCREEN_RADIO: return "radio";
         case SCREEN_CTRL: return "controller";
@@ -2667,9 +2663,6 @@ draw_screen(void) {
     } else if (screen == SCREEN_CTRL) {
         draw_background(gfx_sink());
         uic_draw();
-    } else if (screen == SCREEN_MUSIC) {
-        draw_background(gfx_sink());
-        bcd_draw(&cdp, gfx_sink());
     } else if (screen == SCREEN_RADIO) {
         if (!urd_full_screen()) {
             draw_background(gfx_sink());
@@ -2824,13 +2817,6 @@ open_settings(int tab) {
 }
 
 static void
-open_cd_player(void) {
-    bcd_open(&cdp, &menu, 1, 0, 0); /* the disc of the drive is shown; nothing to play */
-    cdp.pal = console_is_pal();
-    screen = SCREEN_MUSIC;
-}
-
-static void
 handle_main(button_t b) {
     switch (b) {
         case BTN_UP:
@@ -2876,13 +2862,10 @@ handle_main(button_t b) {
                 sound_sfx(BAUDIO_SFX_ENTER);
                 uis_snapshot();
                 open_settings(settings_tab);
-            } else if (menu.selected == ICON_MUSIC && uis_radio()) {
-                sound_sfx(BAUDIO_SFX_ENTER);
-                urd_open(&menu, console_is_pal());
-                screen = SCREEN_RADIO;
             } else if (menu.selected == ICON_MUSIC) {
                 sound_sfx(BAUDIO_SFX_ENTER);
-                open_cd_player();
+                urd_open(&menu, console_is_pal(), sf_dcnow[0] != DCNOW_OFF);
+                screen = SCREEN_RADIO;
             } else {
                 sound_sfx(BAUDIO_SFX_ERROR);
                 show_notice("Not available yet");
@@ -3946,32 +3929,6 @@ handle_games(button_t b) {
     }
 }
 
-/* The Music screen: the BIOS CD player (cdplayer_cursor_cb). Left / right move, A on a button makes it jump with the
- * confirm sound, A on BACK or B leaves. */
-static void
-handle_music(button_t b) {
-    switch (b) {
-        case BTN_LEFT:
-            if (bcd_nav(&cdp, BCD_LEFT)) sound_sfx(BAUDIO_SFX_CURSOR);
-            break;
-        case BTN_RIGHT:
-            if (bcd_nav(&cdp, BCD_RIGHT)) sound_sfx(BAUDIO_SFX_CURSOR);
-            break;
-        case BTN_A:
-            if (cdp.cursor != BCD_BACK) {
-                if (bcd_press(&cdp, cdp.cursor)) sound_sfx(BAUDIO_SFX_CONFIRM);
-                break;
-            }
-            /* fall through: A on BACK */
-        case BTN_B:
-            sound_sfx(BAUDIO_SFX_CANCEL);
-            bmenu_show_main(&menu, ICON_MUSIC);
-            screen = SCREEN_MAIN;
-            break;
-        default: break;
-    }
-}
-
 static void
 leave_settings(void) {
     OM_TRACE("OM leave settings: save\n");
@@ -4446,11 +4403,6 @@ apply_hover(void) {
         }
         case SCREEN_INTERNET: uin_hover(ux, uy); break;
         case SCREEN_RADIO: urd_hover(ux, uy); break;
-        case SCREEN_MUSIC: {
-            int i = bcd_item_at_px(ux, uy);
-            if (i >= 0 && bcd_set_cursor(&cdp, i)) sound_sfx(BAUDIO_SFX_CURSOR);
-            break;
-        }
         case SCREEN_SETTINGS: {
             if (bpage_back_at_px(ux, uy)) {
                 if (!page.back_selected) sound_sfx(BAUDIO_SFX_CURSOR);
@@ -4497,7 +4449,6 @@ vmu_icon(void) {
         case SCREEN_GAMES: return icon_model[ICON_PLAY];
         case SCREEN_FILE:
         case SCREEN_CTRL: return icon_model[ICON_FILE];
-        case SCREEN_MUSIC:
         case SCREEN_RADIO: return icon_model[ICON_MUSIC];
         case SCREEN_SETTINGS:
         case SCREEN_DATETIME: return icon_model[ICON_SETTINGS];
@@ -4730,8 +4681,6 @@ ui_bios_run(const bios_rom* rom) {
                 }
                 uif_handle(b);
             }
-        } else if (screen == SCREEN_MUSIC) {
-            handle_music(b);
         } else if (screen == SCREEN_RADIO) {
             const int to = urd_handle(b);
             if (to == URD_LEAVE) {
@@ -4739,10 +4688,6 @@ ui_bios_run(const bios_rom* rom) {
                 screen = SCREEN_MAIN;
             } else if (to == URD_SAVER) {
                 ss_start();
-            } else if (to == URD_CD) { /* the first stop of the dial */
-                radio_stop();
-                bmenu_show_main(&menu, ICON_MUSIC);
-                open_cd_player();
             }
         } else if (screen == SCREEN_CTRL) {
             if (uic_handle(b)) { /* left the controller screen: back to the card grid */
@@ -4767,13 +4712,9 @@ ui_bios_run(const bios_rom* rom) {
         svmu_tick();
         bgm_tick();
         if (radio_has_sound()) {
-            if (uis_radio()) {
-                dcnow_status_t conn;
-                dcnow_conn_poll(&conn);
-                radio_tick(conn.state == DCNOW_CONN_ONLINE);
-            } else {
-                radio_stop(); /* turned off in the Settings */
-            }
+            dcnow_status_t conn;
+            dcnow_conn_poll(&conn);
+            urd_tick(conn.state == DCNOW_CONN_ONLINE, sf_dcnow[0] != DCNOW_OFF);
         }
 
         /* Real-time logic steps: as many as the elapsed time asks for. */
@@ -4851,8 +4792,6 @@ ui_bios_run(const bios_rom* rom) {
             uif_sync();
         } else if (screen == SCREEN_CTRL) {
             uic_sync();
-        } else if (screen == SCREEN_MUSIC) {
-            bcd_sync(&cdp);
         } else if (screen == SCREEN_INTERNET) {
             if (sheet_way >= 0) {
                 uin_sync();

@@ -14,6 +14,41 @@
 #include "radio_list.h"
 #include "radio_proto.h"
 
+/* the songs of the menu disc: a genre for each folder, before the stations */
+static void
+songs(void) {
+    static const char text[] = "#MUSIC 1\n00000001.MP3\t245\t\tThe Testers\tFirst\n00000002.MP3\t\t\t\tSecond\r\n0000000A.MP3\t61\tDriving\tSomebody\tThird\n0000000B.MP3";
+    rl_station s;
+    char name[RL_NAME];
+    const int web = rl_init(NULL, 0);
+    rl_set_music(text, sizeof(text) - 1, "/cd/MUSIC/");
+    assert(rl_init("http://a.example/x", 18) == web + 4 && rl_songs() == 4);
+    assert(!strcmp(rl_genre_name(1, name, sizeof(name)), "My music") && rl_count(1) == 2 && !strcmp(rl_genre_name(2, name, sizeof(name)), "Driving") && rl_count(2) == 1);
+    assert(!strcmp(rl_genre_name(4, name, sizeof(name)), "My stations") && rl_count(4) == 1 && rl_get(4, 0, &s) == 0 && !rl_is_song(&s) && !strcmp(s.url, "a.example/x"));
+    assert(rl_get(1, 0, &s) == 0 && rl_is_song(&s) && !strcmp(s.url, "/cd/MUSIC/00000001.MP3") && !strcmp(s.name, "First") && !strcmp(s.by, "The Testers") && s.seconds == 245);
+    assert(rl_get(1, 1, &s) == 0 && !strcmp(s.name, "Second") && !s.by[0] && !s.seconds);
+    assert(rl_get(2, 0, &s) == 0 && !strcmp(s.name, "Third"));
+    assert(rl_get(3, 0, &s) == 0 && !strcmp(s.name, "0000000B.MP3") && !strcmp(s.url, "/cd/MUSIC/0000000B.MP3")); /* a short line */
+    const uint32_t star[2] = {rl_hash("a.example/x"), rl_hash("/cd/MUSIC/0000000A.MP3")};
+    rl_set_favorites(star, 2);
+    assert(rl_count(0) == 2 && rl_get(0, 1, &s) == 0 && !strcmp(s.name, "Third"));
+    rl_set_web(0);
+    assert(rl_genres() == 4);
+    rl_set_web(1);
+    rl_set_favorites(star, 0);
+    static char many[60 * 40];
+    int n = 0;
+    for (int i = 0; i < 60; i++) {
+        n += sprintf(many + n, "%08X.MP3\t1\tFolder %d\t\tx\n", i, i);
+    }
+    rl_set_music(many, (size_t)n, "/cd/MUSIC/");
+    rl_init(NULL, 0);
+    assert(rl_songs() == 60 && rl_count(1) == 1 && rl_count(47) == 14); /* the last one takes the rest */
+    rl_set_music(NULL, 0, "");
+    rl_init(NULL, 0);
+    assert(rl_songs() == 0 && rl_genres() == web);
+}
+
 static void
 list(void) {
     static const char own[] = "#EXTM3U\r\n#EXTINF:-1,My first\r\nhttp://a.example:8000/live\r\n\r\n/http/b.example/x.mp3<endpath><force-mp3>\r\n"
@@ -160,6 +195,7 @@ body(void) {
 
 int
 main(void) {
+    songs();
     list();
     answers();
     body();

@@ -1,5 +1,6 @@
 /* radio: see radio.h. */
 #include <malloc.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +10,7 @@
 
 #include <arch/timer.h>
 #include <dc/spu.h>
+#include <kos/fs.h>
 #include <kos/mutex.h>
 #include <kos/thread.h>
 
@@ -50,6 +52,7 @@ static volatile uint32_t ring_in, ring_out; /* bytes since the station was conne
 static volatile unsigned ring_gen;          /* the request whose stream is in the ring, 0 = none */
 static volatile unsigned play_gen;          /* the request the decoding thread is at */
 static volatile int stream_kbps;
+static volatile int ring_end;               /* a song: all of it has been put into the ring */
 
 /* ---- status ---- */
 
@@ -289,11 +292,49 @@ serve(unsigned g, const rl_station* s, char* buf, int size) {
     }
 }
 
+/* A song from the disc: the file into the ring, as the drive gives it. */
+static void
+serve_song(unsigned g, const rl_station* s, uint8_t* buf, int size) {
+    file_t f = fs_open(s->url, O_RDONLY);
+    if (f == FILEHND_INVALID) {
+        set_state(g, RADIO_FAILED, "The song cannot be read");
+        return;
+    }
+    while (play_gen != 0 && !net_abort) { /* the decoder lets go of the last one */
+        thd_sleep(5);
+    }
+    ring_in = ring_out = 0;
+    ring_end = 0;
+    stream_kbps = 0;
+    set_state(g, RADIO_BUFFERING, NULL);
+    uint32_t skip = 0, at = 0;
+    ring_gen = g;
+    while (!net_abort && !quit) {
+        const ssize_t n = fs_read(f, buf, (size_t)size); /* whole sectors: the drive's data comes straight into buf */
+        if (n <= 0) {
+            break;
+        }
+        if (!at && n > 10 && !memcmp(buf, "ID3", 3)) { /* a tag at the start, maybe with a picture in it: not music */
+            skip = 10 + ((uint32_t)(buf[6] & 127) << 21 | (uint32_t)(buf[7] & 127) << 14 | (uint32_t)(buf[8] & 127) << 7 | (buf[9] & 127));
+        }
+        const uint32_t from = skip > at ? skip - at : 0;
+        if (from < (uint32_t)n) {
+            ring_put(buf + from, (int)(n - (ssize_t)from));
+        }
+        at += (uint32_t)n;
+    }
+    fs_close(f);
+    ring_end = 1;
+    while (ring_gen == g && !net_abort && !quit) {
+        thd_sleep(20); /* the decoder says when it is over */
+    }
+}
+
 static void*
 net_main(void* arg) {
     (void)arg;
     enum { BUF = 8192 };
-    char* buf = malloc(BUF);
+    char* buf = memalign(32, BUF);
     unsigned done = 0;
     while (!quit) {
         rl_station s;
@@ -308,7 +349,12 @@ net_main(void* arg) {
             continue;
         }
         done = g;
-        serve(g, &s, buf, BUF);
+        if (rl_is_song(&s)) {
+            serve_song(g, &s, (uint8_t*)buf, BUF);
+        } else {
+            ring_end = 0;
+            serve(g, &s, buf, BUF);
+        }
         if (ring_gen == g) {
             ring_gen = 0;
         }
@@ -348,7 +394,8 @@ decode(player* p) {
                 left -= run;
             }
         }
-        if (p->in_n - p->in_at < 2048) {
+        const int last = ring_end && ring_in == ring_out; /* a song's last bytes: there is no more to wait for */
+        if (p->in_n - p->in_at < (last ? 32 : 2048)) {
             return 0;
         }
         mp3dec_frame_info_t info;
@@ -415,7 +462,7 @@ play_stream(player* p, unsigned g) {
         uint32_t need = (uint32_t)(kbps * PREBUFFER_MS / 8);
         need = need < 16384 ? 16384 : need > RING * 3 / 4 ? RING * 3 / 4 : need;
         const uint32_t have = ring_in - ring_out;
-        if (have < need) {
+        if (have < need && !ring_end) {
             mutex_lock(&lock);
             if (gen == g && active && st.state != RADIO_FAILED) {
                 st.state = RADIO_BUFFERING;
@@ -426,6 +473,11 @@ play_stream(player* p, unsigned g) {
             continue;
         }
         if (!held && !decode(p)) {
+            if (ring_end) { /* not one frame of music in it */
+                set_state(g, RADIO_FAILED, "This file is not an MP3");
+                ring_gen = 0;
+                return;
+            }
             continue; /* no music in what came: more */
         }
         held = 1;
@@ -451,6 +503,7 @@ play_stream(player* p, unsigned g) {
         const uint64_t t0 = timer_us_gettime64();
         int64_t drift = 0, played = 0; /* samples: what the chip is ahead of the clock; played since t0 */
         int same = 1;
+        int64_t over = -1; /* a song: the sample after its last */
         while (ring_gen == g && !quit && same) {
             played = (int64_t)((timer_us_gettime64() - t0) * a.rate / 1000000u) + drift;
             const uint32_t clock_pos = (uint32_t)played & (a.samples - 1);
@@ -476,6 +529,16 @@ play_stream(player* p, unsigned g) {
                 held = 0;
                 continue; /* the next one at once: the ring is filled up before the thread sleeps */
             }
+            if (!held && ring_end && ring_in == ring_out) { /* the song's end: silence after it, until all of it was heard */
+                over = over < 0 ? written : over;
+                if (played >= over) {
+                    break;
+                }
+                p->samples = 1152;
+                memset(p->pcm, 0, sizeof(p->pcm));
+                held = 1;
+                continue;
+            }
             if (written - played < LEAD_MIN && !held) {
                 break; /* the network has not kept up: silence, and fill the buffer again */
             }
@@ -489,6 +552,10 @@ play_stream(player* p, unsigned g) {
         heard_note(0, 0, 0, 0);
         aica_pair_stop();
         total += (double)played / a.rate;
+        if (over >= 0 && ring_gen == g) {
+            set_state(g, RADIO_ENDED, NULL);
+            ring_gen = 0;
+        }
     }
 }
 
@@ -548,6 +615,7 @@ radio_play(const rl_station* s) {
     memset(&st, 0, sizeof(st));
     want = *s;
     snprintf(st.station, sizeof(st.station), "%s", s->name);
+    snprintf(st.title, sizeof(st.title), "%s", s->by);
     st.state = RADIO_WAITING;
     active = 0; /* radio_tick() starts it */
     waiting = 1;
@@ -571,7 +639,7 @@ radio_stop(void) {
 
 void
 radio_tick(int online) {
-    if (waiting && online) {
+    if (waiting && (online || radio_is_song())) {
         waiting = 0;
         if (!start_threads()) {
             mutex_lock(&lock);
@@ -598,6 +666,11 @@ radio_set_volume(int percent) {
 int
 radio_volume(void) {
     return volume;
+}
+
+int
+radio_is_song(void) {
+    return rl_is_song(&want);
 }
 
 int

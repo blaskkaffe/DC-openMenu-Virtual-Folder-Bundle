@@ -279,6 +279,8 @@ class P
         Check(disc[0x18] != 1, "padded disc label has alpha (not RGB565)");
         Directory.Delete(tmp, true);
 
+        MusicTests.Run(Check);
+
         Console.WriteLine(fails == 0 ? "scraper tests: ok" : $"scraper tests: {fails} failed");
         Environment.Exit(fails == 0 ? 0 : 1);
     }

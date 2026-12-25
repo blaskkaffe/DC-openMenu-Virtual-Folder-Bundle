@@ -74,8 +74,6 @@ Label limit 17 characters (the value pill starts at x 304), value limit 27, help
                    help (36): Use DEFAULTS.INI [BIOSMENU] at start
 35 Internet        Online features       15  Off, On (Manual Connect), On (Auto-Connect)   [longest 19]
                    help (37): On: START opens the Internet anywhere
-36 Internet        Music button          12  CD player, Web radio   [longest 9]
-                   help (34): Web radio turns Online features on
 37 Internet        Player list refresh   19  Off, 10 seconds, 20 seconds, 30 seconds, 45 seconds, 60 seconds   [longest 10] <- LONG LABEL  [Internet screen]
                    help (33): How often the online lists update
 38 Internet        VMU online status     17  Off, On   [longest 3]  [Internet screen]

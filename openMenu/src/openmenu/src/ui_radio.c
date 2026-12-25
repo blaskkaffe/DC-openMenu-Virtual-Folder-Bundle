@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <arch/timer.h>
 #include <kos/fs.h>
 
 #include <bios_audio.h>
@@ -38,6 +39,8 @@
 #define SHOW_W (TOP_W - 26.0f)
 #define SHOW_H (TOP_H - 16.0f)
 
+#define MUSIC_DIR "/cd/MUSIC/"
+
 /* the list */
 #define LIST_X 52.0f
 #define LIST_Y 30.0f
@@ -70,10 +73,14 @@ static bcdplayer cdp;
 static bmenu* menu;
 static int console_pal;
 static char* own; /* RADIO.M3U: stays in memory, the list points into it */
+static char* songs; /* MUSIC.LST, the same */
 static int list_ready;
+static int web = 1; /* the online features are on: the stations are listed too */
 
 static int genre = 1, station; /* what the buttons play */
 static int playing;            /* a station was chosen */
+static int song_seconds = -1;  /* it is a song this long (0: not known); -1 a station */
+#define SHUFFLE_MOST 999
 static radio_status_t st;
 static dcnow_status_t conn;
 
@@ -86,14 +93,15 @@ static int notice_frames;
 static unsigned frame;
 static int list_icon = -1;
 
-/* the dial: Up goes to it, Left/Right turn it, and the station it rests on for a moment plays (when one is playing: else A starts it). The first stop is the audio CD. */
-#define DIAL_CD (-1)
+/* the dial: Up goes to it, Left/Right turn it, and the station it rests on for a moment plays (when one is playing: else A starts it). */
 #define DIAL_REST 40 /* frames */
 #define DIAL_STEP 188.0f /* pixels from a station to the next */
 static int dial_on, dial_at, dial_wait;
 static float dial_slide; /* pixels the stations still have to move */
 
-enum { MORE_FULL, MORE_VIS, MORE_AUTO, MORE_AROUND, MORE_VOLUME, MORE_LIST, MORE_SAVER, MORE_ROWS };
+static int shuffle; /* the songs of a folder in any order: Previous, Next and what follows a song */
+
+enum { MORE_SHUFFLE, MORE_FULL, MORE_VIS, MORE_AUTO, MORE_AROUND, MORE_VOLUME, MORE_LIST, MORE_SAVER, MORE_ROWS };
 static int more_open, more_row;
 
 /* the visualizer over the whole screen */
@@ -116,28 +124,43 @@ load_favorites(void) {
     rl_set_favorites(h, n);
 }
 
-/* Stations of the user's own: RADIO.M3U on the SD card (folder OPENMENU) or on the menu disc. */
-static size_t
-load_own(void) {
-    static const char* const names[] = {"/sd/OPENMENU/RADIO.M3U", "/cd/RADIO.M3U"};
-    for (int i = 0; i < 2; i++) {
-        file_t f = fs_open(names[i], O_RDONLY);
-        if (f == FILEHND_INVALID) {
-            continue;
-        }
-        size_t n = (size_t)fs_total(f);
-        n = n > 65536 ? 65536 : n;
-        own = malloc(n + 1);
-        ssize_t got = own ? fs_read(f, own, n) : -1;
-        fs_close(f);
-        if (got > 0) {
-            own[got] = '\0';
-            return (size_t)got;
-        }
-        free(own);
-        own = NULL;
+/* A text file as a whole, NULL when it is not there; *n: its length. */
+static char*
+load_text(const char* name, size_t most, size_t* n) {
+    file_t f = fs_open(name, O_RDONLY);
+    if (f == FILEHND_INVALID) {
+        return NULL;
     }
-    return 0;
+    *n = (size_t)fs_total(f);
+    *n = *n > most ? most : *n;
+    char* text = malloc(*n + 1);
+    ssize_t got = text ? fs_read(f, text, *n) : -1;
+    fs_close(f);
+    if (got <= 0) {
+        free(text);
+        return NULL;
+    }
+    text[got] = '\0';
+    *n = (size_t)got;
+    return text;
+}
+
+/* The songs in the menu disc's MUSIC folder (the Card Manager puts them there), and stations of the user's own: RADIO.M3U on the SD card
+ * (folder OPENMENU) or on the menu disc. */
+static void
+load_list(void) {
+    size_t n = 0, m = 0;
+    songs = load_text(MUSIC_DIR "MUSIC.LST", 256 << 10, &m);
+    rl_set_music(songs, m, MUSIC_DIR);
+    own = load_text("/sd/OPENMENU/RADIO.M3U", 65536, &n);
+    own = own ? own : load_text("/cd/RADIO.M3U", 65536, &n);
+    list_ready = rl_init(own, own ? n : 0) > 0;
+}
+
+static int
+here_is_song(int g, int i) {
+    rl_station s;
+    return rl_get(g, i, &s) == 0 && rl_is_song(&s);
 }
 
 static int
@@ -170,16 +193,51 @@ start(int g, int i) {
         sound_sfx(BAUDIO_SFX_ERROR);
         return;
     }
+    if (!web && !rl_is_song(&s)) { /* a starred station */
+        sound_sfx(BAUDIO_SFX_ERROR);
+        say("Online features are off (Settings)");
+        return;
+    }
     genre = g;
     station = i;
     playing = 1;
+    song_seconds = rl_is_song(&s) ? s.seconds : -1;
     dial_at = i;
     dial_wait = 0;
     radio_play(&s);
+    if (rl_is_song(&s)) {
+        return; /* needs no network */
+    }
     dcnow_conn_poll(&conn);
     if (conn.state != DCNOW_CONN_ONLINE && conn.state != DCNOW_CONN_CONNECTING) {
         dcnow_conn_autostart(); /* the station starts when the console is online (radio_tick) */
     }
+}
+
+/* The song `dir` places on in the shuffled order of the genre; the order stays until another genre is played. */
+static int
+shuffled(int dir, int n) {
+    static uint16_t order[SHUFFLE_MOST];
+    static int order_n, order_genre = -1;
+    if (order_n != n || order_genre != genre) {
+        for (int i = 0; i < n; i++) {
+            order[i] = (uint16_t)i;
+        }
+        for (int i = n - 1; i > 0; i--) {
+            const int k = rand() % (i + 1);
+            const uint16_t t = order[i];
+            order[i] = order[k];
+            order[k] = t;
+        }
+        order_n = n;
+        order_genre = genre;
+    }
+    for (int i = 0; i < n; i++) {
+        if (order[i] == station) {
+            return order[(i + dir + n) % n];
+        }
+    }
+    return 0;
 }
 
 static void
@@ -187,22 +245,38 @@ step(int dir) {
     const int n = rl_count(genre);
     if (n > 0) {
         dial_slide = (float)dir * DIAL_STEP;
-        start(genre, (station + dir + n) % n);
+        start(genre, shuffle && n <= SHUFFLE_MOST && here_is_song(genre, station) ? shuffled(dir, n) : (station + dir + n) % n);
     }
 }
 
-/* The dial by one stop: the CD, then the genre's stations; it ends at both ends. */
+void
+urd_tick(int online, int web_allowed) {
+    web = web_allowed;
+    if (!web && !radio_is_song()) {
+        radio_stop(); /* turned off in the Settings */
+        return;
+    }
+    radio_tick(online);
+    radio_status_t now;
+    radio_status(&now);
+    if (now.state == RADIO_ENDED) {
+        step(1); /* the next song, whatever screen is open */
+        dial_slide = 0;
+    }
+}
+
+/* The dial by one stop; it ends at both ends. */
 static void
 turn_dial(int dir) {
     const int to = dial_at + dir;
-    if (to < DIAL_CD || to >= rl_count(genre)) {
+    if (to < 0 || to >= rl_count(genre)) {
         sound_sfx(BAUDIO_SFX_ERROR);
         return;
     }
     dial_at = to;
     dial_slide += (float)dir * DIAL_STEP;
     dial_slide = dial_slide > DIAL_STEP * 1.5f ? DIAL_STEP * 1.5f : dial_slide < -DIAL_STEP * 1.5f ? -DIAL_STEP * 1.5f : dial_slide;
-    dial_wait = to == DIAL_CD ? 0 : DIAL_REST;
+    dial_wait = DIAL_REST;
     sound_sfx(BAUDIO_SFX_CURSOR);
 }
 
@@ -215,7 +289,7 @@ toggle_star(int g, int i) {
     }
     const int r = np_station_toggle(rl_hash(s.url));
     sound_sfx(r < 0 ? BAUDIO_SFX_ERROR : BAUDIO_SFX_CONFIRM);
-    say(r < 0 ? "Favorites are full (16 stations)" : r ? "Added to Favorites" : "Taken off Favorites");
+    say(r < 0 ? "Favorites are full (16)" : r ? "Added to Favorites" : "Taken off Favorites");
     load_favorites();
     if (genre == RL_FAVORITES && g == RL_FAVORITES && playing && !r) { /* the list the buttons go through got shorter */
         station = i < station ? station - 1 : station;
@@ -262,15 +336,21 @@ button_pictures(int on) {
 }
 
 void
-urd_open(bmenu* m, int pal) {
+urd_open(bmenu* m, int pal, int web_allowed) {
+    web = web_allowed;
+    rl_set_web(web);
     menu = m;
     console_pal = pal;
     if (!list_ready) {
-        const size_t n = load_own();
-        list_ready = rl_init(own, n) > 0;
+        load_list();
+        srand((unsigned)timer_us_gettime64());
         load_favorites();
         genre = rl_count(RL_FAVORITES) ? RL_FAVORITES : 1;
         list_genre = sel[0] = genre;
+    }
+    if (genre >= rl_genres()) { /* a station's, and they are off now */
+        genre = list_genre = sel[0] = rl_songs() ? 1 : 0;
+        station = sel[1] = top[1] = playing = 0;
     }
     bcd_open(&cdp, m, 1, 0, 0);
     cdp.pal = pal;
@@ -347,7 +427,7 @@ handle_list(button_t b) {
             if (list_open == 1) {
                 if (!rl_count(sel[0])) {
                     sound_sfx(BAUDIO_SFX_ERROR);
-                    say("Y on a station makes it a favorite");
+                    say("Y on a song or station makes it a favorite");
                     return URD_STAY;
                 }
                 if (list_genre != sel[0]) {
@@ -455,7 +535,9 @@ handle_more(button_t b) {
         case BTN_RIGHT:
         case BTN_A: {
             const int by = b == BTN_LEFT ? -1 : 1;
-            if (more_row == MORE_VIS) {
+            if (more_row == MORE_SHUFFLE) {
+                shuffle = !shuffle;
+            } else if (more_row == MORE_VIS) {
                 vs_choose(vs_which() + by);
             } else if (more_row == MORE_AUTO) {
                 vs_set_auto(!vs_auto());
@@ -530,7 +612,7 @@ urd_handle(button_t b) {
             sound_sfx(BAUDIO_SFX_CONFIRM);
             step(b == BTN_PAGE_UP ? -1 : 1);
             break;
-        case BTN_Y: toggle_star(genre, dial_at >= 0 ? dial_at : station); break;
+        case BTN_Y: toggle_star(genre, dial_at); break;
         case BTN_X:
             sound_sfx(BAUDIO_SFX_ENTER);
             more_open = 1;
@@ -539,9 +621,6 @@ urd_handle(button_t b) {
         case BTN_A:
             if (dial_on) {
                 sound_sfx(BAUDIO_SFX_CONFIRM);
-                if (dial_at == DIAL_CD) {
-                    return leave(URD_CD);
-                }
                 if (busy && dial_at == station) {
                     radio_stop();
                 } else {
@@ -671,6 +750,9 @@ state_text(char* out, size_t size) {
             if (st.title[0]) {
                 return st.title;
             }
+            if (song_seconds >= 0) {
+                return rl_genre_name(genre, out, size); /* no artist: the folder */
+            }
             snprintf(out, size, "On air");
             return out;
         default: return "Stopped";
@@ -741,9 +823,7 @@ draw_station(void) {
         const int i = dial_at + k;
         const uint32_t c = k ? GREY : YELLOW;
         const float x = 320.0f + (float)k * DIAL_STEP + dial_slide;
-        if (i == DIAL_CD) {
-            dial_name("Audio CD", x, SHOW_Y + 12.0f, 10, c);
-        } else if (i >= 0 && rl_get(genre, i, &s) == 0) {
+        if (i >= 0 && rl_get(genre, i, &s) == 0) {
             char starred[RL_NAME + 2];
             snprintf(starred, sizeof(starred), "%s%s", !k && np_station_starred(rl_hash(s.url)) ? "* " : "", s.name);
             dial_name(starred, x, SHOW_Y + 12.0f, k ? 10 : 22, c);
@@ -752,8 +832,8 @@ draw_station(void) {
     for (int k = 0; k < 6; k++) { /* the pointer */
         gfx_rect(311.0f + (float)k * 1.4f, SHOW_Y - 5.0f + (float)k * 3.0f, 18.0f - 2.8f * (float)k, 3.0f, 0.46f, 0xFFFFD433u);
     }
-    if (dial_at == DIAL_CD) {
-        snprintf(line, sizeof(line), "A opens the CD player");
+    if (!rl_count(genre)) {
+        snprintf(line, sizeof(line), "No music yet: MP3s go in the MUSIC folder");
     } else if (playing && dial_at == station) {
         char what[160];
         snprintf(line, sizeof(line), "%s", state_text(what, sizeof(what)));
@@ -774,7 +854,7 @@ static const char*
 a_word(void) {
     const int busy = st.state != RADIO_OFF && st.state != RADIO_FAILED;
     if (dial_on) {
-        return dial_at == DIAL_CD ? "Open" : busy && dial_at == station ? "Stop" : "Play";
+        return busy && dial_at == station ? "Stop" : "Play";
     }
     switch (cdp.cursor) {
         case BCD_BACK: return "Back";
@@ -793,7 +873,10 @@ draw_player(void) {
     if (playing) { /* under the two readouts */
         snprintf(line, sizeof(line), "of %d", rl_count(genre));
         gfx_text(line, (station + 1 >= 100 ? 119.0f : 139.0f) - (float)gfx_text_width(line) / 2.0f, READ_Y, TEXT_Z, WHITE, 1);
-        if (st.state == RADIO_PLAYING && st.kbps) {
+        if (song_seconds > 0) {
+            snprintf(line, sizeof(line), "of %d:%02d", song_seconds / 60, song_seconds % 60);
+            gfx_text(line, 504.0f - (float)gfx_text_width(line) / 2.0f, READ_Y, TEXT_Z, WHITE, 1);
+        } else if (st.state == RADIO_PLAYING && st.kbps) {
             snprintf(line, sizeof(line), "%d kbps", st.kbps);
             gfx_text(line, 504.0f - (float)gfx_text_width(line) / 2.0f, READ_Y, TEXT_Z, WHITE, 1);
         }
@@ -812,14 +895,15 @@ draw_player(void) {
 /* X: what there is no button for */
 static void
 draw_more(void) {
-    static const char* const names[MORE_ROWS] = {"Full screen", "Visualizer", "Change by itself", "Controllers on blob", "Volume", "Station list", "Screensaver"};
+    static const char* const names[MORE_ROWS] = {"Shuffle songs", "Full screen", "Visualizer", "Change by itself", "Controllers on blob", "Volume", "Song and station list", "Screensaver"};
     const up_box b = more_box();
     char volume[8];
     snprintf(volume, sizeof(volume), "%d%%", radio_volume());
     gfx_set_on_top(GFX_TOP_POPUP);
     up_frame(&menu->scene, &b, BMENU_ACCENT_MUSIC, "More", NULL, "A: Choose  B: Back");
     for (int r = 0; r < MORE_ROWS; r++) {
-        const char* v = r == MORE_VIS      ? rv_name(vs_which())
+        const char* v = r == MORE_SHUFFLE  ? (shuffle ? "On" : "Off")
+                        : r == MORE_VIS    ? rv_name(vs_which())
                         : r == MORE_AUTO   ? (vs_auto() ? "On" : "Off")
                         : r == MORE_AROUND ? (np_around() ? "On" : "Off")
                         : r == MORE_VOLUME ? volume
@@ -836,7 +920,7 @@ draw_list(void) {
     const float x = LIST_X + 16.0f, right = LIST_X + LIST_W - 16.0f;
     gfx_plate(LIST_X, LIST_Y, LIST_W, LIST_H, PANE_Z, GFX_PLATE_ARGB);
     snprintf(line, sizeof(line), "%d/%d", n ? sel[l] + 1 : 0, n);
-    up_title(x, LIST_Y + 7.0f, LIST_W - 32.0f, list_open == 1 ? "Web radio" : rl_genre_name(list_genre, name, sizeof(name)), line, UP_PAGE_Z);
+    up_title(x, LIST_Y + 7.0f, LIST_W - 32.0f, list_open == 1 ? (web ? "Music and web radio" : "Music") : rl_genre_name(list_genre, name, sizeof(name)), line, UP_PAGE_Z);
     for (int r = 0; r < ROWS && top[l] + r < n; r++) {
         const int i = top[l] + r;
         const float y = ROWS_Y + (float)r * ROW_H;
@@ -857,9 +941,14 @@ draw_list(void) {
         if (np_station_starred(rl_hash(s.url))) {
             up_star(x + 6.0f, y + ROW_H * 0.5f, 7.0f, TEXT_Z);
         }
-        s.name[playing && list_genre == genre && i == station ? 33 : 42] = '\0';
+        const int here = playing && list_genre == genre && i == station && st.state != RADIO_OFF;
+        if (!here && s.by[0]) { /* the artist at the right */
+            s.by[18] = '\0';
+            gfx_text(s.by, right - 16.0f - (float)gfx_text_width(s.by), y + 2.0f, TEXT_Z, side, 1);
+        }
+        s.name[here ? 33 : s.by[0] ? 26 : 42] = '\0';
         gfx_text(s.name, x + 18.0f, y + 2.0f, TEXT_Z, col, 1);
-        if (playing && list_genre == genre && i == station && st.state != RADIO_OFF) {
+        if (here) {
             gfx_text("playing", right - 16.0f - (float)gfx_text_width("playing"), y + 2.0f, TEXT_Z, side, 1);
         }
     }

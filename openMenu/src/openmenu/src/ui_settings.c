@@ -68,17 +68,15 @@ static const char* const autostart_modes[] = {"On", "Off"};
  * variable to point at (so the card defaults can name them); uis_get / uis_set read and write the flags. */
 static const char* const bg_modes[] = {"BIOS blue", "Green", "Orange", "Purple", "Red", "Grey"}; /* bg_palette.c */
 static const char* const jp_logo_modes[] = {"Japanese text", "English text"};
-static const char* const music_button_modes[] = {"CD player", "Web radio"};
 static const char* const saver_modes[] = {"Off", "1 minute", "3 minutes", "5 minutes", "10 minutes", "20 minutes", "30 minutes"};
 static const uint8_t saver_minutes[] = {0, 1, 3, 5, 10, 20, 30}; /* kept in netprefs.h's part of the file */
 static uint8_t saver_byte[1];
 static uint8_t* saver_var = saver_byte;
-static uint8_t bg_byte[1], dark_byte[1], jplogo_byte[1], beat_byte[1], radio_byte[1];
+static uint8_t bg_byte[1], dark_byte[1], jplogo_byte[1], beat_byte[1];
 static uint8_t* beat_var = beat_byte;
 static uint8_t* bg_var = bg_byte;
 static uint8_t* dark_var = dark_byte;
 static uint8_t* jplogo_var = jplogo_byte;
-static uint8_t* radio_var = radio_byte;
 
 /* To add a setting, add a row here (and the choice names above) with the next free number. The rows run in the order of their tab; the last
  * NET_ROWS rows are not in the list, the Internet screen shows them (uis_net_first). */
@@ -132,7 +130,7 @@ static const row_def rows[] = {
     /* the main branch's online (DC Now) setting, same values: Off, On, Auto-connect. It stays here: the Internet screen (START) only
      * opens once it is on. */
     {0, 35, "Internet", "Online features", "On: START opens the Internet anywhere", &sf_dcnow, DCNOW_END + 1, online_modes},
-    {0, 36, "Internet", "Music button", "Web radio turns Online features on", &radio_var, 2, music_button_modes},
+    /* 36 was the Music button: CD player or web radio */
     /* shown on the Internet screen's Settings page */
     {0, 37, "Internet", "Player list refresh", "How often the online lists update", &sf_dcnow_refresh, DCNOW_REFRESH_END + 1,
      refresh_modes},
@@ -393,12 +391,6 @@ uis_clock_migrate(void) {
     }
 }
 
-/* The Music icon opens the web radio, unless the CD player was chosen or the online features are off. */
-int
-uis_radio(void) {
-    return !(favorites_flags() & FORK_FLAG_CD_PLAYER) && sf_dcnow[0] != DCNOW_OFF;
-}
-
 int
 uis_get(int row) {
     row = ROW(row);
@@ -418,9 +410,6 @@ uis_get(int row) {
     }
     if (VALID(row) && rows[row].var == &jplogo_var) {
         return (favorites_flags() & FORK_FLAG_JP_LOGOS_EN) != 0;
-    }
-    if (VALID(row) && rows[row].var == &radio_var) {
-        return uis_radio();
     }
     if (VALID(row) && rows[row].var == &saver_var) {
         int c = 0;
@@ -460,13 +449,6 @@ set_row(int row, int choice) {
     }
     if (VALID(row) && rows[row].var == &saver_var && choice >= 0 && choice < rows[row].count) {
         np_set_saver_minutes(saver_minutes[choice]);
-        return;
-    }
-    if (VALID(row) && rows[row].var == &radio_var && choice >= 0 && choice < rows[row].count) {
-        favorites_set_flags(choice ? favorites_flags() & ~(unsigned)FORK_FLAG_CD_PLAYER : favorites_flags() | FORK_FLAG_CD_PLAYER);
-        if (choice && sf_dcnow[0] == DCNOW_OFF) {
-            sf_dcnow[0] = DCNOW_ON; /* it needs a connection: made by hand or by the radio, not at every start */
-        }
         return;
     }
     if (VALID(row) && rows[row].var && choice >= 0 && choice < rows[row].count) {

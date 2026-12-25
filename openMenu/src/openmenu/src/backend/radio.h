@@ -1,5 +1,5 @@
 /*
- * radio: plays an internet radio station (MP3 over http) while the menu runs. The way it works comes from dcplaya's radio: an HTTP stream into
+ * radio: plays an internet radio station (MP3 over http), or a song from the disc (rl_is_song), while the menu runs. The way it works comes from dcplaya's radio: an HTTP stream into
  * a buffer, a decoder that takes from it, the station's own name and the song from the "icy" lines. dcplaya itself is built on a KOS 1.3 of
  * its own, with its own sound firmware and network code; here the network is this menu's (dcnow_net.c), the decoder is minimp3 (about a
  * tenth of the CPU for 128 kbit/s) and the sound goes out through aica_pair.
@@ -9,7 +9,7 @@
 
 #include "radio_list.h"
 
-enum { RADIO_OFF, RADIO_WAITING /* for the console to be online */, RADIO_CONNECTING, RADIO_BUFFERING, RADIO_PLAYING, RADIO_FAILED };
+enum { RADIO_OFF, RADIO_WAITING /* for the console to be online */, RADIO_CONNECTING, RADIO_BUFFERING, RADIO_PLAYING, RADIO_FAILED, RADIO_ENDED /* a song: heard to its end */ };
 
 typedef struct radio_status {
     int state;
@@ -30,4 +30,5 @@ void radio_set_volume(int percent); /* 0..100 */
 int radio_volume(void);
 void radio_shutdown(void); /* before another program starts and before the connection is taken down: threads and sockets are gone after it */
 
+int radio_is_song(void);   /* what was chosen needs no network */
 int radio_has_sound(void); /* a station is chosen: the background music stays silent */

@@ -9,7 +9,7 @@ ffmpeg -loglevel error -y -i "$T/a.mp3" -f s16le "$T/a.raw"
 python3 test/radio_server.py 8123 "$T/a.mp3" 128 & S=$!
 sleep 0.5; fail=0
 run() { # path, seconds, seconds of sound expected in one piece
-    echo "--- $1"; "$T/play" "127.0.0.1:8123$1" $2 "$T/h.raw" $4 2>"$T/err" || { fail=1; cat "$T/err"; }
+    echo "--- $1"; "$T/play" "$([ -f "$1" ] && echo "$1" || echo "127.0.0.1:8123$1")" $2 "$T/h.raw" $4 2>"$T/err" || { fail=1; cat "$T/err"; }
     python3 - "$T" "$3" <<'P' || fail=1
 import sys, numpy as np
 T, want = sys.argv[1], float(sys.argv[2])
@@ -27,6 +27,15 @@ P
     [ $fail = 0 ] || { echo "FAILED"; tail -5 "$T/err"; exit 1; }
 }
 if [ -n "$1" ]; then run "$@"; exit; fi
+# songs from the disc: all of it is heard, to the last sample; one with a tag and a picture's worth of bytes before the music
+ffmpeg -loglevel error -y -i "$T/a.mp3" -t 7 -c copy -write_xing 0 -id3v2_version 0 "$T/s.mp3"; ffmpeg -loglevel error -y -i "$T/s.mp3" -f s16le "$T/s.raw"
+python3 -c "import sys; d=open(sys.argv[1],'rb').read(); n=70000; open(sys.argv[2],'wb').write(b'ID3\3\0\0'+bytes([n>>21&127,n>>14&127,n>>7&127,n&127])+b'\xff\xfb\x90\0'*(n//4)+d+b'TAG'+bytes(125))" "$T/s.mp3" "$T/tag.mp3"
+cp "$T/a.raw" "$T/a.full"; cp "$T/s.raw" "$T/a.raw"
+run "$T/s.mp3" 10 6.9
+run "$T/tag.mp3" 10 6.9
+run "$T/s.mp3" 8 -1 zap
+head -c 60000 /dev/zero > "$T/no.mp3"; run "$T/no.mp3" 3 0
+cp "$T/a.full" "$T/a.raw"
 run /live 20 16
 run /chunked 9 5
 run /moved 9 5

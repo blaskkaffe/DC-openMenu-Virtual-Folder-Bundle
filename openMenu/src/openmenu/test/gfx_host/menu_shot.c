@@ -56,7 +56,7 @@ static int case_bind(void* user, const char* tag) { return 0; }
 static void draw_viewer(void);
 #include "menu_extract.inc"
 #define SET_ROWS ((int)(sizeof(set_rows) / sizeof(set_rows[0])) - 2) /* without the Internet screen's */
-static int set_value(int i) { const char* l = set_rows[i].label; return !strcmp(l, "Language") ? 1 : !strcmp(l, "Clock") ? 1 : !strcmp(l, "Screensaver") ? 4 : !strcmp(l, "Multi-disc games") ? 1 : !strcmp(l, "Recently played") ? 2 : !strcmp(l, "Serial VMU") ? 1 : !strcmp(l, "Online features") ? 2 : !strcmp(l, "Music button") ? 1 : 0; }
+static int set_value(int i) { const char* l = set_rows[i].label; return !strcmp(l, "Language") ? 1 : !strcmp(l, "Clock") ? 1 : !strcmp(l, "Screensaver") ? 4 : !strcmp(l, "Multi-disc games") ? 1 : !strcmp(l, "Recently played") ? 2 : !strcmp(l, "Serial VMU") ? 1 : !strcmp(l, "Online features") ? 2 : 0; }
 static int shown[40], nshown, editing;
 static int R(int i) { return i >= 1000 ? i - 1000 : shown[i]; }
 static void tab(int t) { page.tab = t; nshown = 0; for (int i = 0; i < SET_ROWS; i++) if (!strcmp(set_rows[i].group, groups[t].name)) shown[nshown++] = i; bpage_set_rows(&page, nshown); }
