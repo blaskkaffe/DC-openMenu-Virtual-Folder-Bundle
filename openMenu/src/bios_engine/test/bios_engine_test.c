@@ -833,8 +833,8 @@ test_pad_kind(void) {
 /* The devices above the cards: a model for each kind there is one for, whole and of the size of the controller's place. */
 static void
 test_pad_models(const bios_rom* rom) {
-    static const char* const names[] = {"Dreamcast Mouse", "Keyboard", "Dreamcast Gun", "Dreamcast Fishing Controller", "Maracas Controller",
-                                        "Racing Controller", "Arcade Stick", "Twin Stick", "Densha de Go"};
+    static const char* const names[] = {"Emulated Dreamcast Mouse", "Emulated Dreamcast Keyboard", "Dreamcast Gun", "Dreamcast Fishing Controller", "Maracas Controller",
+                                        "Racing Controller", "ASCII STICK", "Twin Stick", "TAITO 001 Controller"};
     static bmenu m;
     static bfs fs;
     for (int i = 0; i < 9; i++) {

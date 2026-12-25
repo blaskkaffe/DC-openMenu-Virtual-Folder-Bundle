@@ -28,10 +28,12 @@ static const struct {
     {"twin-stick", "Twin"},
     {"arcade", "Arcade"},
     {"fighting stick", "Arcade"},
+    {"ascii stick", "Arcade"}, /* the arcade stick's own name */
     {"racing", "Racing"},
     {"wheel", "Racing"},
     {"densha", "Train"},
     {"train", "Train"},
+    {"taito 001", "Train"}, /* the Densha de Go! controller's own name */
     {"panther", "Panther"},
     {"pop'n", "Pop'n Music"},
     {"popn", "Pop'n Music"},
