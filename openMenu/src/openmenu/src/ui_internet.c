@@ -1995,7 +1995,23 @@ draw_play(void) {
     for (int i = 0; i < ngames; i++) {
         playing += games[i].players > 0;
     }
-    snprintf(line, sizeof(line), "%d/%d, %d played now", ngames ? sel[LIST_PLAY] + 1 : 0, ngames, playing);
+    struct db_item* meta = NULL;
+    const game_row* on = ngames ? &games[sel[LIST_PLAY]] : NULL;
+    unsigned ways = 0;
+    if (on && !on->browser && have_meta && !db_get_meta(on->item->product, &meta) && meta) {
+        ways = (unsigned)db_item_connections(meta); /* what META.DAT says about the chosen game's connections */
+    }
+    size_t at = (size_t)snprintf(line, sizeof(line), "%d/%d", ngames ? sel[LIST_PLAY] + 1 : 0, ngames);
+    if (ways) {
+        static const char* const how[4] = {"modem", "BBA", "W5500", "serial"};
+        for (int k = 0; k < 4; k++) {
+            if (ways & (1u << k)) {
+                at += (size_t)snprintf(line + at, sizeof(line) - at, "  %s", how[k]);
+            }
+        }
+    } else {
+        snprintf(line + at, sizeof(line) - at, ", %d played now", playing);
+    }
     page_title("Online games", line);
     if (ngames == 0) {
         text_cut(have_meta ? "No online games on this card" : "No game information (META.DAT)", PANE_CHARS, x, LIST_Y, GREY);
@@ -2985,20 +3001,7 @@ draw_footer(void) {
         text = line;
     } else if (page == PAGE_PLAY && sel[LIST_PLAY] < ngames) {
         const game_row* g = &games[sel[LIST_PLAY]];
-        struct db_item* meta = NULL;
         text = g->browser ? "A: Start  B: Back" : "A: Start  Y: Star  B: Back";
-        if (!g->browser && have_meta && !db_get_meta(g->item->product, &meta) && meta && db_item_connections(meta)) { /* what META.DAT says about its connections */
-            static const char* const how[4] = {"modem", "BBA", "W5500", "serial"};
-            const unsigned c = db_item_connections(meta);
-            size_t at = 0;
-            line[0] = '\0';
-            for (int k = 0; k < 4 && at < sizeof(line); k++) {
-                if (c & (1u << k)) {
-                    at += (size_t)snprintf(line + at, sizeof(line) - at, "%s%s", at ? " " : "", how[k]);
-                }
-            }
-            gfx_text(line, PANE_X + PANE_W - PAD - (float)gfx_text_width(line), HEAD_Y, TEXT_Z, DIM, 1);
-        }
     } else if (page == PAGE_EVENTS) {
         text = view[page] == VIEW_A ? (nev_rows > 0 ? "A: Open  Y: Star  X: News  B: Back" : "X: News  B: Back") : (nnews > 0 ? "A: Read  X: Events  B: Back" : "X: Events  B: Back");
     } else if (page == PAGE_SETTINGS) {
