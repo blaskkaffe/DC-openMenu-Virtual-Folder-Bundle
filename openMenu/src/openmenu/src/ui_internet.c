@@ -2522,20 +2522,31 @@ static const char* const key_shape[KEY_TEX_H] = {
 };
 static int key_tex = -1;
 
+static float
+key_alpha(int x, int y) {
+    const char ch = key_shape[y][x];
+    return (float)(ch <= '9' ? ch - '0' : ch - 'A' + 10);
+}
+
 /* A flat key the same size and colour as the 3D oval (but a single picture): w wide (a wide key stretches the picture, as it stretched the oval). */
 static void
 key_flat(float cx, float cy, float w, uint32_t argb) {
     if (!gfx_dyn_valid(key_tex)) {
-        unsigned short px[KEY_TEX_W * KEY_TEX_H];
-        for (int y = 0; y < KEY_TEX_H; y++) {
-            for (int x = 0; x < KEY_TEX_W; x++) {
-                char ch = key_shape[y][x];
-                unsigned a = ch <= '9' ? (unsigned)(ch - '0') : (unsigned)(ch - 'A' + 10);
-                px[y * KEY_TEX_W + x] = (unsigned short)((a << 12) | 0x0FFF);
+        enum { W = 64, H = 32 }; /* the PVR only takes sizes that are powers of two: the shape is stretched to one, drawn it is its own size again */
+        static unsigned short px[W * H];
+        for (int y = 0; y < H; y++) {
+            for (int x = 0; x < W; x++) {
+                const float sx = ((float)x + 0.5f) * KEY_TEX_W / W - 0.5f, sy = ((float)y + 0.5f) * KEY_TEX_H / H - 0.5f;
+                const int x0 = sx > 0.0f ? (int)sx : 0, y0 = sy > 0.0f ? (int)sy : 0;
+                const int x1 = x0 + 1 < KEY_TEX_W ? x0 + 1 : x0, y1 = y0 + 1 < KEY_TEX_H ? y0 + 1 : y0;
+                const float fx = sx > 0.0f ? sx - (float)x0 : 0.0f, fy = sy > 0.0f ? sy - (float)y0 : 0.0f;
+                const float a = (key_alpha(x0, y0) * (1.0f - fx) + key_alpha(x1, y0) * fx) * (1.0f - fy) +
+                                (key_alpha(x0, y1) * (1.0f - fx) + key_alpha(x1, y1) * fx) * fy;
+                px[y * W + x] = (unsigned short)(((unsigned)(a + 0.5f) << 12) | 0x0FFF);
             }
         }
         gfx_dyn_free(key_tex);
-        key_tex = gfx_dyn_create(px, KEY_TEX_W, KEY_TEX_H);
+        key_tex = gfx_dyn_create(px, W, H);
     }
     gfx_image_tint(key_tex, cx - w / 2.0f, cy - (float)KEY_TEX_H / 2.0f, w, (float)KEY_TEX_H, 0.45f, argb);
 }

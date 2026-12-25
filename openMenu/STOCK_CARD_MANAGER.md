@@ -58,7 +58,7 @@ recently_played=last_20
 | `multi_disc_games` | `show_all_discs`, `compact` |
 | `disc_sets_from` | `anywhere`, `same_folder_only` |
 | `recently_played` | `off`, `last_10`, `last_20`, `last_30`, `last_40`, `last_50` |
-| `remember_last_game` | `off`, `on` |
+| `remember_place` (or its old name `remember_last_game`) | `off`, `on` |
 | `aspect_ratio` | `4_3`, `16_9` |
 | `online_features` | `off`, `on_manual_connect`, `on_auto_connect` |
 | `player_list_refresh` | `off`, `10_seconds`, `20_seconds`, `30_seconds`, `45_seconds`, `60_seconds` |

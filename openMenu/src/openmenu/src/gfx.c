@@ -2723,6 +2723,9 @@ gfx_decal_override(int texlist, int dyn) {
 
 int
 gfx_dyn_create(const unsigned short* argb4444, int w, int h) {
+    if (w & (w - 1) || h & (h - 1)) { /* KOS 2.2 ends the program at the first header with such a picture: better none */
+        return -1;
+    }
     for (int i = 0; i < DYN_MAX; i++) {
         if (dyn_tex[i].valid) {
             continue;

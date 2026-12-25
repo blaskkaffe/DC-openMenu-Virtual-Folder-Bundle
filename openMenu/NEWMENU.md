@@ -106,29 +106,36 @@ anchor of the icon captions, and the sound driver start-up are the likely places
 ## Game browser settings (phase 5)
 
 All set in Settings: Game order (A-Z, SD card order), Multi-disc games, Disc sets from,
-Recently played (Off, 5, 10, 15, 20, 25, 50), Remember last game. In the game list, X opens the
-recently played popup. Remember last game restores folder and cursor the first time the
+Recently played (Off, 5, 10, 15, 20, 25, 50), Remember place. In the game list, X opens the
+recently played popup. Remember place restores folder and cursor the first time the
 browser is opened after start-up. Later: genre filter (needs better genre data), most played.
 
-## Settings screen (sketch)
+## Settings screen (icon tabs, 2026-12-25)
 
-Built from the game list's pieces (`bios_engine/bios_page`): one tall box (the row bar model grown along y, corners keep their
-radius), the width of the original Settings rows (x 40..619), holding `BPAGE_SLOTS` = 5 rows (48-332 px, pitch 54 px). Everything
-in a row is the original's size (icon, 45 px high value pill), measured on the BIOS screen and a photo of the console; only the rows are closer
-together than the original's 78 px, and the value pill starts at x 304 instead of 256 (it ends at 615 as the original) so that a label of up to
-17 characters does not run into it. Text as in the photo: the label is centred between the icon (ends at x 100) and the pill, the value is left aligned 10 px inside the pill (x 314), both centred on the row's height. The big box has the row bar's large rounded left end and small right corners. Under the box, where the original's help box is (x 187..622,
-y 340..434, the original's distance to the BACK marker; its corners are the help box's small ones, `small_left` in `bios_scene`), a second, separate bar holds the information about the selected row and nothing else: the
-help line, as in the original: it starts where the values do (x 314), 9 px below the top of the bar, in the menu font at its own size, written
-by `ui_bios.c` (`draw_settings_info`; a longer text goes on a second line, cut with ".." only if that is too long as well). The original's
-help box (model 34, which is the purple square) is not used.
-When rows are out of sight the BIOS date editor's green arrows (scripts 0x3d / 0x3e) show at the top and bottom of the box, in the margin to its right (x 631, not over the box); a green scroll bar thumb (`bpage_scroll_thumb_px`, the arrows' colour, as wide as the arrow halfway up its
-height) moves between them with the cursor. The full list of rows and their lengths: `SETTINGS_LIST.md`. Icons (`UIS_ICON_*`, `bios_page.h`): the clock for everything with a time (date and time, clock format, memory card clock, clock extender, VMU time sync, online time sync), the speaker for sound (Sound, VMU beep on save), the VMU (ROM model 62) for memory card and saving settings (Serial VMU, its slots, VM2 game ID), the lips for Language, the GD-ROM disc (ROM model 61) for the game list and starting games rows, the question mark for Auto start and About; the controller icon (model 17) is ready for the mouse and controller settings, none exist yet; the other models are drawn without motion, scaled to about 40 px. Rows without an icon yet show the digit models 0-9. Rows with more than two values open a popup list;
-two-value rows toggle. Groups in order: BIOS (language, sound, auto start), Clock and date (date and time, clock format, memory card clock,
-clock extender, VMU time sync, Online time sync), Display (aspect ratio, background colour, dark mode), Game list, Starting games, System,
-Internet (Online features; the refresh, VMU status and Online time sync rows are also on the Internet screen's Settings page), Other.
-Rows are defined in `ui_settings.c` (label, group, help, save-file variable, choice names). Text column positions (`PAGE_TEXT_PAD`,
-`PAGE_VALUE_X` in `gfx.c`, `TEXT_X` in `bios_page.c`) and all box constants at the top of `bios_page.c` are guesses to be tuned on
-hardware; seen on the host preview only (the text there is drawn from a label file, see bios_preview.c). Preview: `bios_preview dc_boot.bin out.ppm 90 <cursor row> -2`.
+The groups are tabs: six BIOS-style icons in a box of their own at the left (`bpage_open_tabs` in `bios_engine/bios_page`), the open group's
+rows beside it without icons. Console (controller), Clock, Display (a television, `BMODEL_TV`, built in), Games (disc), Cards (VMU),
+Internet (globe); names, help and icons in `groups[]` of `ui_settings.c`, the rows in `rows[]` by group name (`SETTINGS_LIST.md`).
+
+- Measures: tab box x 40..108, icons 46 px apart at 86% of the original's size; row box x 114..622, five rows 54 px apart, y 48..332; labels
+  centred between x 120 and the pill (x 304..615), values at x 314. Below it BACK and the information box (x 187..622, y 340..434): help on
+  one or two lines from x 202 and on the last line the buttons (`draw_settings_info`). Green arrows and thumb right of the box as before.
+- On the icons: Up/Down open the next tab at once, Right or A go to the rows, Left to BACK (as in the BIOS), B leaves. The tab is remembered
+  until the console is switched off.
+- On the rows: Up/Down (wrapping), Left or B back to the icons, Y stars the row, X quick settings, A changes the value where it stands: the
+  date editor's arrows show in the pill, Up/Down step through the choices, A keeps, B puts the old one back (`uis_edit_*`). Background, Dark
+  mode, Aspect ratio and Sound follow every step; everything else is set when it is kept ("Off" on the way past must not hang up). Nothing
+  is written to a card while stepping. There are no popups for choices any more.
+- Every row has a number for good (`id` in `rows[]`, never reused): the stars are saved by it.
+
+Quick settings: X on the main menu or in Settings brings the starred rows (six at most, `np_quick*` in `netprefs.c`) down on a grey sheet that
+hangs on the header bar, `draw_quick_sheet` in `ui_bios.c`. Left/Right or A change, Y takes a row out, X or B close; a value is set when the
+cursor leaves it or the sheet closes. It starts with Background, Dark mode, Sound and Serial VMU; rows that do not show now are left out.
+
+START is the Internet on every screen and goes back to exactly where it was opened (`go_internet`, `sheet_from`), popups included. It does
+nothing else any more (it was a second A), except stopping the performance test. It waits while the File screen copies or deletes a save, while Serial VMU works and while a window
+asks something. Screens without the header bar get a copy of it from above the picture.
+
+Pictures: `test/gfx_host/menu_shot.sh`.
 
 ## Game browser (sketch)
 
@@ -282,9 +289,9 @@ browsing of single saves inside the menu: to move a single save one uses the BIO
 
 ## Internet screen layout (ui_internet.c)
 
-The screen is a sheet behind the main menu's grey bar. START on the main menu (or X in the radio, a click on the bar) lets the bar slide down to the bottom of the screen in 26 frames, and the sheet comes down with it over the menu; START or B (or a
+The screen is a sheet behind the main menu's grey bar. START on any screen (or a click on the bar) lets the bar slide down to the bottom of the screen in 26 frames, and the sheet comes down with it over the menu; START or B (or a
 click on the bar) pushes it up again (`sheet_open`, `sheet_step`, `draw_sheet` in `ui_bios.c`; `gfx_set_shift_y`). Its objects are in a menu of
-their own (`net_menu`), the main menu stays as it is under it. With Online features off START only says so.
+their own (`net_menu`), the main menu stays as it is under it. With Online features off START only says so. A text half typed on the on-screen keyboard is still there when START brings the sheet back; OK on the keyboard ends it.
 
 On the sheet, from the top: five tabs (Online, Play, Events, Chat, Settings: Left/Right), a dark window of nine rows, a line with the connection
 lamp (green online, amber connecting, red failed, grey off) and one word on the left and the buttons as ovals on the right (a longer story takes
@@ -487,7 +494,7 @@ Preview: `bios_preview dc_boot.bin out.ppm 120 <cursor> -13` (`BIOS_PREVIEW_NODI
 ## Web radio
 
 The main menu's Music icon opens it (the Internet has no icon of its own any more: START). It needs Online features; with them off, or with
-Settings > Music button on CD player, the icon opens the BIOS's CD player. START in the radio opens the Internet screen.
+Settings > Music button on CD player, the icon opens the BIOS's CD player. 
 
 The screen (`ui_radio.c`) is the BIOS's CD player: TRACK the station's number in its genre, TIME how long it has played, the buttons play,
 stop and step; the fifth opens the list: genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in

@@ -374,5 +374,16 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] File: copy and delete work; a card pulled out halfway gives an error and nothing else is lost
 - [ ] Serial VMU: backup and restore (the image is written as SLOTn.NEW, then SLOTn.VMU)
 - [ ] The game list scrolls without hitches; Y opens at once after resting on a game; the case has its spine and back there
-- [ ] Settings > Other > Credits; the boot logo says 1.7.3 with the burst beside it (Card Manager's IP.BIN)
+- [ ] Settings > Console > Credits; the boot logo says 1.7.3 with the burst beside it (Card Manager's IP.BIN)
 - [ ] The start is not noticeably longer (pictures of the cases and the network adapter are made ready before the first frame)
+
+### Settings with icon tabs, quick settings, START (2026-12-25)
+- [ ] The icons at the left are on the TV's picture and big enough to tell apart; the television looks like one
+- [ ] Up/Down on the icons change the page without a hitch; Right or A go in, Left or B come out
+- [ ] A on a row: Up/Down change it, A keeps, B undoes; Background, Dark mode, Aspect ratio and Sound change at once
+- [ ] Too many presses for On / Off rows? =>
+- [ ] Y stars a row; X on the main menu and in Settings shows the starred ones; the stars are still there after a restart
+- [ ] Change something in quick settings on the main menu: saved after a restart?
+- [ ] START opens the Internet from Play, File, Music, Settings, the date editor and with a popup open, and goes back to the same place
+- [ ] START does nothing while a save is copied or the Serial VMU works
+- [ ] Internet > Settings > ISP settings > Dial number: the on-screen keyboard opens (it ended the program since KOS 2.2.2)
