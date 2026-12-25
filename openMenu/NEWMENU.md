@@ -324,7 +324,7 @@ real devices; `BIOS_PREVIEW_PADLABELS="Keyboard,Mouse"` shows the pills' place o
   kept), a card that already uses it says so.
 
 ## Devices above the cards in File (2026-12-25)
-A mouse, keyboard, light gun, fishing controller, maracas, race controller, arcade stick, twin stick and train controller are drawn with their own
+A mouse, keyboard, light gun, fishing controller, maracas, race controller, arcade stick, twin stick, train controller and flight stick (known by "mission" or "flight" in its name) are drawn with their own
 model (the owner's, `tools/peripherals/*.obj`, turned into tables by `tools/gen_pads.py`; `BMODEL_PAD_*`, `pad_kind_model`). Their materials are the
 BIOS controller's. A device there is no model for is a controller with the pill that names it. The standard controller stays the BIOS's
 (model 17); `gamepad.obj` is not used. Colours: one for one thing, the

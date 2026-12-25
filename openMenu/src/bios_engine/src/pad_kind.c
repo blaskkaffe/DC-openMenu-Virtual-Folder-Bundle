@@ -34,6 +34,8 @@ static const struct {
     {"densha", "Train"},
     {"train", "Train"},
     {"taito 001", "Train"}, /* the Densha de Go! controller's own name */
+    {"mission", "Flight"}, /* the ASCII Mission Stick; the exact name it reports was never seen */
+    {"flight", "Flight"},
     {"panther", "Panther"},
     {"pop'n", "Pop'n Music"},
     {"popn", "Pop'n Music"},
@@ -132,6 +134,7 @@ pad_kind_model(const char* kind) {
         {"Mouse", BMODEL_PAD_MOUSE},     {"Keyboard", BMODEL_PAD_KEYBOARD}, {"Lightgun", BMODEL_PAD_LIGHTGUN},
         {"Fishing", BMODEL_PAD_FISHING}, {"Maracas", BMODEL_PAD_MARACAS},   {"Racing", BMODEL_PAD_WHEEL},
         {"Arcade", BMODEL_PAD_ARCADE},   {"Twin", BMODEL_PAD_TWIN},         {"Train", BMODEL_PAD_TRAIN},
+        {"Flight", BMODEL_PAD_FLIGHT},
     };
     for (unsigned i = 0; kind && i < sizeof(models) / sizeof(models[0]); i++) {
         if (!strcmp(kind, models[i].kind)) {

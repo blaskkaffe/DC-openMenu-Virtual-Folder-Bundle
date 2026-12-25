@@ -7,7 +7,7 @@ Positions are in 1/1000 of the model's units, normals in 1/127, a face is three 
 which are the ones of the BIOS's own controller (ROM model 17). gamepad.obj is not taken: the BIOS's controller stays."""
 import os
 HERE = os.path.dirname(os.path.abspath(__file__))
-NAMES = ["mouse", "keyboard", "lightgun", "fishingrod", "maracas", "steeringwheel", "fightstick", "twinsticks", "traincontroller"]  # as BMODEL_PAD_*
+NAMES = ["mouse", "keyboard", "lightgun", "fishingrod", "maracas", "steeringwheel", "fightstick", "twinsticks", "traincontroller", "flightstick"]  # as BMODEL_PAD_*
 
 # One colour for one thing on every device: what is close to a colour of the controller is that colour. The others (orange, navy, cream and the
 # near black of the wheel and the reel) are on no controller and stay.

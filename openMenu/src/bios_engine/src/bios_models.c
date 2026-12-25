@@ -886,13 +886,13 @@ static float
 pad_scale(int id) {
     /* The ROM's controller is 6.5 units for its 155 mm. The mouse has its real size beside it. The others are up to 370 mm (keyboard): they are
      * drawn larger than the controller, but not as much as they are (about with the root), and a column of the grid takes 7.8 x 6 units. */
-    static const float scale[BMODEL_PAD_TRAIN - BMODEL_PAD_MOUSE + 1] = {0.50f, 0.75f, 0.80f, 0.67f, 0.64f, 0.56f, 0.72f, 0.75f, 0.73f};
-    return id >= BMODEL_PAD_MOUSE && id <= BMODEL_PAD_TRAIN ? scale[id - BMODEL_PAD_MOUSE] : 1.0f;
+    static const float scale[BMODEL_PAD_FLIGHT - BMODEL_PAD_MOUSE + 1] = {0.50f, 0.75f, 0.80f, 0.67f, 0.64f, 0.56f, 0.72f, 0.75f, 0.73f, 0.72f};
+    return id >= BMODEL_PAD_MOUSE && id <= BMODEL_PAD_FLIGHT ? scale[id - BMODEL_PAD_MOUSE] : 1.0f;
 }
 
 float
 bmodel_pad_lift(int id) {
-    if (id < BMODEL_PAD_MOUSE || id > BMODEL_PAD_TRAIN) {
+    if (id < BMODEL_PAD_MOUSE || id > BMODEL_PAD_FLIGHT) {
         return 0.0f;
     }
     const pad_model* p = &pad_models[id - BMODEL_PAD_MOUSE];
@@ -960,7 +960,7 @@ bmodel_build(int id, nj_object* out) {
         return -1;
     }
     memset(out, 0, sizeof(*out));
-    if (id >= BMODEL_PAD_MOUSE && id <= BMODEL_PAD_TRAIN) {
+    if (id >= BMODEL_PAD_MOUSE && id <= BMODEL_PAD_FLIGHT) {
         return build_pad(&pad_models[id - BMODEL_PAD_MOUSE], pad_scale(id), out);
     }
     builder b;

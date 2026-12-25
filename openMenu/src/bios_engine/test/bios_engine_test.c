@@ -834,10 +834,10 @@ test_pad_kind(void) {
 static void
 test_pad_models(const bios_rom* rom) {
     static const char* const names[] = {"Emulated Dreamcast Mouse", "Emulated Dreamcast Keyboard", "Dreamcast Gun", "Dreamcast Fishing Controller", "Maracas Controller",
-                                        "Racing Controller", "ASCII STICK", "Twin Stick", "TAITO 001 Controller"};
+                                        "Racing Controller", "ASCII STICK", "Twin Stick", "TAITO 001 Controller", "ASCII MISSION STICK"};
     static bmenu m;
     static bfs fs;
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 10; i++) {
         char kind[PAD_KIND_MAX];
         const int id = pad_kind_model(pad_kind_name(0x01000000u, names[i], kind));
         nj_object o;
