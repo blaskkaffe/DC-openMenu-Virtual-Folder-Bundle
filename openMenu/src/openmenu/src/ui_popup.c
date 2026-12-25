@@ -85,9 +85,11 @@ arrow(float x, float cy, float way) {
 
 void
 up_row(const up_box* b, float y, const char* label, const char* value, int flags) {
-    const uint32_t ink = flags & UP_DIM ? UP_OFF : flags & UP_ON ? UP_INK : UP_SOFT;
+    const uint32_t ink = flags & UP_DIM ? (flags & UP_ON ? UP_FAINT : UP_OFF) : flags & UP_ON ? UP_INK : UP_SOFT;
     const float vx = b->tx + b->tw * 0.5f;
-    if (flags & UP_ON) {
+    if ((flags & (UP_ON | UP_DIM)) == (UP_ON | UP_DIM)) { /* a fainter bar: it can be stood on, not chosen */
+        gfx_rect(b->tx - 10.0f, y, b->tw + 20.0f, UP_ROW_H, BAR_Z, 0x30FFFFFFu);
+    } else if (flags & UP_ON) {
         up_bar(b, y, UP_ROW_H);
     }
     up_text(label, b->tx, y + 1.0f, ink, value ? b->tw * 0.5f - 8.0f : b->tw);
