@@ -23,6 +23,7 @@
 
 #include "backend/dcnet_parse.h"
 #include "backend/dcnow_fetch.h"
+#include "backend/dcnow_net.h"
 
 #define DCNOW_HOST            "dreamcast.online"
 #define DCNOW_PATH            "/now/api/users.json"
@@ -394,7 +395,7 @@ http_get(const struct sockaddr_in* addr, const char* host, const char* path, uin
     int rc;
 
     *used = 0;
-    fd = socket(AF_INET, SOCK_STREAM, 0);
+    fd = dcnow_tcp_socket();
     if (fd < 0) {
         return -1;
     }
@@ -545,7 +546,7 @@ run_fetch(void) {
 
     fetch_push("Connecting to server...", 0);
     line = fetch_last_index();
-    fd = socket(AF_INET, SOCK_STREAM, 0);
+    fd = dcnow_tcp_socket();
     if (fd < 0) {
         fetch_replace(line, "Connecting to server... Failed");
         fetch_fail("The server refused the connection.");

@@ -144,7 +144,7 @@ open_tcp(const char* host, int port, volatile int* stop) {
     if (!dcnow_resolve(host, port, &addr)) {
         return -1;
     }
-    fd = socket(AF_INET, SOCK_STREAM, 0);
+    fd = dcnow_tcp_socket();
     if (fd < 0) {
         return -1;
     }

@@ -127,6 +127,12 @@ int dcnow_conn_address(uint8_t ip[4]);
 void dcnow_udp_lock(void);
 void dcnow_udp_unlock(void);
 
+/* A TCP socket with a local port of its own: every TCP connection of the menu starts here, never with socket(). Given none, KOS 2.2 looks for a
+ * free port in connect() (net_tcp.c), and when another TCP socket has the first one (1024) it breaks out of the loop with that socket's mutex
+ * still locked: the other connection never gets a byte again, and whoever waits for it hangs. It also takes 1024 again for the next connection
+ * to the same server, which that may still count to the old one. -1 on failure, as socket(). */
+int dcnow_tcp_socket(void);
+
 /* Resolves a host name to an address with the port filled in. Returns 1 when
  * resolved, 0 when not. Sends its own query, once more after a second without
  * an answer, and accepts only a reply that carries its transaction id. Worker

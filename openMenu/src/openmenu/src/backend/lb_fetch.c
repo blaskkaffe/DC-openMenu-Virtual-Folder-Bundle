@@ -112,7 +112,7 @@ http_get(const struct sockaddr_in* addr, const char* host, const char* path, uin
     int code = -1, fd, rc;
 
     *used = 0;
-    fd = socket(AF_INET, SOCK_STREAM, 0);
+    fd = dcnow_tcp_socket();
     if (fd < 0) {
         return -1;
     }

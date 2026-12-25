@@ -1373,6 +1373,29 @@ dns_parse_reply(const uint8_t* p, int len, uint16_t id, uint8_t ip[4]) {
     return -1;
 }
 
+int
+dcnow_tcp_socket(void) {
+    static uint16_t next; /* atomic */
+    struct sockaddr_in me;
+    int fd = net_default_dev != NULL ? socket(AF_INET, SOCK_STREAM, 0) : -1;
+
+    if (fd < 0) {
+        return -1;
+    }
+    memset(&me, 0, sizeof(me));
+    me.sin_family = AF_INET;
+    memcpy(&me.sin_addr, net_default_dev->ip_addr, 4); /* connect() leaves a bound socket's address alone */
+    for (int i = 0; i < 64; i++) {
+        /* from another place at each start of the console */
+        me.sin_port = htons((uint16_t)(20000 + ((timer_ms_gettime64() / 1000) % 60) * 500 + __atomic_fetch_add(&next, 1, __ATOMIC_RELAXED) % 10000));
+        if (bind(fd, (struct sockaddr*)&me, sizeof(me)) == 0) {
+            return fd;
+        }
+    }
+    close(fd);
+    return -1;
+}
+
 /* The KOS resolver never checks the transaction id and leaves the reply to
  * its repeated query on the wire, where the next lookup takes it as its own
  * answer. */

@@ -41,7 +41,7 @@ push(int level, const char* fmt, const char* a, int n) {
 /* A TCP connect with a timer. Returns the milliseconds, or -1. */
 static int
 connect_ms(const struct sockaddr_in* addr) {
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int fd = dcnow_tcp_socket();
     int rc;
     uint64_t t0 = timer_ms_gettime64();
     if (fd < 0) {
