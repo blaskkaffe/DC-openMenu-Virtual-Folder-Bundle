@@ -58,6 +58,7 @@ set(OPENMENU_SOURCES
         src/backend/gdemu_sdk.c
         src/backend/dcnow_net.c
         src/backend/netsel.c
+        src/backend/serial_speed.c
         src/backend/w5500.c
         src/backend/w5500_net.c
         src/backend/net_test.c

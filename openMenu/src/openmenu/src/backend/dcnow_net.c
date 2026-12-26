@@ -32,6 +32,7 @@
 #include "backend/w5500_net.h"
 #include "backend/online_time_sync.h"
 #include "backend/serial_port.h"
+#include "backend/serial_speed.h"
 
 static int device_probed = 0;
 /* Set once modem_init() has run, which leaves an interrupt hook for the teardown. */
@@ -175,6 +176,33 @@ static dcnow_isp_t isp_fixed;
 /* The Settings value "Connection" (netsel.h) and which ways have answered a probe since the start (bits of netsel_bit). */
 static volatile int iface_setting = NETSEL_AUTO;
 static volatile unsigned seen_mask = 0;
+
+/* serial_speed.h: the choice, what Auto found, and the one in use */
+static volatile int serial_setting = SS_AUTO, serial_found = 0, serial_speed = 0;
+
+void
+dcnow_net_set_serial(int speed, int found) {
+    serial_setting = speed;
+    serial_found = found;
+}
+
+int
+dcnow_serial_found(void) {
+    return serial_found;
+}
+
+int
+dcnow_serial_baud(void) {
+    return serial_port_is_open() ? ss_baud(serial_speed) : 0;
+}
+
+/* The speed in use is not good enough: Auto takes the next slower one from the next connection on. */
+static void
+serial_too_fast(void) {
+    if (serial_setting == SS_AUTO && serial_speed > SS_115200) {
+        serial_found = ss_slower(serial_speed);
+    }
+}
 
 void
 dcnow_net_set_interface(int setting) {
@@ -646,6 +674,9 @@ run_modem(void) {
  * the modem dial. */
 #define SERIAL_PROBE_TRIES   4
 #define SERIAL_PROBE_MS      600
+#define SERIAL_FOLLOW_TRIES  8   /* a DC-PicoLink needs 0.8 to 2 s of ATs to measure a new speed */
+#define SERIAL_FOLLOW_MS     350
+#define SERIAL_ECHO_TESTS    6
 #define SERIAL_CONNECT_MS    10000
 #define SERIAL_TX_TIMEOUT_MS 2000
 
@@ -704,24 +735,74 @@ watch_phase(ppp_protocol_t* self, int oldp, int newp) {
 static ppp_protocol_t phase_watch = {PPP_PROTO_ENTRY_INIT, "watch", 0, NULL, NULL, &watch_shutdown, &watch_input,
                                      &watch_phase, NULL};
 
-/* Asks the serial port for DreamPi. Returns 1 when it answered (the port stays open), 0 when not (closed again). */
+/* For ss_pick(): does the other end answer at this speed, and above 115200 does a longer line come back whole a few times? */
+static int
+serial_try(int speed, void* user) {
+    static const char* const ok[] = {"OK"};
+    const int fast = speed > SS_115200;
+    const int tries = fast ? SERIAL_FOLLOW_TRIES : SERIAL_PROBE_TRIES;
+    int* line_at = (int*)user;
+    char line[64];
+
+    if (cancel_requested) {
+        return 0;
+    }
+    if (fast || *line_at >= 0) {
+        snprintf(line, sizeof(line), "Serial: trying %s...", ss_name(speed));
+        if (*line_at >= 0) {
+            status_replace(*line_at, line);
+        } else {
+            status_push(line, 0);
+            *line_at = status_last_index();
+        }
+    }
+    serial_port_set_baud(ss_baud(speed));
+    serial_speed = speed;
+    (void)serial_port_write((const uint8_t*)"\r", 1, 100); /* ends what the other end took from the speed before for a line */
+    for (int i = 0;; i++) {
+        if (i == tries || cancel_requested) {
+            return 0;
+        }
+        if (serial_port_command("AT", ok, 1, fast ? SERIAL_FOLLOW_MS : SERIAL_PROBE_MS, &cancel_requested, NULL, 0) == 0) {
+            break;
+        }
+    }
+    if (fast) {
+        (void)serial_port_command("ATZ", ok, 1, SERIAL_PROBE_MS, &cancel_requested, NULL, 0); /* echo on */
+        for (int i = 0; i < SERIAL_ECHO_TESTS; i++) {
+            if (serial_port_echo_test(&cancel_requested) != 1) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+/* Asks the serial port for DreamPi. Returns 1 when it answered (the port stays open, at the speed to use), 0 when not (closed again). */
 static int
 serial_probe(void) {
-    static const char* const ok[] = {"OK"};
+    int line_at = -1, speed;
 
     (void)w5500_net_release();
     w5500_net_wait_quiet(500); /* a DC-PicoLink cable moves the pins back to serial after the SPI traffic stops (the chip's probe or the SD card counts too) */
-    if (serial_port_open(SERIAL_PORT_BAUD) < 0) {
+    if (serial_port_open(ss_baud(serial_setting != SS_AUTO ? serial_setting : SS_115200)) < 0) {
         return 0;
     }
     w5500_net_share_with_sd(); /* an SD card access pauses the serial link meanwhile (serial_port_sd_enter) */
     /* A DC-PicoLink cable goes back to serial about 200 ms after the Dreamcast lets go of the CTS line, which the SPI
      * clock (SD card, W5500) drove until the port opened just now: an AT before that is lost. */
     thd_sleep(300);
-    for (int i = 0; i < SERIAL_PROBE_TRIES; i++) {
-        if (serial_port_command("AT", ok, 1, SERIAL_PROBE_MS, &cancel_requested, NULL, 0) == 0) {
-            return 1;
+    speed = ss_pick(serial_setting, serial_found, serial_try, &line_at);
+    if (speed && !cancel_requested) {
+        if (line_at >= 0) {
+            char line[64];
+            snprintf(line, sizeof(line), "Serial: %s baud", ss_name(speed));
+            status_replace(line_at, line);
         }
+        if (serial_setting == SS_AUTO) {
+            serial_found = speed;
+        }
+        return 1;
     }
     {
         /* what the port saw, for a report: nothing at all, garbage (speed), or CTS held off */
@@ -798,7 +879,9 @@ run_serial(void) {
     if (ppp_connect() != 0) {
         ppp_release();
         link_close();
-        fail("PPP negotiation failed (ppp -1).", "Check the cable's RTS and CTS lines.");
+        fail("PPP negotiation failed (ppp -1).", serial_setting == SS_AUTO && serial_speed > SS_115200 ? "Connect again: it will go slower."
+                                                                                                       : "Check the cable's RTS and CTS lines.");
+        serial_too_fast();
         start_cooldown_clock();
         return;
     }
@@ -1175,6 +1258,14 @@ void
 dcnow_conn_tick(void) {
     dcnow_status_t snap;
 
+    static unsigned ticks;
+    if ((++ticks & 255) == 0 && dcnow_serial_baud() > 0) { /* more than one bad byte in 2000 breaks too many packets */
+        uint32_t rx, errs, blocked;
+        serial_port_stats(&rx, &errs, &blocked);
+        if (errs > 20 && errs > rx / 2000 && serial_found == serial_speed) {
+            serial_too_fast();
+        }
+    }
     if (sf_dcnow[0] != DCNOW_OFF) {
         return;
     }

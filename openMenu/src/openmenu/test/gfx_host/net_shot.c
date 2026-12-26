@@ -205,10 +205,12 @@ int main(int argc, char** argv) {
     net_press("B"); net_frames(2, 1);
     net_press("R");
     net_frames(200, 1); shot(argv[2], "n8_settings");
-    net_press("DDADDDDDDD"); net_frames(2, 1); shot(argv[2], "n8_isp");
+    np_set_serial(0, 6); net_press("DD"); net_frames(2, 1); shot(argv[2], "n8_serial_auto");
+    net_press("AAAAA"); net_frames(200, 1); shot(argv[2], "n8_serial_fixed"); np_set_serial(0, 0);
+    net_press("DADDDDDDD"); net_frames(2, 1); shot(argv[2], "n8_isp");
     net_press("UUUUUUAADA"); net_frames(2, 1); shot(argv[2], "n8_address"); net_press("BB");
-    net_press("DA"); net_frames(30, 1); shot(argv[2], "n8_test"); net_press("BUUU");
-    net_press("DDDDDDDDDDD"); net_frames(2, 1); shot(argv[2], "n8_settings_scrolled");
+    net_press("DA"); net_frames(30, 1); shot(argv[2], "n8_test"); net_press("BUUUU");
+    net_press("DDDDDDDDDDDD"); net_frames(2, 1); shot(argv[2], "n8_settings_scrolled");
     net_press("LLLL"); dark = 1; cs.state = DCNOW_CONN_FAILED; cs.count = 2; strcpy(cs.lines[0], "Connection failed."); strcpy(cs.lines[1], "No answer from the DreamPi"); net_frames(20, 1); shot(argv[2], "n9_dark_failed");
     assert(uin_handle(BTN_START) == 1);
     net_frames(1, 0.5f); shot(argv[2], "n9_dark_closing");

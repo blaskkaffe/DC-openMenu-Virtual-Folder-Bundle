@@ -2,7 +2,7 @@
  * File: serial_port.h
  * Project: openmenu
  * The Dreamcast's rear serial port (SCIF) for PPP to DreamPi 2.0+ over a USB-serial cable ("coder's cable"):
- * 115200 8N1 with RTS/CTS, as the patched games and the browsers' serial option use it. Interrupt-driven receive into
+ * 115200 (or another of serial_speed.h) 8N1 with RTS/CTS, as the patched games and the browsers' serial option use it. Interrupt-driven receive into
  * a ring buffer. The KOS debug output goes to the same port, so it is switched off while the port is open and
  * handed back on close.
  */
@@ -11,10 +11,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define SERIAL_PORT_BAUD 115200
-
 /* Returns 0 when the port is ours, -1 when dcload-serial owns it. */
 int serial_port_open(int baud);
+/* Another speed for the open port: waits until what was written has gone out. */
+void serial_port_set_baud(int baud);
 /* Gives the port back to KOS (debug output on again). Safe to call when closed. */
 void serial_port_close(void);
 int serial_port_is_open(void);
@@ -32,6 +32,10 @@ int serial_port_write(const uint8_t* data, size_t len, int timeout_ms);
 size_t serial_port_read(uint8_t* out, size_t max);
 /* Drops everything received so far. */
 void serial_port_discard(void);
+
+/* Sends a long AT line that asks for nothing and compares the echo: 1 when it came back byte for byte with an OK, 0 when not, -2 when *cancel
+ * became set. Only for an other end that echoes, as a modem does (a DC-PicoLink). */
+int serial_port_echo_test(volatile int* cancel);
 
 /* Hayes helpers for the DreamPi answer: sends cmd + "\r" and waits up to timeout_ms for a line that starts with one
  * of the replies ("OK", "CONNECT", ...). Returns the index of the reply seen, -1 on timeout, -2 when *cancel became

@@ -6,7 +6,7 @@
  *
  * Speed order, fastest first (the hardware's own rate, not a measurement):
  *   Broadband Adapter 100 Mbit, LAN Adapter 10 Mbit, W5500 on the serial port (SPI, bit-banged by KOS: about 1 Mbit at best),
- *   serial cable to a DreamPi (PPP at 115200), the modem (33.6k, 56k from a V.90 line).
+ *   serial cable to a DreamPi (PPP at 115200; up to 781250 over a DC-PicoLink, serial_speed.h), the modem (33.6k, 56k from a V.90 line).
  */
 #pragma once
 
@@ -28,7 +28,7 @@ unsigned netsel_bit(dcnow_device_t dev);
 
 /* "Auto", "Modem", "Broadband adapter", "Serial cable", "W5500" */
 const char* netsel_setting_name(int setting);
-/* The nominal speed of a way for the lists ("100 Mbit", "10 Mbit", "SPI ~1 Mbit", "115 kbit", "56 kbit"). */
+/* The nominal speed of a way for the lists ("100 Mbit", "10 Mbit", "SPI ~1 Mbit", "115-781 kbit", "56 kbit"). */
 const char* netsel_speed_text(dcnow_device_t dev);
 /* The setting that forces this way (NETSEL_AUTO for none). */
 int netsel_setting_for(dcnow_device_t dev);

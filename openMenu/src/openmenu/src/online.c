@@ -43,6 +43,7 @@ online_apply_prefs(void) {
     memcpy(fixed.gateway, isp->gateway, 4);
     memcpy(fixed.dns, isp->dns, 4);
     dcnow_net_set_interface(np_iface());
+    dcnow_net_set_serial(np_serial_speed(), np_serial_found());
     dcnow_net_set_adapter_mode(isp->mode, &fixed);
     dcnow_net_set_dial(isp->number, isp->login, isp->password);
 }
@@ -277,6 +278,13 @@ online_tick(int menu_idle) {
     vmu_lcd_check_insertions();
     header_fetch_tick();
     dcnow_conn_tick();
+    if (dcnow_serial_found() != np_serial_found()) { /* Auto's speed is kept: the next start does not look for it again */
+        dcnow_status_t snap;
+        dcnow_conn_poll(&snap);
+        if (snap.state != DCNOW_CONN_CONNECTING) { /* saving may need the pins (an SD card) */
+            np_set_serial(np_serial_speed(), dcnow_serial_found());
+        }
+    }
     (void)menu_idle;
     online_games_tick();
     dcnow_vmu_tick();

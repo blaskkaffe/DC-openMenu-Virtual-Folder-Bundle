@@ -17,7 +17,8 @@ static int star_game_n;
 static uint32_t star_event[NP_STAR_EVENTS];
 static uint32_t star_station[NP_STAR_STATIONS];
 static int star_station_n;
-static uint8_t visualizer = 29, saver_minutes = 10, around, rings = 1; /* what a card without a file starts with, as in the reset below */
+static uint8_t visualizer = 29, saver_minutes = 10, around, rings = 1;
+static uint8_t serial; /* serial_speed.h: the choice, and times 16 the one Auto found */ /* what a card without a file starts with, as in the reset below */
 static int star_event_n;
 /* what quick settings starts with: Background, Dark mode, Sound and Serial VMU (row numbers of ui_settings.c) */
 static const uint8_t quick_first[NP_QUICK] = {17, 18, 2, 29};
@@ -42,6 +43,7 @@ np_reset(void) {
     saver_minutes = 10;
     around = 0;
     rings = 1;
+    serial = 0;
     memcpy(quick, quick_first, sizeof(quick));
     memset(chat_nick, 0, sizeof(chat_nick));
     memset(chat_pass, 0, sizeof(chat_pass));
@@ -122,7 +124,8 @@ np_pack(uint8_t* out, int room) {
     out[n++] = saver_minutes;
     out[n++] = around; /* and this one: a file without it is from when Falling things was number 6 of the visualizers */
     memcpy(out + n, quick, NP_QUICK), n += NP_QUICK;
-    out[n++] = rings; /* 639 bytes when everything is full */
+    out[n++] = rings;
+    out[n++] = serial; /* 640 bytes when everything is full */
     return n;
 }
 
@@ -206,6 +209,9 @@ np_unpack(const uint8_t* in, int len) {
                     memcpy(quick, in + n, NP_QUICK), n += NP_QUICK;
                     if (n < len) {
                         rings = in[n++] & 1;
+                    }
+                    if (n < len && (in[n] & 15) < 8 && in[n] < 0x80) {
+                        serial = in[n++];
                     }
                 }
             } else if ((visualizer & 127) == 5) { /* now the blob with the controllers around it */
@@ -364,6 +370,25 @@ void
 np_set_around(int on) {
     if ((on != 0) != around) {
         around = on != 0;
+        changed();
+    }
+}
+
+int
+np_serial_speed(void) {
+    return serial & 15;
+}
+
+int
+np_serial_found(void) {
+    return serial >> 4;
+}
+
+void
+np_set_serial(int speed, int found) {
+    const uint8_t v = (uint8_t)((speed & 7) | (found & 7) << 4);
+    if (v != serial) {
+        serial = v;
         changed();
     }
 }

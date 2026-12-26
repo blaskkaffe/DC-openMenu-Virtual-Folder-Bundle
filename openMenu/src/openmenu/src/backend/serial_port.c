@@ -16,6 +16,7 @@
 #include <kos/thread.h>
 
 #include "backend/serial_port.h"
+#include "backend/serial_speed.h"
 
 #define SCIFREG08(x) (*((volatile uint8_t*)(x)))
 #define SCIFREG16(x) (*((volatile uint16_t*)(x)))
@@ -39,6 +40,7 @@ static int port_open = 0;
 static int port_baud = 0;
 static volatile int sd_suspended = 0; /* the SD card has the pins (serial_port_sd_enter) */
 static volatile uint32_t stat_rx, stat_err, stat_tx_blocked; /* since the port was opened (serial_port_stats) */
+static volatile uint64_t err_from; /* errors count from this time on: right after the SD card had the pins they mean nothing */
 
 static void
 ring_push(uint8_t c) {
@@ -76,7 +78,9 @@ err_irq(irq_t src, irq_context_t* cxt, void* data) {
     (void)src;
     (void)cxt;
     (void)data;
-    stat_err++;
+    if (timer_ms_gettime64() >= err_from) {
+        stat_err++;
+    }
     if (SCFSR2 & 0x9c) { /* ER, BRK, FER, PER: keep what is in the FIFO, clear the flags */
         drain_fifo();
         SCFSR2 &= ~0x9c;
@@ -104,12 +108,13 @@ serial_port_open(int baud) {
     SCSCR2 = 0;    /* everything off, internal clock */
     SCFCR2 = 0x06; /* FIFOs in reset */
     SCSMR2 = 0;    /* 8N1, P0 clock */
-    SCBRR2 = (uint8_t)(50000000 / (32 * baud) - 1);
+    SCBRR2 = (uint8_t)ss_divider(baud);
     irq_restore(irq_state);
     thd_sleep(10); /* let the port settle; sleeping, not a busy loop: the menu thread must get the CPU at each frame */
 
     ring_head = ring_tail = ring_count = ring_paused = 0;
     stat_rx = stat_err = stat_tx_blocked = 0;
+    err_from = 0;
     irq_state = irq_disable();
     SCFCR2 = 0x48; /* out of reset, RTS/CTS (MCE), receive trigger at 4 */
     SCSPTR2 = 0;
@@ -210,6 +215,22 @@ serial_port_sd_enter(void) {
     (void)scif_spi_init();
 }
 
+/* The open port, set up again (interrupts are off) */
+static void
+port_again(void) {
+    SCSCR2 = 0;
+    SCFCR2 = 0x06; /* FIFOs in reset */
+    SCSMR2 = 0;    /* 8N1, P0 clock */
+    SCBRR2 = (uint8_t)ss_divider(port_baud);
+    SCFCR2 = 0x48; /* out of reset, RTS/CTS (MCE), receive trigger at 4 */
+    SCSPTR2 = ring_paused ? 0x20 : 0;
+    (void)SCFSR2;
+    SCFSR2 = 0x60;
+    (void)SCLSR2;
+    SCLSR2 = 0;
+    SCSCR2 = 0x30 | 0x48; /* TE, RE, receive and receive-error interrupts */
+}
+
 void
 serial_port_sd_leave(void) {
     int irq_state;
@@ -218,19 +239,31 @@ serial_port_sd_leave(void) {
         return;
     }
     irq_state = irq_disable();
-    SCSCR2 = 0;
-    SCFCR2 = 0x06; /* FIFOs in reset */
-    SCSMR2 = 0;    /* 8N1, P0 clock */
-    SCBRR2 = (uint8_t)(50000000 / (32 * port_baud) - 1);
-    SCFCR2 = 0x48; /* out of reset, RTS/CTS (MCE), receive trigger at 4 */
-    SCSPTR2 = ring_paused ? 0x20 : 0;
-    (void)SCFSR2;
-    SCFSR2 = 0x60;
-    (void)SCLSR2;
-    SCLSR2 = 0;
-    SCSCR2 = 0x30 | 0x48; /* TE, RE, receive and receive-error interrupts */
+    err_from = timer_ms_gettime64() + 5000;
+    port_again();
     sd_suspended = 0;
     irq_restore(irq_state);
+}
+
+void
+serial_port_set_baud(int baud) {
+    int irq_state;
+
+    if (!port_open) {
+        return;
+    }
+    for (int i = 0; i < 10 && !(SCFSR2 & 0x40); i++) { /* TEND: the last byte is out */
+        thd_sleep(10);
+    }
+    irq_state = irq_disable();
+    port_baud = baud;
+    if (!sd_suspended) { /* else serial_port_sd_leave() does it */
+        port_again();
+    }
+    stat_rx = stat_err = 0;
+    irq_restore(irq_state);
+    thd_sleep(10);
+    serial_port_discard();
 }
 
 void
@@ -310,4 +343,36 @@ serial_port_command(const char* cmd, const char* const* replies, int nreplies, i
         used = 0; /* an echo or anything else: keep listening */
     }
     return -1;
+}
+
+int
+serial_port_echo_test(volatile int* cancel) {
+    /* No "AT" after the start and no ~: a DC-PicoLink takes the first for a new command and never echoes the other (it starts PPP). Every bit pattern a line can have next to each other. */
+    static const char line[] = "AT+UUUUUUUU3333ffff0123456789oooowwww@@@@pppp<<<<xxxxDDDD!!!!zyxwvutsrqponmlk";
+    static const char ok[] = "\r\nOK\r\n";
+    char got[2 * sizeof(line) + 32];
+    size_t n = 0;
+    uint64_t start;
+
+    serial_port_discard();
+    if (serial_port_write((const uint8_t*)line, sizeof(line) - 1, 500) < 0 || serial_port_write((const uint8_t*)"\r", 1, 500) < 0) {
+        return 0;
+    }
+    start = timer_ms_gettime64();
+    while ((int)(timer_ms_gettime64() - start) < 500 && n < sizeof(got) - 1) {
+        size_t k = serial_port_read((uint8_t*)got + n, sizeof(got) - 1 - n);
+        if (cancel != NULL && *cancel) {
+            return -2;
+        }
+        if (k == 0) {
+            thd_sleep(10);
+            continue;
+        }
+        n += k;
+        got[n] = '\0';
+        if (n >= sizeof(ok) - 1 && memcmp(got + n - (sizeof(ok) - 1), ok, sizeof(ok) - 1) == 0) {
+            return memcmp(got, line, sizeof(line) - 1) == 0;
+        }
+    }
+    return 0;
 }

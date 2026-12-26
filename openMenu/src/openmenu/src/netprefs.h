@@ -86,6 +86,10 @@ int np_quick_toggle(int id);
 /* The controllers and memory cards that are plugged in go round the visualizers' blob (off at first). */
 int np_around(void);
 void np_set_around(int on);
+/* The serial port's speed (serial_speed.h): the choice, 0 Auto; and the one Auto found, 0 while it has not looked. */
+int np_serial_speed(void);
+int np_serial_found(void);
+void np_set_serial(int speed, int found);
 /* The sound's rings on the water of the visualizers (on at first). */
 int np_rings(void);
 void np_set_rings(int on);

@@ -30,6 +30,7 @@
 #include "backend/picolink.h"
 #include "backend/net_test.h"
 #include "backend/netsel.h"
+#include "backend/serial_speed.h"
 #include "backend/news_fetch.h"
 #include "backend/online_games.h"
 #include "clock.h"
@@ -97,7 +98,7 @@ enum { LIST_PLAYERS, LIST_OGAMES, LIST_PLAY, LIST_EVENTS, LIST_NEWS, LIST_SETTIN
 /* The Online page is four rows like the BIOS settings; A opens a popup with the content (view[PAGE_ONLINE]: 0 = the rows, else the row + 1) */
 enum { ON_MENU = 0, ON_PLAYERS, ON_GAMES, ON_EVENT, ON_BOARD, ON_ROWS = 4 };
 /* Settings page rows; the Internet rows of ui_settings.c follow (uis_net_first) */
-enum { SET_STATUS, SET_WAY, SET_ISP, SET_TEST, SET_GW_NET, SET_GW_WIFI, SET_SOURCES, SET_ROWS };
+enum { SET_STATUS, SET_WAY, SET_SERIAL, SET_ISP, SET_TEST, SET_GW_NET, SET_GW_WIFI, SET_SOURCES, SET_ROWS };
 /* ISP view rows */
 enum { ISP_PRESET, ISP_ADDR, ISP_IP, ISP_MASK, ISP_GW, ISP_DNS, ISP_NUMBER, ISP_LOGIN, ISP_PASS, ISP_RESET, ISP_ROWS };
 
@@ -1016,6 +1017,10 @@ setting_text(int row, char* out, size_t size) {
                 snprintf(out + n, size - n, "%s)", dcnow_device_short_name(used));
             }
             break;
+        case SET_SERIAL:
+            snprintf(out, size, np_serial_speed() == SS_AUTO && np_serial_found() ? "Serial speed  %s (%s)" : "Serial speed  %s", ss_name(np_serial_speed()),
+                     ss_name(np_serial_found()));
+            break;
         case SET_ISP: snprintf(out, size, "ISP settings  %s", isp_preset_name(np_isp())); break;
         case SET_TEST: snprintf(out, size, "Network test  Check the connection"); break;
         case SET_GW_NET:
@@ -1049,6 +1054,14 @@ setting_help(int row, const char** verb) {
     switch (row) {
         case SET_STATUS: *verb = conn.state == DCNOW_CONN_ONLINE ? "Hang up" : "Connect"; return "Go online or hang up";
         case SET_WAY: return "Auto takes the fastest one that is there";
+        case SET_SERIAL:
+            switch (np_serial_speed()) {
+                case SS_AUTO: return "Finds the fastest that works and keeps it";
+                case SS_57600:
+                case SS_115200: return "Every cable and DreamPi knows this one";
+                case SS_1562500: return "Loses data on most: 781250 is safer";
+                default: return "Needs a cable that follows, as a DC-PicoLink";
+            }
         case SET_ISP: *verb = "Open"; return "Dial number, login and addresses";
         case SET_TEST: *verb = "Run"; return "Finds out where a connection stops";
         case SET_GW_NET: *verb = gw.reached && gw.info.has_net ? "Switch" : "Search"; return "The network a DC-PicoLink gateway uses";
@@ -1074,6 +1087,14 @@ settings_activate(int row) {
             online_apply_prefs();
             sound_sfx(BAUDIO_SFX_CONFIRM);
             say(conn.state == DCNOW_CONN_ONLINE ? "Used at the next connect" : np_iface() == NETSEL_AUTO ? "Auto: the fastest one that is there" : "Only this one is tried");
+            break;
+        case SET_SERIAL: /* Auto chosen again looks again */
+            np_set_serial((np_serial_speed() + 1) % SS_COUNT, 0);
+            online_apply_prefs();
+            sound_sfx(BAUDIO_SFX_CONFIRM);
+            if (conn.state == DCNOW_CONN_ONLINE) {
+                say("Used at the next connect");
+            }
             break;
         case SET_ISP:
             view[PAGE_SETTINGS] = VIEW_SET_ISP;

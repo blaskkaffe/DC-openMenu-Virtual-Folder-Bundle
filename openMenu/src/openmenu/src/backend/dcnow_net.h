@@ -29,6 +29,12 @@ const char* dcnow_device_short_name(dcnow_device_t dev);
 
 /* The Settings "Connection" value (netsel.h: 0 Auto, else one way), applied at the next connect. */
 void dcnow_net_set_interface(int setting);
+/* The serial cable's speed (serial_speed.h): the choice, 0 Auto, and the speed Auto found before (0: it looks for the fastest). */
+void dcnow_net_set_serial(int speed, int found);
+/* What Auto has found, to be kept: also a slower one when a speed turned out bad. */
+int dcnow_serial_found(void);
+/* The baud of the serial link, 0 when it is not in use. */
+int dcnow_serial_baud(void);
 /* Which ways have answered a probe since the start: bits of netsel_bit(). */
 unsigned dcnow_net_seen(void);
 /* Asks every way whether it is there, for the interface test; the connection must be idle. Returns a mask of netsel_bit(). Takes a second or two

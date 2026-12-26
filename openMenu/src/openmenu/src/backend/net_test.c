@@ -92,6 +92,9 @@ test_main(void* param) {
     } else {
         dcnow_device_t used = dcnow_device_hint();
         push(NT_OK, "In use: %s", dcnow_device_name(used), 0);
+        if (dcnow_serial_baud() > 0) {
+            push(NT_OK, "%s %d baud", "Serial speed", dcnow_serial_baud());
+        }
         if (!online) {
             push(NT_INFO, "Still connecting: wait, then test again", NULL, 0);
         } else {
