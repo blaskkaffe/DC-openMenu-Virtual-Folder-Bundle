@@ -62,6 +62,8 @@ has no right panel; real text/art only on the PVR path (hardware).
 - Popups and windows: one look, `ui_popup.c/.h` (NEWMENU.md "Popups"); a new popup uses it. `draw_popup`, `draw_window`: over everything by `gfx_set_on_top(GFX_TOP_POPUP)`, hints by `ub_line`. (main before the merge of 2026-12-24 did it with depths, `panel_sink` and `popup_buttons`: gone.)
 - TCP sockets come from `dcnow_tcp_socket()` only, never `socket()`: KOS 2.2's connect() gives every one port 1024, and two to the same server collide. A new thread
   that uses the network must be ended in `stop_requests` (`online.c`): no socket may be open when the line is taken away. Online in Flycast: `EmulateBBA = yes` (no: the modem, dial in Internet > Settings), `DCNet = no`, `DNS = <a DNS server on this machine>`, all names answered with its address.
+- KOS 2.2.2's `poll()` deadlocked with the thread that receives (its own lock, then the socket's, against the other way round): the network and every
+  close() stood still. `docker/kos_patch/poll_deadlock.patch`, test `openMenu/tools/kospoll_test/run.sh <clean KOS>`.
 - Textures are uploaded with `gfx_txr_load` only, never `pvr_txr_load` (KOS 2.2 corrupts them while a list is sent by DMA); a request frame that gets no answer goes through `maple_abandon_frame`. Look for both when code comes over from a branch made for the older KOS.
 - The fps overlay / log page is no longer reachable (`show_debug` always 0); use Settings > Other > Performance test. Frame-rate work and results: NEWMENU.md "Frame rate work (2026-11)".
 

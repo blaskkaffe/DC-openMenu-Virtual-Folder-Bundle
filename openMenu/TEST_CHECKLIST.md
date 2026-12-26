@@ -454,3 +454,4 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] A held on a microphone: the green top follows the voice; let go: the recording is heard at the right speed, without a click, the model grows with it
 - [ ] The same with music playing: it is silent meanwhile and goes on after; pulling the microphone out while it records
 - [ ] File open: a controller with a VMU in it pulled out disappears within a second, and comes back with its VMU when plugged in again
+- [ ] Web radio for half an hour, and online while a game is started: no hang (KallistiOS's `poll()` could stop the whole network)

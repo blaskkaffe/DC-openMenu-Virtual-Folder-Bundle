@@ -1,0 +1,130 @@
+diff --git a/kernel/libc/koslib/poll.c b/kernel/libc/koslib/poll.c
+--- a/kernel/libc/koslib/poll.c	2026-12-26 17:04:19.505996078 +0100
++++ b/kernel/libc/koslib/poll.c	2026-12-26 17:04:19.520979575 +0100
+@@ -61,77 +61,77 @@
+ 
+ int poll(struct pollfd fds[], nfds_t nfds, int timeout) {
+     struct poll_int p = { { 0 }, fds, nfds, 0, COND_INITIALIZER };
+-    int tmp;
++    int rv = 0, tmp;
+     nfds_t i;
+     vfs_handler_t *hndl;
+     void *hnd;
++    short got;
+ 
+     if(mutex_lock_irqsafe(&mutex))
+         return -1;
+ 
+-    /* Check if any of the fds already match */
++    /* Get on the list before looking at the fds, so that nothing that happens
++       from here on is missed. */
++    for(i = 0; i < nfds; ++i)
++        fds[i].revents = 0;
++
++    LIST_INSERT_HEAD(&poll_list, &p, entry);
++    mutex_unlock(&mutex);
++
++    /* Check if any of the fds already match. The mutex must not be held here:
++       a socket's poll method locks the socket, and the network's receiving
++       thread calls __poll_event_trigger() with that socket locked. Each would
++       wait for the other for ever. */
+     for(i = 0; i < nfds; ++i) {
+         hndl = fs_get_handler(fds[i].fd);
+         hnd = fs_get_handle(fds[i].fd);
+-        fds[i].revents = 0;
+ 
+         /* If we didn't get one of these, then assume its a bad fd. */
+-        if(!hndl || !hnd) {
+-            fds[i].revents = POLLNVAL;
++        if(!hndl || !hnd)
++            got = POLLNVAL;
++        /* Assume its a regular file if there's no poll method in the
++           handler. */
++        else if(!hndl->poll)
++            got = (POLLRDNORM | POLLWRNORM) & fds[i].events;
++        else
++            got = hndl->poll(hnd, fds[i].events);
++
++        if(got) {
++            mutex_lock_irqsafe(&mutex);
++            fds[i].revents |= got;
+             ++p.nmatched;
+-            continue;
+-        }
+-
+-        if(!hndl->poll) {
+-            /* Assume its a regular file if there's no poll method in the
+-               handler. */
+-            if(fds[i].events & (POLLRDNORM | POLLWRNORM)) {
+-                fds[i].revents |= (POLLRDNORM | POLLWRNORM) & fds[i].events;
+-                ++p.nmatched;
+-            }
+-        }
+-        else {
+-            if((fds[i].revents = hndl->poll(hnd, fds[i].events))) {
+-                ++p.nmatched;
+-            }
++            mutex_unlock(&mutex);
+         }
+     }
+ 
+-    /* If the user specified a 0 timeout, or we've already matched something,
+-       bail out now. */
+-    if(p.nmatched || !timeout) {
+-        mutex_unlock(&mutex);
+-        return p.nmatched;
+-    }
++    mutex_lock_irqsafe(&mutex);
+ 
+-    /* We can't actually wait while we're in an interrupt, so if we got this far
+-       it is an error. */
+-    if(irq_inside_int()) {
+-        mutex_unlock(&mutex);
+-        errno = EPERM;
+-        return -1;
+-    }
+-
+-    /* Map to the value used by cond_wait_timed() */
+-    if(timeout == -1)
+-        timeout = 0;
+-
+-    /* Add this instance to the list */
+-    LIST_INSERT_HEAD(&poll_list, &p, entry);
++    if(!p.nmatched && timeout) {
++        if(irq_inside_int()) {
++            /* We can't actually wait while we're in an interrupt, so if we got
++               this far it is an error. */
++            errno = EPERM;
++            rv = -1;
++        }
++        else {
++            /* Map to the value used by cond_wait_timed() */
++            tmp = errno;
+ 
+-    tmp = errno;
+-    if(cond_wait_timed(&p.cv, &mutex, timeout)) {
+-        errno = tmp;
+-        tmp = 0;
+-        goto out;
++            if(cond_wait_timed(&p.cv, &mutex, timeout == -1 ? 0 : timeout))
++                errno = tmp;
++        }
+     }
+ 
+-    tmp = p.nmatched;
+-
+-out:
+     /* Remove this instance from the list */
+     LIST_REMOVE(&p, entry);
+ 
++    if(!rv) {
++        for(i = 0; i < nfds; ++i) {
++            if(fds[i].revents)
++                ++rv;
++        }
++    }
++
+     mutex_unlock(&mutex);
+-    return tmp;
++    return rv;
+ }
