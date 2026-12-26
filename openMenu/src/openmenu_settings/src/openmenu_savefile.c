@@ -36,22 +36,7 @@ debug_flash_sf(uint8_t r, uint8_t g, uint8_t b) {
 #include "vmu_sync_debug.h"
 
 /* Images and such */
-#if __has_include("openmenu_lcd.h")                                                                                    \
-                  && __has_include(                                                                                    \
-                      "openmenu_pal.h")                                                                                \
-                      && __has_include(                                                                                \
-                          "openmenu_vmu.h")                                                                            \
-                          && __has_include(                                                                            \
-                              "openmenu_lcd_dcnow_off.h")                                                              \
-                              && __has_include("openmenu_lcd_dcnow_on.h")                                              \
-                                               && __has_include("openmenu_lcd_access_dcnow_off.h")                     \
-                                                                && __has_include("openmenu_lcd_access_dcnow_on.h")
-#include "openmenu_lcd.h"
-#include "openmenu_lcd_access.h"
-#include "openmenu_lcd_access_dcnow_off.h"
-#include "openmenu_lcd_access_dcnow_on.h"
-#include "openmenu_lcd_dcnow_off.h"
-#include "openmenu_lcd_dcnow_on.h"
+#if __has_include("openmenu_pal.h") && __has_include("openmenu_vmu.h")
 #include "openmenu_pal.h"
 #include "openmenu_vmu.h"
 
@@ -98,8 +83,6 @@ vmu_time_sync_warning_dismiss(void) {
 }
 
 #ifdef _arch_dreamcast
-static uint8_t vmu_screens_bitmap = 0;
-
 /* check if any VMU is connected; maple_enum_type() can return non-NULL for
  * empty slots so we also check dev->valid */
 static bool
@@ -114,30 +97,7 @@ has_any_vmu(void) {
 }
 #endif
 
-/* Which icon set the VMUs get: 0 plain, 1 Dreamcast Now! offline, 2 online. */
-static int lcd_variant = 0;
-static bool lcd_owned = false;         /* The app draws the LCD itself */
-static volatile bool lcd_busy = false; /* The access icon is up for a write */
-
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-static void*
-lcd_logo(void) {
-    switch (lcd_variant) {
-        case 1: return openmenu_lcd_dcnow_off;
-        case 2: return openmenu_lcd_dcnow_on;
-        default: return openmenu_lcd;
-    }
-}
-
-static void*
-lcd_access(void) {
-    switch (lcd_variant) {
-        case 1: return openmenu_lcd_access_dcnow_off;
-        case 2: return openmenu_lcd_access_dcnow_on;
-        default: return openmenu_lcd_access;
-    }
-}
-#endif
+static volatile bool lcd_busy = false; /* A card is being written or read: no pictures to the VMUs meanwhile */
 
 void
 savefile_defaults() {
@@ -277,9 +237,8 @@ update_savefile(void** loaded_variables, crayon_savefile_version_t loaded_versio
     return 0;
 }
 
-/* setup_savefile with optional LCD skip (avoids maple hang if no VMU connected) */
-static uint8_t
-setup_savefile_internal(crayon_savefile_details_t* details, bool skip_vmu_lcd) {
+uint8_t
+setup_savefile(crayon_savefile_details_t* details) {
     uint8_t error;
 
 #if defined(_arch_pc)
@@ -300,17 +259,10 @@ setup_savefile_internal(crayon_savefile_details_t* details, bool skip_vmu_lcd) {
     }
 
 #if defined(_arch_dreamcast) && OPENMENU_ICONS
-    if (!skip_vmu_lcd) {
-        vmu_screens_bitmap = crayon_peripheral_dreamcast_get_screens();
-        crayon_peripheral_vmu_display_icon(vmu_screens_bitmap, lcd_logo());
-    }
-
     savefile_details.icon_anim_count = OPENMENU_ICONS;
     savefile_details.icon_anim_speed = 1;
     savefile_details.icon_data = OPENMENU_ICON;
     savefile_details.icon_palette = (unsigned short*)OPENMENU_PAL;
-#else
-    (void)skip_vmu_lcd;
 #endif
 
     crayon_savefile_add_variable(details, &sf_region, sf_region_type, sf_region_length, SFV_INITIAL, VAR_STILL_PRESENT);
@@ -392,11 +344,6 @@ setup_savefile_internal(crayon_savefile_details_t* details, bool skip_vmu_lcd) {
     return 0;
 }
 
-uint8_t
-setup_savefile(crayon_savefile_details_t* details) {
-    return setup_savefile_internal(details, false);
-}
-
 int8_t
 find_first_valid_savefile_device(crayon_savefile_details_t* details) {
     int8_t err = -1;
@@ -414,13 +361,12 @@ savefile_init() {
     loaded_from_sd = false;
 
 #ifdef _arch_dreamcast
-    /* DEBUG: Dark Blue (0,0,128) = before setup_savefile_internal */
+    /* DEBUG: Dark Blue (0,0,128) = before setup_savefile */
     DFLASH_SF(0, 0, 128);
 
-    /* init savefile (skip VMU LCD for now, updated after VMU check below) */
-    uint8_t setup_res = setup_savefile_internal(&savefile_details, true);
+    uint8_t setup_res = setup_savefile(&savefile_details);
 
-    /* DEBUG: Dark Yellow (128,128,0) = after setup_savefile_internal */
+    /* DEBUG: Dark Yellow (128,128,0) = after setup_savefile */
     DFLASH_SF(128, 128, 0);
 
     /* DEBUG: Dark Cyan (0,128,128) = before sd_savefile_init */
@@ -440,17 +386,13 @@ savefile_init() {
                 loaded_from_sd = true;
                 startup_device_id = -1; /* Not a VMU */
 
-                /* SD load successful - still check for VMU for LCD icon and time sync */
+                /* SD load successful - still check for a VMU for time sync */
                 /* DEBUG: Dark Red (128,0,0) = before has_any_vmu (SD path) */
                 DFLASH_SF(128, 0, 0);
 
                 if (has_any_vmu()) {
                     /* DEBUG: Dark Green (0,128,0) = after has_any_vmu, VMU found (SD path) */
                     DFLASH_SF(0, 128, 0);
-#if OPENMENU_ICONS
-                    vmu_screens_bitmap = crayon_peripheral_dreamcast_get_screens();
-                    crayon_peripheral_vmu_display_icon(vmu_screens_bitmap, lcd_logo());
-#endif
                     if (sf_vmu_time_sync[0] == VMU_TIME_SYNC_ON) {
                         sync_rtc_from_vmu();
                     }
@@ -506,27 +448,9 @@ savefile_init() {
                     sync_rtc_from_vmu();
                 }
 
-                /* VMU is present and valid, show LCD icon */
-#if OPENMENU_ICONS
-                vmu_screens_bitmap = crayon_peripheral_dreamcast_get_screens();
-                crayon_peripheral_vmu_display_icon(vmu_screens_bitmap, lcd_logo());
-#endif
-
                 return; /* Done - loaded from VMU */
             }
-            /* VMU device exists but no save file on it - show LCD icon anyway,
-             * then fall through to defaults */
-#if OPENMENU_ICONS
-            vmu_screens_bitmap = crayon_peripheral_dreamcast_get_screens();
-            crayon_peripheral_vmu_display_icon(vmu_screens_bitmap, lcd_logo());
-#endif
-        } else {
-            /* VMU present but find_first_valid_savefile_device failed -
-             * still show LCD icon since we know VMU exists */
-#if OPENMENU_ICONS
-            vmu_screens_bitmap = crayon_peripheral_dreamcast_get_screens();
-            crayon_peripheral_vmu_display_icon(vmu_screens_bitmap, lcd_logo());
-#endif
+            /* a VMU without the save file: the defaults */
         }
     }
 #else
@@ -597,19 +521,6 @@ vmu_beep(int8_t save_device_id, uint32_t beep) {
     return 0;
 }
 
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-/* Restores the VMU icon after the launch animation has had time to finish. */
-static void*
-vmu_icon_restore_thread(void* param) {
-    (void)param;
-    thd_sleep(1500); /* 1.5 seconds */
-    if (!lcd_owned) {
-        crayon_peripheral_vmu_display_icon(vmu_screens_bitmap, lcd_logo());
-    }
-    lcd_busy = false;
-    return NULL;
-}
-#endif
 
 #ifdef _arch_dreamcast
 /* The clock and the system config block in the flash (partition 2). The storage handling is openMenu 1.7.3's: the whole partition is read
@@ -1106,26 +1017,13 @@ int8_t
 savefile_save() {
     settings_sanitize();
 
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-    /* Show access icon on target device before operation */
-    if (vmu_screens_bitmap != 0) {
-        uint8_t single_device = (1 << savefile_details.save_device_id) & vmu_screens_bitmap;
-        if (single_device) {
-            lcd_busy = true;
-            crayon_peripheral_vmu_display_icon(single_device, lcd_access());
-        }
-    }
-#endif
+    lcd_busy = true;
 
     vmu_beep(savefile_details.save_device_id, 0x000065f0); // Turn on beep (if enabled)
     int8_t result = crayon_savefile_save_savedata(&savefile_details);
     vmu_beep(savefile_details.save_device_id, 0x00000000); // Turn off beep (if enabled)
 
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-    if (vmu_screens_bitmap != 0) {
-        thd_create(0, vmu_icon_restore_thread, NULL);
-    }
-#endif
+    lcd_busy = false;
 
     return result;
 }
@@ -1164,26 +1062,13 @@ savefile_save_to_device(int8_t device_id) {
 
     settings_sanitize();
 
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-    /* Show access icon on target device before operation */
-    if (vmu_screens_bitmap != 0) {
-        uint8_t single_device = (1 << device_id) & vmu_screens_bitmap;
-        if (single_device) {
-            lcd_busy = true;
-            crayon_peripheral_vmu_display_icon(single_device, lcd_access());
-        }
-    }
-#endif
+    lcd_busy = true;
 
     vmu_beep(device_id, 0x000065f0); /* Turn on beep */
     int8_t result = crayon_savefile_save_savedata(&savefile_details);
     vmu_beep(device_id, 0x00000000); /* Turn off beep */
 
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-    if (vmu_screens_bitmap != 0) {
-        thd_create(0, vmu_icon_restore_thread, NULL);
-    }
-#endif
+    lcd_busy = false;
 
     if (result == 0) {
         /* track where current settings live */
@@ -1203,25 +1088,12 @@ savefile_load_from_device(int8_t device_id) {
         return -1;
     }
 
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-    /* Show access icon on target device before operation */
-    if (vmu_screens_bitmap != 0) {
-        uint8_t single_device = (1 << device_id) & vmu_screens_bitmap;
-        if (single_device) {
-            lcd_busy = true;
-            crayon_peripheral_vmu_display_icon(single_device, lcd_access());
-        }
-    }
-#endif
+    lcd_busy = true;
 
     savefile_was_migrated = false;
     int8_t result = crayon_savefile_load_savedata(&savefile_details);
 
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-    if (vmu_screens_bitmap != 0) {
-        thd_create(0, vmu_icon_restore_thread, NULL);
-    }
-#endif
+    lcd_busy = false;
 
     if (result == 0) {
         settings_sanitize();
@@ -1344,37 +1216,6 @@ savefile_refresh_sd_status(void) {
 }
 
 
-/* Every call repaints. The app calls this when the icon changes and again
- * when it hands the LCD back with the same variant. */
-void
-savefile_set_lcd_variant(int variant) {
-    lcd_variant = variant;
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-    if (!lcd_owned && !lcd_busy) {
-        vmu_screens_bitmap = crayon_peripheral_dreamcast_get_screens();
-        crayon_peripheral_vmu_display_icon(vmu_screens_bitmap, lcd_logo());
-    }
-#endif
-}
-
-const void*
-savefile_lcd_logo(void) {
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-    return lcd_logo();
-#else
-    return NULL;
-#endif
-}
-
-const void*
-savefile_lcd_access(void) {
-#if defined(_arch_dreamcast) && OPENMENU_ICONS
-    return lcd_access();
-#else
-    return NULL;
-#endif
-}
-
 bool
 savefile_lcd_busy(void) {
     return lcd_busy;
@@ -1383,16 +1224,6 @@ savefile_lcd_busy(void) {
 void
 savefile_set_lcd_busy(bool busy) {
     lcd_busy = busy;
-}
-
-void
-savefile_set_lcd_owner(bool owned) {
-    lcd_owned = owned;
-}
-
-bool
-savefile_lcd_owned(void) {
-    return lcd_owned;
 }
 
 int8_t

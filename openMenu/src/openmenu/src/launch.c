@@ -175,7 +175,7 @@ select_image(const gd_item* disc) {
 /* The network is let go and the game's music file closed; the disc in the drive can change after this. */
 static void
 leave_disc(void) {
-    vmu_art_release();  /* the plain VMU icon, not a frozen animation frame */
+    vmu_art_release();  /* the menu's icon at rest stays on the VMU */
     acc_end();
     radio_shutdown();
     bgm_shutdown();

@@ -12,7 +12,7 @@
  * each card's answer, up to a frame per VMU, which the menu must not. The two meet at a card's one maple frame, see __wrap_vmu_block_read.
  *
  * Ownership: a save (savefile_lcd_busy) still pauses us. Otherwise this owns the
- * LCD; dcnow_vmu now only feeds data and the "online screen wanted" flag.
+ * LCD, and nothing else draws on it; dcnow_vmu only feeds data and the "online screen wanted" flag.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -73,6 +73,7 @@ static bool job_new;               /* a job the thread has not taken yet */
 static unsigned redraws;
 static kthread_t* worker;
 static volatile bool may_draw;     /* the LCD is ours */
+static volatile unsigned sent;      /* the redraw count every card has */
 static volatile bool drawing;      /* the thread is between its look at may_draw and the last card */
 
 void
@@ -205,6 +206,7 @@ draw_main(void* unused) {
         if (all) {
             memcpy(last, frame, sizeof(last));
             last_redraw = j.redraw;
+            sent = j.redraw;
         } else {
             last_redraw = j.redraw - 1; /* not all have it: the next one is sent whatever it is */
         }
@@ -257,7 +259,7 @@ vmu_art_tick(void) {
         if (!worker) return; /* the plain icon stays */
         thd_set_prio(worker, PRIO_DEFAULT + 4); /* below the menu */
     }
-    if (!owns) { owns = true; savefile_set_lcd_owner(true); may_draw = true; force = true; redraws++; }
+    if (!owns) { owns = true; may_draw = true; force = true; redraws++; }
 
     bool online = dcnow_vmu_screen_active();
     if (online) {
@@ -311,9 +313,20 @@ vmu_art_redraw(void) {
 void
 vmu_art_release(void) {
     if (!owns) return;
+    /* the menu's icon at rest stays on the screen, not half a slide or an old number of players */
+    mutex_lock(&job_lock);
+    memset(&job, 0, sizeof(job));
+    job.from.kind = CARD_ICON;
+    job.from.model = req_model;
+    job.redraw = ++redraws;
+    bool waiting = job_new;
+    job_new = true;
+    mutex_unlock(&job_lock);
+    if (!waiting) sem_signal(&job_sem);
+    for (int ms = 0; sent != redraws && ms < 300; ms++) {
+        thd_sleep(1);
+    }
     may_draw = false;
     while (drawing) thd_sleep(1); /* a picture on its way: about a frame */
     owns = false; have_cur = false; sliding = false;
-    savefile_set_lcd_owner(false);
-    crayon_peripheral_vmu_display_icon(crayon_peripheral_dreamcast_get_screens(), (void*)savefile_lcd_logo());
 }

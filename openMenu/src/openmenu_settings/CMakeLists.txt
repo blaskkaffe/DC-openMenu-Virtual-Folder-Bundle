@@ -7,7 +7,6 @@ add_library(openmenu_settings
 )
 target_sources(openmenu_settings
         PUBLIC
-        include/openmenu_lcd.h
         include/openmenu_pal.h
         include/openmenu_savefile.h
         include/openmenu_settings.h

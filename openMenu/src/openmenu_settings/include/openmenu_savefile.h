@@ -17,16 +17,9 @@ int8_t find_first_valid_savefile_device(crayon_savefile_details_t* details);
 void savefile_init();
 void savefile_close();
 
-/* VMU LCD icon selection. Variant 0 is the plain set, 1 and 2 the Dreamcast
- * Now! offline and online sets. An owner draws the LCD itself and the library
- * then never restores the logo after a write. */
-void savefile_set_lcd_variant(int variant);
-const void* savefile_lcd_logo(void);
-const void* savefile_lcd_access(void);
+/* A card is being written or read: vmu_art sends no pictures meanwhile. */
 bool savefile_lcd_busy(void);
 void savefile_set_lcd_busy(bool busy);
-void savefile_set_lcd_owner(bool owned);
-bool savefile_lcd_owned(void);
 
 int8_t savefile_save();
 /* Saves to where the settings live: the serial SD card when they were read from it, else the memory card they were read from. With Serial

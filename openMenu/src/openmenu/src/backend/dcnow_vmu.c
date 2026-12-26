@@ -1,7 +1,7 @@
 /*
  * File: dcnow_vmu.c
  * Project: openmenu
- * Dreamcast Now! on the VMU LCD: the indicator icons, and the player counts for vmu_art.c's cards.
+ * Dreamcast Now! on the VMU LCD: the player counts for vmu_art.c's cards.
  */
 
 #include <stdbool.h>
@@ -26,7 +26,6 @@ typedef struct game_row {
     int count;
 } game_row_t;
 
-static int shown_variant = 0; /* The library paints the plain icon at boot. */
 static bool screen_active = false;
 
 /* The games with players, most first, rebuilt on every new fetch generation. */
@@ -82,15 +81,6 @@ take_games(const dcnow_fetch_status_t* fetch) {
     list_valid = fetch->list_valid;
 }
 
-/* 0 plain, 1 offline, 2 online, from the setting and the engine state. */
-static int
-icon_variant(const dcnow_status_t* status) {
-    if (sf_dcnow[0] == DCNOW_OFF) {
-        return 0;
-    }
-    return status->state == DCNOW_CONN_ONLINE ? 2 : 1;
-}
-
 static bool
 screen_wanted(void) {
     return sf_dcnow[0] != DCNOW_OFF && sf_dcnow_refresh[0] != DCNOW_REFRESH_OFF && sf_dcnow_vmu[0] == DCNOW_VMU_ON;
@@ -100,14 +90,8 @@ void
 dcnow_vmu_tick(void) {
     dcnow_status_t status;
     dcnow_fetch_status_t fetch;
-    int variant;
 
     dcnow_conn_poll(&status);
-    variant = icon_variant(&status);
-    if (variant != shown_variant) {
-        shown_variant = variant;
-        savefile_set_lcd_variant(variant);
-    }
 
     /* vmu_art shows the counts as cards; this only keeps the data up to date. */
     if (!screen_wanted()) {
@@ -159,15 +143,5 @@ dcnow_vmu_game(int i, char* code, int cap) {
 
 void
 dcnow_vmu_release(void) {
-    /* The link is down by now and nothing repaints the VMU once the game
-     * runs, so the icon left behind is the offline one (vmu_art_release() has
-     * handed the LCD back before). */
-    int variant = sf_dcnow[0] == DCNOW_OFF ? 0 : 1;
-
     screen_active = false;
-    if (variant == shown_variant) {
-        return;
-    }
-    shown_variant = variant;
-    savefile_set_lcd_variant(variant);
 }

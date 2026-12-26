@@ -29,6 +29,5 @@ void vmu_art_tick(void);
 /* Force the next tick to repaint every VMU (e.g. one was just plugged in). */
 void vmu_art_redraw(void);
 
-/* Hand the LCD back before a game launches, so the library can leave the plain
- * icon on it. */
+/* Before a game launches: the menu's icon at rest stays on the LCD. */
 void vmu_art_release(void);

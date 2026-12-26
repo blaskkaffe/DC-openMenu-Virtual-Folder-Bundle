@@ -1,7 +1,7 @@
 /*
  * File: dcnow_vmu.h
  * Project: openmenu
- * Dreamcast Now! on the VMU LCD: the indicator icons and the player counts.
+ * Dreamcast Now! on the VMU LCD: the player counts.
  */
 
 #pragma once
@@ -21,5 +21,5 @@ int dcnow_vmu_game_count(void);     /* games with at least one player */
  * player count, or -1 if there is no such game. */
 int dcnow_vmu_game(int i, char* code, int cap);
 
-/* Leaves the offline icon on the VMU before a launch (after vmu_art_release()). */
+/* Before a launch: no more counts. */
 void dcnow_vmu_release(void);

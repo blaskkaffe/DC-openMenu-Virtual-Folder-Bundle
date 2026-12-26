@@ -301,19 +301,11 @@ static const char*
 vmu_type(int device) {
     return get_vmu_type_name(vmu_dev(device));
 }
-/* The access picture on the VMU's screen while it is copied, then the logo again. */
+/* No pictures to the VMU while it is copied: the last one stays. */
 static void
 vmu_lcd(int device, int busy) {
-    maple_device_t* dev = vmu_dev(device);
-    if (busy) {
-        savefile_set_lcd_busy(true);
-    }
-    if (dev && (dev->info.functions & MAPLE_FUNC_LCD)) {
-        vmu_draw_lcd_auto(dev, busy ? savefile_lcd_access() : savefile_lcd_logo());
-    }
-    if (!busy) {
-        savefile_set_lcd_busy(false);
-    }
+    (void)device;
+    savefile_set_lcd_busy(busy != 0);
 }
 /* "Retry detection": the card is looked for again, unless a connection may be using the port's pins. */
 static void

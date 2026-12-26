@@ -68,7 +68,7 @@ static void
 vmu_lcd_check_insertions(void) {
     static bool prev_valid[8];
     static int counter;
-    static bool seeded; /* the cards present at start were drawn by savefile_init: only the ones plugged in later are new */
+    static bool seeded; /* the cards present at start get the first picture anyway: only the ones plugged in later are new */
     if (++counter < VMU_LCD_CHECK_INTERVAL && seeded) {
         return;
     }
@@ -79,11 +79,7 @@ vmu_lcd_check_insertions(void) {
             maple_device_t* dev = maple_enum_dev(port, unit);
             bool now_valid = dev && dev->valid;
             if (seeded && now_valid && !prev_valid[idx] && (dev->info.functions & MAPLE_FUNC_LCD)) {
-                if (savefile_lcd_owned()) {
-                    vmu_art_redraw(); /* the carousel owns the LCD: repaint the new VMU */
-                } else {
-                    vmu_draw_lcd_auto(dev, (void*)savefile_lcd_logo());
-                }
+                vmu_art_redraw();
             }
             prev_valid[idx] = now_valid;
         }

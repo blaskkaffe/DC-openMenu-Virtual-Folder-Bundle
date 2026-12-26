@@ -25,8 +25,8 @@
  *   WHITE (255,255,255) - Init complete
  *
  * Color sequence in openmenu_savefile.c (after MAGENTA):
- *   Dark Blue (0,0,128) - Before setup_savefile_internal()
- *   Dark Yellow (128,128,0) - After setup_savefile_internal()
+ *   Dark Blue (0,0,128) - Before setup_savefile()
+ *   Dark Yellow (128,128,0) - After setup_savefile()
  *   Dark Cyan (0,128,128) - Before sd_savefile_init()
  *   Dark Magenta (128,0,128) - After sd_savefile_init()
  *   [If SD loads: return after next 2 flashes]
