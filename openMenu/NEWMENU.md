@@ -619,37 +619,34 @@ Y stars the station, X opens More (shuffle, full screen visualizer, which one, v
 - `backend/radio_proto.c`: redirects, M3U and PLS answers, chunked bodies, the song titles (`Icy-MetaData`).
 - The CD in the middle goes while music plays and the visualizer has its blob there (`draw_disc`; `DISC_NEVER` 1: never a CD).
 - The rings the sound makes on the water can be switched off (`np_rings`): More > Sound rings on water, or Settings > Display > Sound rings.
-- Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 35 of them; 29 are the ones dcplaya has: enfilade's 3D set (tunnel, city, halo,
-  pulse, ridges, galaxy, helix) and his 18 flat ones, and Benjamin Gerard's and Vincent Penne's landscape (fftvlr), pipe (hyperpipe), objects
-  (lpo) and flight (fime). Written anew after them, not copied: dcplaya's draw through its own library and load models; Objects and Flight use
-  shapes made here. Left/Right the next one, X lets them change every 40 s, A play/stop, L/R stations, Up/Down volume, START the list over the
-  picture, B back; the choice is kept (`np_visualizer`). The texts go away after 4 s and come back with a button or a new song.
-  Their surface is the BIOS's own picture of the waves (GBIX 7, read from the ROM at run time, `gfx_wave_picture`), in grey so that each
-  visualizer's colours tint it, mirrored at the edges and drifting slowly; on the flat ones it lies still behind all bars as behind windows.
+- Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 7 of them, all on the BIOS's water. (Until 2026-12-26 there were 28 more
+  after dcplaya's, tunnel to blocks; the owner had them removed. A kept choice still counts them: `FIRST` in `visuals.c`.)
+  Left/Right the next one, X lets them change every 40 s, A play/stop, Up/Down volume, B back; the choice is kept (`np_visualizer`). The texts
+  go away after 4 s and come back with a button or a new song.
+  Their surface is the BIOS's own picture of the waves (GBIX 7, read from the ROM at run time, `gfx_wave_picture`), mirrored at the edges and drifting slowly.
   Behind the menu (`visuals.c`, `draw_background` in `ui_bios.c`): while the radio or BGM.ADP plays, the chosen one takes the place of the waves
   on every screen, on the background's own colours and at 60 %; the waves come back 3 s after the sound ends (0.6 s of changing over). It is
   put farther away than every menu object (1/w 0.000015 to 0.0022, the menu starts at 0.0025), so the gradient and KOS's background plane move
   back for it (`gfx_set_ground_far`). Not with an audio CD: its sound goes from the drive to the sound chip, the CPU never sees it.
   `backend/heard.c` (filled by `radio.c`, and by `bgm.c` through `adpcm.h`) gives the sound at the chip's place in the ring, not at the decoder's (0.7 s ahead). 1024 samples, one FFT a frame, bands of equal
   width in octaves; the scale follows the loudest of the last seconds. CPU a frame with everything, in `tools/sh4_cost` (`run.sh ... "v0 v1"`):
-  0.6-1.2 ms for the flat ones, 1.6-3.7 ms for the 3D ones, 5 ms for Landscape.
-- Ripples (29) are rings on the BIOS's own waves. Ripples and tunnel (30, the default, in the water's colours; 31 in colours) are the same rings:
+  see below.
+- Ripples (1) are rings on the BIOS's own waves. Ripples and tunnel (2, the default, in the water's colours; 3 in colours) are the same rings:
   after 20 s, on a beat, the camera goes up and over the water until it looks straight down (`rv_over_water`; `vs_draw_waves` puts the corners of
   the BIOS's water back into space by their 1/w and turns them the same way, the clouds go), then the middle sinks and the water is the wall of
-  the tunnel; and back again, 8 s each way. The wall of 30 is the BIOS's picture over the ground's colour in the BIOS's own mixture, the ground
-  as the PVR's offset colour. The far end of all tunnels is closed and has the deep's colour (`deep`, `tube_end`): the ground's in 30, a dark one
-  in 31 and in Tunnel. About 4 ms. Water pulse (32), Water helix (33) and Water objects (34),
+  the tunnel; and back again, 8 s each way. The wall of 2 is the BIOS's picture over the ground's colour in the BIOS's own mixture, the ground
+  as the PVR's offset colour. The far end of the tunnel is closed and has the deep's colour (`deep`, `tube_end`): the ground's in 2, a dark one
+  in 3. About 4 ms. Water pulse (4), Water helix (5) and Water objects (6),
   `blob_draw`: a dome of water comes up through the surface (what is below the waterline is laid flat on it), pulls the water up at its foot, tears
   off and floats as a drop one can see through (its far side is drawn first). It is one skin of 20 x 32, and every form is a place for each of
   its points, so all of them flow into each other: Pulse's spikes (they are the music's: soft music or silence and it is round, and it is round
-  for 5 of every 16 s), a helix of two ridges, and star, ring, cube and knot after Objects. Water, all of them (35): the tunnel, then the blob
+  for 5 of every 16 s), a helix of two ridges, and star, ring, cube and knot. Water, all of them (7): the tunnel, then the blob
   with all its forms, and so on. Changing the visualizer fades one out and the next in (`vs_choose`, 0.5 + 0.7 s). More > Controllers on blob (off at first,
   `np_around`): the controllers and memory cards that are plugged in, four and eight at most, go round the blob on a leaning ring, each port's cards
   beside its controller (`around_draw`; `plugged_tick` in ui_bios.c looks twice a second, `vs_plugged`). They come when the drop has torn off and go
-  when it falls back; plugged in or out they grow or shrink. They took the place of the old number 6, Falling things, so those after it are one number
-  lower (a saved choice is moved with them). With one controller and card about 7 ms with the blob, with all twelve 11. At 60 frames a second the spectrum is taken every other frame (`listen`).
+  when it falls back; plugged in or out they grow or shrink. With one controller and card about 7 ms with the blob, with all twelve 11. At 60 frames a second the spectrum is taken every other frame (`listen`).
 - The screensaver with music (`rv_lights`, `ss_draw`): the BIOS's is six balls of light (300 / distance - 20, at most 160) added up on the corners
-  of a coarse net over a nearly black screen. While music plays the flat visualizers are done the same way on a net of 30 x 22: the BIOS's balls as
+  of a coarse net over a nearly black screen. While music plays there are other pictures done the same way on a net of 30 x 22: the BIOS's balls as
   bright as their part of the sound, bars, wave, beat rings, orbit, mirrored bars, dots; 28 s each, one turning into the next. It comes after the
   time in Settings > Display > Screensaver (Off, 1 to 30 minutes; the BIOS's 10 is the default; `np_saver_minutes`), without the second wait on a
   dimmed screen that there is without music; the radio's More has a row that starts it.

@@ -1,7 +1,6 @@
 /*
- * radio_vis: the web radio's visualizers, full screen pictures that move with the music. The ideas are dcplaya's: tunnel, city, halo, pulse, ridges
- * and helix and the flat ones from enfilade's version, the landscape (fftvlr), the pipe (hyperpipe), the turning objects (lpo) and
- * the flight (fime) from Benjamin Gerard's and Vincent Penne's; the ripples are this menu's own. Written new for this menu: dcplaya's draw through its own library.
+ * radio_vis: the visualizers, full screen pictures that move with the music: rings on the BIOS's own water, the tunnel it sinks into, and the
+ * blob that comes up out of it (Water pulse, helix, objects); and the screensaver's lights with music (rv_lights).
  * Portable C (no KOS): sound in, triangles out.
  */
 #pragma once

@@ -11,6 +11,7 @@
 #include "visuals.h"
 
 #define AUTO 128 /* np_visualizer(): they change by themselves */
+#define FIRST 28 /* and the number the first one is kept as: it had 28 before it, now gone; a kept choice means the same one as ever */
 #define EVERY 40.0f
 #define FADE 0.6f    /* seconds from the waves to the visualizer */
 #define PATIENCE 3.0f /* a radio that loads again for a moment does not bring the waves back */
@@ -21,7 +22,6 @@
 static int which, by_itself, loaded;
 static int next = -1;     /* the one that comes when the running one has faded away */
 static float there = 1;   /* the running one's fade */
-static float black;       /* full screen: the ground is black (1) or the BIOS's (0, those on the water) */
 static float age, quiet = PATIENCE, shown; /* shown: 0 the waves, 1 the visualizer */
 static uint64_t last_us;
 
@@ -127,8 +127,8 @@ static void
 load(void) {
     gfx_decal_override(RV_TEXLIST, gfx_wave_picture());
     by_itself = (np_visualizer() & AUTO) != 0;
-    which = np_visualizer() & (AUTO - 1);
-    which = which < rv_count() ? which : 0;
+    which = (np_visualizer() & (AUTO - 1)) - FIRST;
+    which = which >= 0 && which < rv_count() ? which : 1; /* Ripples and tunnel for one that is gone */
     rv_start(which);
     loaded = 1;
 }
@@ -167,12 +167,6 @@ vs_tick(int full) {
     } else if (there < 1) {
         there += dt * (1.0f / 0.7f);
         there = there > 1 ? 1 : there;
-    }
-    {
-        rv_water w;
-        rv_over_water(&w);
-        const float to = w.over <= 0 && w.sea <= 0 && w.sky <= 0 ? 1.0f : 0;
-        black += (to - black) * (dt * 4.0f > 1 ? 1 : dt * 4.0f);
     }
     age += dt;
     if (by_itself && hz && age > EVERY) {
@@ -255,9 +249,6 @@ wanted(int full, rv_water* w) {
         w->gather *= k;
         w->sky = 1.0f - k * (1.0f - w->sky);
         w->sea = 1.0f - k * (1.0f - w->sea);
-        if (full) { /* no waves on the black */
-            w->sky *= 1.0f - black, w->sea *= 1.0f - black;
-        }
     }
 }
 
@@ -295,10 +286,6 @@ vs_ground(int full, uint32_t* top, uint32_t* bottom) {
     wanted(full, &w);
     rv_water_colours(*bottom, bscene_background_tint());
     *top = between(*top, *bottom, w.over); /* from above there is no sky */
-    if (full) {
-        *top = between(*top, 0xFF000000u, black);
-        *bottom = between(*bottom, 0xFF000000u, black);
-    }
 }
 
 void
@@ -344,7 +331,7 @@ vs_set_auto(int on) {
 
 void
 vs_save(void) {
-    np_set_visualizer(vs_which() | (by_itself ? AUTO : 0));
+    np_set_visualizer((vs_which() + FIRST) | (by_itself ? AUTO : 0));
 }
 
 int

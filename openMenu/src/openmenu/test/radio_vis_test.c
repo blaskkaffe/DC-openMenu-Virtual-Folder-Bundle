@@ -38,7 +38,7 @@ main(void) {
     /* a tone is loudest in its own band, as loud as it is, whatever the sample rate */
     for (int hz = 22050; hz <= 48000; hz += hz < 40000 ? 22050 : 3900) {
         for (float f = 200; f < 9000; f *= 1.37f) {
-            rv_start(10); /* 24 bands */
+            rv_start(3); /* 20 bands */
             for (int i = 0; i < RV_SAMPLES; i++) pcm[i] = (int16_t)(16000 * sinf(2 * PI * f * (float)i / (float)hz));
             for (int k = 0; k < 30; k++) rv_step(pcm, hz, 1.0f / 60);
             int best = 0;

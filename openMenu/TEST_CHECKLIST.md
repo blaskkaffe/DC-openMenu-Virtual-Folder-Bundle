@@ -346,7 +346,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Visualizer 30 / 31: ripples and tunnel turn into each other smoothly, behind the menu and full screen
 - [ ] There the camera goes over the water, looks down, and the middle sinks into the tunnel: smooth? too slow, too fast (8 s)?
 - [ ] The end of the tunnel cannot be seen (31 blue mist, 32 and Tunnel dark)
-- [ ] Visualizers 32 to 35: the water comes up through the surface, tears off, spikes / helix / objects, falls back
+- [ ] Visualizers 4 to 7 (32 to 35 before the old ones went): the water comes up through the surface, tears off, spikes / helix / objects, falls back
 - [ ] 33 is round when the music is soft
 - [ ] Changing the visualizer fades
 - [ ] Radio, X, Screensaver: lights that follow the music; any button wakes it up. And by itself after 10 minutes with music

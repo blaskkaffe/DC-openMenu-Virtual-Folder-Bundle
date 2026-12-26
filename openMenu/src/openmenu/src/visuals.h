@@ -12,7 +12,7 @@ void vs_plugged(int pads, int cards); /* what is plugged in, for those (rv_aroun
 void vs_tick(int full);   /* once per frame, before drawing; full: it is on the whole screen, music or not */
 int vs_background(void);  /* a visualizer is behind the menu */
 void vs_draw_waves(const dcbg_state* bg, int full, const bscene_sink* sink); /* the BIOS's background, as the visualizer wants it: thinner, or seen from above */
-void vs_ground(int full, uint32_t* top, uint32_t* bottom); /* the ground's colours for it; black behind a full screen one without the water */
+void vs_ground(int full, uint32_t* top, uint32_t* bottom); /* the ground's colours for it */
 void vs_draw(int full, const bscene_sink* sink);
 
 int vs_which(void);
