@@ -345,7 +345,8 @@ everywhere. The main menu steps whole frames, always on a key: no difference the
 
 `accessory.c`:
 - The rumble pack has the name Sega gave it in the console's region (`bfs.region`): Jump Pack, Vibration Pack (Europe), Puru Puru Pack (Japan).
-- Unplugging: KallistiOS kept a controller with something in it for ever once both were gone (`docker/kos_patch/maple_unplug.patch`); a card whose
+- Unplugging: KallistiOS kept a controller with something in it for ever once both were gone (`docker/kos_patch/maple_unplug.patch`), and
+  `maple_dev_status()` waited for ever, the whole menu with it, for the first answer of a device that was pulled out before it came (same patch); a card whose
   first read after plugging in fails is read again, up to four times (`read_tries` in `ui_files.c`).
 - A on a rumble pack: two jolts, 0.4 s apart, and the model shivers for 0.9 s.
 - A held on a microphone records (11025 Hz, 16 bit, 5 s at most; a keyboard's Enter: 3 s), the green top growing with the level; let go, it is

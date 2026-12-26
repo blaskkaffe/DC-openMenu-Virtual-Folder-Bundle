@@ -38,3 +38,21 @@ diff --git a/kernel/arch/dreamcast/hardware/maple/maple_irq.c b/kernel/arch/drea
          /* Device is present, check for connections */
          if(!dev) {
              if(__is_defined(MAPLE_IRQ_DEBUG)) {
+diff --git a/kernel/arch/dreamcast/hardware/maple/maple_enum.c b/kernel/arch/dreamcast/hardware/maple/maple_enum.c
+--- a/kernel/arch/dreamcast/hardware/maple/maple_enum.c	2026-12-26 16:18:35.946604851 +0100
++++ b/kernel/arch/dreamcast/hardware/maple/maple_enum.c	2026-12-26 16:18:35.956650974 +0100
+@@ -107,8 +107,13 @@
+         return NULL;
+ 
+     /* Waits until the first DMA happens: crude but effective (replace me later) */
+-    while(!dev->status_valid)
++    while(!dev->status_valid) {
++        /* Pulled out before it ever answered: it never will. */
++        if(!dev->valid)
++            return NULL;
++
+         thd_pass();
++    }
+ 
+     /* Cast and return the status buffer */
+     return dev->status;
