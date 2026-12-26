@@ -228,6 +228,12 @@ news_fetch_abort(void) {
 }
 
 void
+news_fetch_end(void) {
+    news_fetch_abort();
+    join_worker();
+}
+
+void
 news_fetch_poll(news_status_t* out) {
     if (worker != NULL && worker_done) {
         join_worker();

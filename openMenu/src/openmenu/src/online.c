@@ -10,7 +10,13 @@
 #include <openmenu_savefile.h>
 #include <openmenu_settings.h>
 
+#include "backend/dc99_chat.h"
 #include "backend/dcnow_fetch.h"
+#include "backend/kosnet_post.h"
+#include "backend/lb_fetch.h"
+#include "backend/net_test.h"
+#include "backend/news_fetch.h"
+#include "backend/picolink.h"
 #include <backend/gd_list.h>
 #include "backend/dcnow_net.h"
 #include "backend/dcnow_vmu.h"
@@ -279,7 +285,31 @@ online_tick(int menu_idle) {
     notice_tick();
 }
 
+static void
+stop_requests(void) {
+    dcnow_resolve_abort(1); /* first: each of these may be inside a lookup, and they are waited for one after the other */
+    events_fetch_abort();
+    news_fetch_abort();
+    lb_fetch_abort();
+    dc99_chat_stop();
+    kosnet_post_stop();
+    picolink_stop();
+    net_test_end();
+    events_fetch_end();
+    news_fetch_end();
+    lb_fetch_end();
+    dcnow_fetch_abort();
+}
+
+void
+online_stop_requests(void) {
+    stop_requests();
+    dcnow_resolve_abort(0);
+}
+
 void
 online_shutdown(void) {
+    stop_requests();
     dcnow_net_shutdown();
+    dcnow_resolve_abort(0); /* the menu goes on when the game could not be started */
 }

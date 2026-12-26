@@ -1854,7 +1854,7 @@ static const struct {
     {0, "Bleem!, Bloom, and everyone"},
     {0, "who documented the BIOS"},
     {1, "enfilade, dcplaya"},
-    {0, "radio stations, visualizers"},
+    {0, "radio stations"},
     {1, "lieff"},
     {0, "minimp3, the radio's decoder"},
     {1, "Testers of the original"},
@@ -2701,6 +2701,15 @@ draw_screen(void) {
     }
 }
 
+/* A line over the screen, on a dark plate of its own: what is under it (the BACK button) does not run into the words. */
+static void
+draw_note(const char* text, float y, uint32_t argb) {
+    gfx_set_on_top(GFX_TOP_POPUP);
+    gfx_rrect(TEXT_X - 10.0f, y - 3.0f, (float)gfx_text_width(text) + 20.0f, 31.0f, 6.0f, 0.65f, 0xE0101420u);
+    gfx_text(text, TEXT_X, y, 0.7f, argb, 1);
+    gfx_set_on_top(GFX_TOP_NONE);
+}
+
 static void
 draw_frame(void) {
     uint32_t top, bottom;
@@ -2772,12 +2781,12 @@ draw_frame(void) {
         gfx_text(perf_text[2], TEXT_X, FPS_Y + 28.0f, 0.5f, 0xFFFFFFFFu, 0);
     }
     if (notice_frames > 0 && notice_text) {
-        gfx_text(notice_text, TEXT_X, screen == SCREEN_MAIN ? NOTICE_Y_MAIN : NOTICE_Y_PANEL, 0.5f, 0xFFFFFFFFu, 1);
+        draw_note(notice_text, screen == SCREEN_MAIN ? NOTICE_Y_MAIN : NOTICE_Y_PANEL, 0xFFFFFFFFu);
     }
     if (screen == SCREEN_MAIN || screen == SCREEN_GAMES) { /* a starred player, game or event that is on (Internet screen, Y): about 20 seconds */
         char star_note[64];
         if (online_notice_get(star_note, sizeof(star_note))) {
-            gfx_text(star_note, TEXT_X, (screen == SCREEN_MAIN ? NOTICE_Y_MAIN : NOTICE_Y_PANEL) - 30.0f, 0.5f, 0xFFF0E060u, 1);
+            draw_note(star_note, (screen == SCREEN_MAIN ? NOTICE_Y_MAIN : NOTICE_Y_PANEL) - 36.0f, 0xFFF0E060u);
         }
     }
     if (report_page) {

@@ -328,6 +328,12 @@ lb_fetch_abort(void) {
 }
 
 void
+lb_fetch_end(void) {
+    lb_fetch_abort();
+    join_worker();
+}
+
+void
 lb_fetch_poll(lb_status_t* out) {
     if (worker != NULL && worker_done) {
         join_worker();

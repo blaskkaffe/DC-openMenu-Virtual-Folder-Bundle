@@ -452,6 +452,12 @@ events_fetch_abort(void) {
 }
 
 void
+events_fetch_end(void) {
+    events_fetch_abort();
+    join_worker();
+}
+
+void
 events_fetch_poll(events_status_t* out) {
     if (worker != NULL && worker_done) {
         join_worker();

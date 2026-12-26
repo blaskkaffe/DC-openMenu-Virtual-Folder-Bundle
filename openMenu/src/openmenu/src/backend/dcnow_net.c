@@ -1262,8 +1262,8 @@ dcnow_udp_unlock(void) {
 }
 
 #define DNS_PORT       53
-#define DNS_ATTEMPTS   2
-#define DNS_WAIT_MS    1000
+#define DNS_ATTEMPTS   4
+#define DNS_WAIT_MS    1500
 #define DNS_POLL_MS    10
 #define DNS_HEADER_LEN 12
 #define DNS_NAME_MAX   255
@@ -1396,6 +1396,31 @@ dcnow_tcp_socket(void) {
     return -1;
 }
 
+static volatile int resolve_abort;
+
+void
+dcnow_resolve_abort(int on) {
+    resolve_abort = on;
+}
+
+/* "192.168.98.1" is an address already: a DNS server has no answer for it. */
+static int
+numeric_host(const char* host, uint8_t ip[4]) {
+    unsigned v[4];
+    char rest;
+
+    if (sscanf(host, "%u.%u.%u.%u%c", &v[0], &v[1], &v[2], &v[3], &rest) != 4) {
+        return 0;
+    }
+    for (int i = 0; i < 4; i++) {
+        if (v[i] > 255) {
+            return 0;
+        }
+        ip[i] = (uint8_t)v[i];
+    }
+    return 1;
+}
+
 /* The KOS resolver never checks the transaction id and leaves the reply to
  * its repeated query on the wire, where the next lookup takes it as its own
  * answer. */
@@ -1412,6 +1437,13 @@ dcnow_resolve(const char* host, int port, struct sockaddr_in* out) {
     int found = 0;
     int stop = 0;
 
+    if (numeric_host(host, ip)) {
+        memset(out, 0, sizeof(*out));
+        out->sin_family = AF_INET;
+        out->sin_port = htons((uint16_t)port);
+        memcpy(&out->sin_addr, ip, 4);
+        return 1;
+    }
     if (net_default_dev == NULL
         || (net_default_dev->dns[0] == 0 && net_default_dev->dns[1] == 0 && net_default_dev->dns[2] == 0
             && net_default_dev->dns[3] == 0)) {
@@ -1432,14 +1464,14 @@ dcnow_resolve(const char* host, int port, struct sockaddr_in* out) {
         if (connect(fd, (struct sockaddr*)&server, sizeof(server)) != 0) {
             stop = 1;
         }
-        for (int attempt = 0; attempt < DNS_ATTEMPTS && !found && !stop; attempt++) {
+        for (int attempt = 0; attempt < DNS_ATTEMPTS && !found && !stop && !resolve_abort; attempt++) {
             uint64_t deadline;
 
             if (send(fd, query, (size_t)query_len, 0) != (ssize_t)query_len) {
                 break;
             }
             deadline = timer_ms_gettime64() + DNS_WAIT_MS;
-            while (!found && !stop && timer_ms_gettime64() < deadline) {
+            while (!found && !stop && !resolve_abort && timer_ms_gettime64() < deadline) {
                 ssize_t n = recv(fd, reply, sizeof(reply), 0);
                 int rc;
 

@@ -25,6 +25,7 @@ static nt_line_t lines[NT_LINES];
 static int count;
 static volatile int running;
 static kthread_t* worker;
+static volatile int stop_flag;
 static volatile int run_online, run_busy; /* what the screen saw of the connection when the test was asked for */
 
 static void
@@ -57,7 +58,7 @@ connect_ms(const struct sockaddr_in* addr) {
         close(fd);
         return -1;
     }
-    while (timer_ms_gettime64() - t0 < STEP_MS) {
+    while (timer_ms_gettime64() - t0 < STEP_MS && !stop_flag) {
         struct pollfd pfd = {fd, POLLWRNORM, 0};
         if (poll(&pfd, 1, 100) > 0) {
             close(fd);
@@ -136,11 +137,21 @@ net_test_start(int busy, int online) {
     mutex_lock(&lines_mutex);
     count = 0;
     mutex_unlock(&lines_mutex);
+    stop_flag = 0;
     running = 1;
     worker = thd_create(false, test_main, NULL);
     if (!worker) {
         running = 0;
         push(NT_FAIL, "Could not start the test", NULL, 0);
+    }
+}
+
+void
+net_test_end(void) {
+    stop_flag = 1;
+    if (worker) {
+        thd_join(worker, NULL);
+        worker = NULL;
     }
 }
 

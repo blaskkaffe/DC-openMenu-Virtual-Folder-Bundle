@@ -127,17 +127,19 @@ int dcnow_conn_address(uint8_t ip[4]);
 void dcnow_udp_lock(void);
 void dcnow_udp_unlock(void);
 
-/* A TCP socket with a local port of its own: every TCP connection of the menu starts here, never with socket(). Given none, KOS 2.2 looks for a
- * free port in connect() (net_tcp.c), and when another TCP socket has the first one (1024) it breaks out of the loop with that socket's mutex
- * still locked: the other connection never gets a byte again, and whoever waits for it hangs. It also takes 1024 again for the next connection
- * to the same server, which that may still count to the old one. -1 on failure, as socket(). */
+/* A TCP socket with a local port of its own: every TCP connection of the menu starts here, never with socket(). KOS 2.2 gives every one port
+ * 1024 in connect() (net_tcp.c compares a port in host order with ones in network order, so none is ever taken): of two connections to the same
+ * server, at once or one right after the other, one never gets an answer. -1 on failure, as socket(). */
 int dcnow_tcp_socket(void);
 
-/* Resolves a host name to an address with the port filled in. Returns 1 when
- * resolved, 0 when not. Sends its own query, once more after a second without
- * an answer, and accepts only a reply that carries its transaction id. Worker
- * threads only. */
+/* Resolves a host name (or an address written as one, 192.168.98.1) to an
+ * address with the port filled in. Returns 1 when resolved, 0 when not. Sends
+ * its own query, up to four times 1.5 seconds apart (behind a download on a
+ * modem or serial line an answer takes seconds), and accepts only a reply that
+ * carries its transaction id. Worker threads only. */
 struct sockaddr_in;
+/* 1: lookups that run end at once and new ones fail, until 0. */
+void dcnow_resolve_abort(int on);
 int dcnow_resolve(const char* host, int port, struct sockaddr_in* out);
 
 /* Looks up the name Dreamcast Now! knows openMenu by and drops the answer.

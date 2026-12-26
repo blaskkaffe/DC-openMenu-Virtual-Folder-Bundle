@@ -90,6 +90,7 @@ void dc99_kosnet_start(void) {}
 void dc99_irc_start(const char* n, const char* p) {}
 int dc99_irc_send(const char* t) { return 0; }
 void dc99_irc_stop(void) {}
+void online_stop_requests(void) {}
 void dc99_chat_stop(void) {}
 static const dc99_row_t talk[] = {{"vyse joined", DC99_ROW_SYS}, {"Ryo_H: anyone up for Quake tonight?", DC99_ROW_MSG}, {"DCdave: yes, at nine", DC99_ROW_MSG}, {"PSO_Rico: is the ship 3 lobby full again", DC99_ROW_MSG}, {"vyse: two places left", DC99_ROW_MSG}, {"blaskkaffe: coming", DC99_ROW_SELF}, {"Gum: see you there", DC99_ROW_MSG}};
 void dc99_chat_status(int w, dc99_chat_status_t* o) { memset(o, 0, sizeof(*o)); if (cs.state == DCNOW_CONN_ONLINE) o->state = DC99_CHAT_ON, o->generation = 1, o->rows = N(talk); }

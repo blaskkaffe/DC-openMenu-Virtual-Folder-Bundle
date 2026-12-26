@@ -31,8 +31,10 @@ typedef struct events_status {
 
 /* Starts a fetch on the worker. Does nothing while one is running. */
 void events_fetch_start(void);
-/* Stops a running fetch and waits for the worker. The last list is kept. */
+/* Asks a running fetch to stop, without waiting. The last list is kept. */
 void events_fetch_abort(void);
+/* The same, and waits until the worker is gone: before the connection is taken away (online_stop_requests). */
+void events_fetch_end(void);
 /* Snapshot of the state, once per frame. */
 void events_fetch_poll(events_status_t* out);
 /* Copies the newest list (soonest first). Returns how many were copied. */

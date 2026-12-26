@@ -31,6 +31,8 @@ const lb_source_t* lb_source(int i);
 void lb_fetch_start(int source);
 /* Asks a running read to stop (it never blocks the menu). */
 void lb_fetch_abort(void);
+/* The same, and waits until the worker is gone: before the connection is taken away (online_stop_requests). */
+void lb_fetch_end(void);
 /* Snapshot of the state, once per frame. */
 void lb_fetch_poll(lb_status_t* out);
 /* Copies the lines of the newest board. Returns how many were copied. */

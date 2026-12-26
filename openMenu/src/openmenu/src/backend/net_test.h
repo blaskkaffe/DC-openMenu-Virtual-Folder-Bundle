@@ -20,6 +20,8 @@ typedef struct nt_line {
 /* Starts a test run on the worker. Does nothing while one runs. busy: a connection is up or coming up (then the hardware is not probed, it would
  * take the serial port from it); online: it is up (then the link is tested). The screen knows both from its connection poll. */
 void net_test_start(int busy, int online);
+/* Stops a run and waits until its worker is gone (online_stop_requests). */
+void net_test_end(void);
 /* 1 while it runs. */
 int net_test_running(void);
 /* Copies the lines so far; returns how many. */

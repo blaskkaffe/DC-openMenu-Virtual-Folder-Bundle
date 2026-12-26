@@ -17,6 +17,10 @@ void online_set_hangup_hook(void (*hangup)(void));
 /* Once per frame. `menu_idle`: nothing else is going on, so a game the phone page asked for may start. */
 void online_tick(int menu_idle);
 
+/* Ends everything that uses the connection (fetches, chat, tests) and waits until it has: its sockets must be closed while the line is still
+ * there. Call it before the connection is taken away. */
+void online_stop_requests(void);
+
 /* Before another program starts: hang up and give the VMU screens back (the next program must not inherit a live
  * modem or adapter). */
 void online_shutdown(void);

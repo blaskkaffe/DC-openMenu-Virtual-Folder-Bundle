@@ -518,6 +518,7 @@ connect_or_hang_up(void) {
     dcnow_conn_poll(&conn);
     switch (conn.state) {
         case DCNOW_CONN_ONLINE:
+            online_stop_requests();
             dcnow_conn_disconnect();
             sound_sfx(BAUDIO_SFX_CANCEL);
             break;
