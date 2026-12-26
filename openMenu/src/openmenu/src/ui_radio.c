@@ -308,9 +308,9 @@ toggle_star(int g, int i) {
 
 /* ---- the screen ---- */
 
-/* The pictures of the list (three lines with a dot) and the options (a cog), in the black the BIOS's button pictures have. */
+/* The pictures of the list (three lines with a dot) and More (three dots), in the black the BIOS's button pictures have. */
 static int
-make_icon(int id, int cog) {
+make_icon(int id, int dots) {
     enum { N = 128 };
     if (id >= 0 && gfx_dyn_valid(id)) {
         return id;
@@ -322,9 +322,8 @@ make_icon(int id, int cog) {
     for (int y = 0; y < N; y++) {
         for (int x = 28; x < 100; x++) {
             const int k = (y - 42) / 17, row = y >= 42 && k < 3 && (y - 42) % 17 < 9; /* the list's lines */
-            const float dx = (float)x - 63.5f, dy = (float)y - 63.5f, d = sqrtf(dx * dx + dy * dy);
-            const float rim = cosf(8.0f * atan2f(dy, dx)) > 0.0f ? 36.0f : 27.0f; /* eight teeth */
-            if (cog ? d <= rim && d >= 12.0f : row && x >= 36 && x < 92 && (x < 45 || x >= 51)) {
+            const int dx = (x - 28) % 24 - 12, dy = y - 63;                           /* the dots: 17 wide, 24 apart */
+            if (dots ? dx * dx + dy * dy <= 72 : row && x >= 36 && x < 92 && (x < 45 || x >= 51)) {
                 px[y * N + x] = 0xF112;
             }
         }
@@ -890,12 +889,6 @@ draw_station(void) {
 static void
 draw_player(void) {
     draw_station();
-    if (!dial_on && !notice_frames && (cdp.cursor == PB_LIST || cdp.cursor == PB_MORE)) { /* the two whose picture is not on every player */
-        const char* name = cdp.cursor == PB_LIST ? "List" : "Options";
-        float x, y;
-        bcd_item_px(cdp.cursor, &x, &y);
-        gfx_text(name, x - (float)gfx_text_width(name) / 2.0f, y - 48.0f, TEXT_Z, WHITE, 1);
-    }
     if (notice_frames) {
         const float w = (float)gfx_text_width(notice);
         gfx_plate(320.0f - w / 2.0f - 14.0f, 344.0f, w + 28.0f, 34.0f, PANE_Z + 0.05f, 0xE02B2A47u);
@@ -913,7 +906,7 @@ draw_more(void) {
     const int starred = rl_get(genre, dial_at, &here) == 0 && np_station_starred(rl_hash(here.url));
     snprintf(volume, sizeof(volume), "%d%%", radio_volume());
     gfx_set_on_top(GFX_TOP_POPUP);
-    up_frame(&menu->scene, &b, BMENU_ACCENT_MUSIC, "Options", NULL, "A: Choose  B: Back");
+    up_frame(&menu->scene, &b, BMENU_ACCENT_MUSIC, "More", NULL, "A: Choose  B: Back");
     for (int r = 0; r < MORE_ROWS; r++) {
         const char* v = r == MORE_STAR     ? (starred ? "Yes" : "No")
                         : r == MORE_SHUFFLE ? (shuffle ? "On" : "Off")

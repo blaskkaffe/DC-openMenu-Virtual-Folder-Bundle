@@ -341,7 +341,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 ## New look: radio dial, ovals, globe (branch new-look)
 - [ ] All button ovals are fully on the TV's picture (radio player, station list, Internet)
 - [ ] Radio: Up goes to the dial (green), Left/Right turn it, the station starts after a moment
-- [ ] The fifth button, a cog (or X): Options; favorite, full screen, another visualizer and volume from there; the first button: the list
+- [ ] The fifth button (or X): More; favorite, full screen, another visualizer and volume from there; the first button: the list
 - [ ] Y stars a station; START opens the Internet
 - [ ] Visualizer 30 / 31: ripples and tunnel turn into each other smoothly, behind the menu and full screen
 - [ ] There the camera goes over the water, looks down, and the middle sinks into the tunnel: smooth? too slow, too fast (8 s)?
