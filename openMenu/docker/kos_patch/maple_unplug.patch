@@ -1,0 +1,40 @@
+diff --git a/kernel/arch/dreamcast/hardware/maple/maple_irq.c b/kernel/arch/dreamcast/hardware/maple/maple_irq.c
+--- a/kernel/arch/dreamcast/hardware/maple/maple_irq.c	2026-12-26 15:51:15.214509178 +0100
++++ b/kernel/arch/dreamcast/hardware/maple/maple_irq.c	2026-12-26 15:51:15.214539340 +0100
+@@ -23,6 +23,9 @@
+ /* Maple frame used for attach/detach detection. */
+ static maple_frame_t detect_frame;
+ 
++/* How often in a row a port's top-level device hasn't answered */
++static uint8 top_misses[MAPLE_PORT_COUNT];
++
+ /* Fwd declare */
+ static void vbl_autodet_callback(maple_state_t *state, maple_frame_t *frm);
+ 
+@@ -131,6 +134,16 @@
+     if(resp->response == MAPLE_RESPONSE_NONE) {
+         /* No device, or not functioning properly; check for removal */
+         if(u == 0) {
++            /* A controller pulled out together with what is in it: nothing asks
++               its sub-devices any more, so they'd keep it attached for ever.
++               One missing answer can be a glitch; four in a row aren't. */
++            if(dev && dev->dev_mask != 0 && ++top_misses[p] >= 4) {
++                for(int s = 1; s < MAPLE_UNIT_COUNT; s++)
++                    vbl_chk_disconnect(state, p, s);
++
++                dev->dev_mask = dev->probe_mask = 0;
++            }
++
+             if(dev && dev->dev_mask == 0)
+                 vbl_chk_disconnect(state, p, 0);
+ 
+@@ -144,6 +157,9 @@
+         maple_frame_unlock(frm);
+     }
+     else if(resp->response == MAPLE_RESPONSE_DEVINFO) {
++        if(u == 0)
++            top_misses[p] = 0;
++
+         /* Device is present, check for connections */
+         if(!dev) {
+             if(__is_defined(MAPLE_IRQ_DEBUG)) {

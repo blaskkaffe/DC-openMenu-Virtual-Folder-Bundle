@@ -33,6 +33,7 @@ static uint8_t bitmaps[BFS_MAX_FILES][3 * 512]; /* icons of the card being brows
 static int header_card = -1;
 static int need_read[BFS_CARDS];
 static int present[BFS_CARDS];
+static uint8_t read_tries[BFS_CARDS]; /* reads of a card that has just come that failed */
 static int poll_timer;
 static int left;
 static int sd_state;  /* uif_sd_state() */
@@ -212,7 +213,12 @@ apply_job(void) {
     int slot = job.slot;
     int fresh = job.gen == slot_gen[slot] && present[slot];
     if (job.kind == J_CARD) {
-        if (fresh) {
+        const int failed = job.info.status == VF_CARD_NONE || job.info.status == VF_CARD_ERROR || (job.info.status == VF_CARD_READY && job.n < 0);
+        if (fresh && failed && slot < BFS_SLOTS && read_tries[slot] < 4) {
+            read_tries[slot]++;
+            present[slot] = 0; /* just plugged in, it may not answer yet: poll_cards() asks again in half a second */
+        } else if (fresh) {
+            read_tries[slot] = 0;
             apply_card(slot);
         }
     } else if (job.kind == J_HEADER) {
@@ -303,7 +309,8 @@ poll_cards(void) {
         int now = vf_present(i);
         if (now && !present[i]) {
             queue_card_read(i);
-        } else if (!now && present[i]) {
+        } else if (!now && (present[i] || read_tries[i])) {
+            read_tries[i] = 0;
             cards[i].status = BFS_CARD_NONE;
             cards[i].nfiles = 0;
             cards[i].serial++;
