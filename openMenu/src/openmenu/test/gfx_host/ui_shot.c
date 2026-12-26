@@ -278,6 +278,7 @@ int main(int argc, char** argv) {
     if (getenv("MUSIC")) {
         frames(90); shot(argv[2], "m1_stopped");
         press("A"); frames(60); shot(argv[2], "m2_song");
+        press("RRY"); frames(130); shot(argv[2], "m2_options"); press("LL"); press("Y"); frames(130);
         press("X"); frames(3); shot(argv[2], "m3_more"); press("B");
         press("LLA"); frames(3); shot(argv[2], "m4_list"); press("B"); frames(3); shot(argv[2], "m5_folders");
         press("DA"); frames(3); shot(argv[2], "m6_folder"); press("DA"); rs.state = RADIO_ENDED; urd_tick(0, 0); frames(60); shot(argv[2], "m7_next");

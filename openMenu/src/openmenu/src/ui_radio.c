@@ -308,9 +308,9 @@ toggle_star(int g, int i) {
 
 /* ---- the screen ---- */
 
-/* The pictures of the list (three lines with a dot) and More (three dots), in the black the BIOS's button pictures have. */
+/* The pictures of the list (three lines with a dot) and the options (a cog), in the black the BIOS's button pictures have. */
 static int
-make_icon(int id, int dots) {
+make_icon(int id, int cog) {
     enum { N = 128 };
     if (id >= 0 && gfx_dyn_valid(id)) {
         return id;
@@ -322,8 +322,9 @@ make_icon(int id, int dots) {
     for (int y = 0; y < N; y++) {
         for (int x = 28; x < 100; x++) {
             const int k = (y - 42) / 17, row = y >= 42 && k < 3 && (y - 42) % 17 < 9; /* the list's lines */
-            const int dx = (x - 28) % 24 - 12, dy = y - 63;                           /* the dots: 17 wide, 24 apart */
-            if (dots ? dx * dx + dy * dy <= 72 : row && x >= 36 && x < 92 && (x < 45 || x >= 51)) {
+            const float dx = (float)x - 63.5f, dy = (float)y - 63.5f, d = sqrtf(dx * dx + dy * dy);
+            const float rim = cosf(8.0f * atan2f(dy, dx)) > 0.0f ? 36.0f : 27.0f; /* eight teeth */
+            if (cog ? d <= rim && d >= 12.0f : row && x >= 36 && x < 92 && (x < 45 || x >= 51)) {
                 px[y * N + x] = 0xF112;
             }
         }
@@ -865,19 +866,17 @@ draw_station(void) {
         snprintf(line, sizeof(line), "%s", rl_genre_name(genre, name, sizeof(name)));
     }
     float right = 534.0f;
-    if (playing && dial_at == station && st.state == RADIO_PLAYING) { /* the time, at the right */
-        char t[32];
-        const int now = st.seconds;
-        if (song_seconds > 0) {
-            snprintf(t, sizeof(t), "%d:%02d / %d:%02d", now / 60, now % 60, song_seconds / 60, song_seconds % 60);
-        } else if (now >= 3600) {
-            snprintf(t, sizeof(t), "%d:%02d:%02d", now / 3600, now / 60 % 60, now % 60);
-        } else {
-            snprintf(t, sizeof(t), "%d:%02d", now / 60, now % 60);
-        }
-        right -= (float)gfx_text_width(t);
-        gfx_text(t, right, SHOW_Y + 36.0f, TEXT_Z, GREY, 1);
+    rl_station s;
+    if (rl_get(genre, dial_at, &s) == 0) { /* how to star it: the star itself stands before the name */
+        const char* word = np_station_starred(rl_hash(s.url)) ? "Y: Unstar" : "Y: Star";
+        right -= ub_line_width(word);
+        ub_line(word, right, SHOW_Y + 36.0f, TEXT_Z, GREY);
         right -= 14.0f;
+    }
+    if (playing && dial_at == station && st.state == RADIO_PLAYING && song_seconds > 0) { /* how far the song is */
+        const float all = 408.0f, done = all * (float)(st.seconds < song_seconds ? st.seconds : song_seconds) / (float)song_seconds;
+        gfx_rect(320.0f - all / 2.0f, SHOW_Y + SHOW_H - 2.0f, all, 2.0f, 0.455f, 0x50FFFFFFu);
+        gfx_rect(320.0f - all / 2.0f, SHOW_Y + SHOW_H - 2.0f, done, 2.0f, 0.46f, 0xFFFFD433u);
     }
     const float w = (float)gfx_text_width(line);
     if (w > right - 106.0f) {
@@ -891,6 +890,12 @@ draw_station(void) {
 static void
 draw_player(void) {
     draw_station();
+    if (!dial_on && !notice_frames && (cdp.cursor == PB_LIST || cdp.cursor == PB_MORE)) { /* the two whose picture is not on every player */
+        const char* name = cdp.cursor == PB_LIST ? "List" : "Options";
+        float x, y;
+        bcd_item_px(cdp.cursor, &x, &y);
+        gfx_text(name, x - (float)gfx_text_width(name) / 2.0f, y - 48.0f, TEXT_Z, WHITE, 1);
+    }
     if (notice_frames) {
         const float w = (float)gfx_text_width(notice);
         gfx_plate(320.0f - w / 2.0f - 14.0f, 344.0f, w + 28.0f, 34.0f, PANE_Z + 0.05f, 0xE02B2A47u);
@@ -908,7 +913,7 @@ draw_more(void) {
     const int starred = rl_get(genre, dial_at, &here) == 0 && np_station_starred(rl_hash(here.url));
     snprintf(volume, sizeof(volume), "%d%%", radio_volume());
     gfx_set_on_top(GFX_TOP_POPUP);
-    up_frame(&menu->scene, &b, BMENU_ACCENT_MUSIC, "More", NULL, "A: Choose  B: Back");
+    up_frame(&menu->scene, &b, BMENU_ACCENT_MUSIC, "Options", NULL, "A: Choose  B: Back");
     for (int r = 0; r < MORE_ROWS; r++) {
         const char* v = r == MORE_STAR     ? (starred ? "Yes" : "No")
                         : r == MORE_SHUFFLE ? (shuffle ? "On" : "Off")
@@ -988,7 +993,7 @@ draw_vis(void) {
         gfx_text(notice_frames ? notice : rv_name(vs_which()), TOP_X + 16.0f, y, TEXT_Z, WHITE, 1);
         snprintf(line, sizeof(line), "%d/%d", vs_which() + 1, rv_count());
         gfx_text(line, TOP_X + TOP_W - 16.0f - (float)gfx_text_width(line), y, TEXT_Z, GREY, 1);
-        ub_line(vs_auto() ? "Left/Right: Next  Y: Star  X: Stay  B: Back" : "Left/Right: Next  Y: Star  X: Change  B: Back", TOP_X + 16.0f, y + 32.0f, TEXT_Z, GREY);
+        ub_line(vs_auto() ? "Left/Right: Next  X: Stay  B: Back" : "Left/Right: Next  X: Change  B: Back", TOP_X + 16.0f, y + 32.0f, TEXT_Z, GREY);
     }
 }
 
