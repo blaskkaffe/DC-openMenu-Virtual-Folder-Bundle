@@ -345,17 +345,18 @@ serial_port_command(const char* cmd, const char* const* replies, int nreplies, i
     return -1;
 }
 
+/* No "AT" after the start and no ~: a DC-PicoLink takes the first for a new command and never echoes the other (it starts PPP). Every bit pattern a line can have next to each other. */
+static const char echo_line[] = "AT+UUUUUUUU3333ffff0123456789oooowwww@@@@pppp<<<<xxxxDDDD!!!!zyxwvutsrqponmlk";
+
 int
 serial_port_echo_test(volatile int* cancel) {
-    /* No "AT" after the start and no ~: a DC-PicoLink takes the first for a new command and never echoes the other (it starts PPP). Every bit pattern a line can have next to each other. */
-    static const char line[] = "AT+UUUUUUUU3333ffff0123456789oooowwww@@@@pppp<<<<xxxxDDDD!!!!zyxwvutsrqponmlk";
     static const char ok[] = "\r\nOK\r\n";
-    char got[2 * sizeof(line) + 32];
+    char got[2 * sizeof(echo_line) + 32];
     size_t n = 0;
     uint64_t start;
 
     serial_port_discard();
-    if (serial_port_write((const uint8_t*)line, sizeof(line) - 1, 500) < 0 || serial_port_write((const uint8_t*)"\r", 1, 500) < 0) {
+    if (serial_port_write((const uint8_t*)echo_line, sizeof(echo_line) - 1, 500) < 0 || serial_port_write((const uint8_t*)"\r", 1, 500) < 0) {
         return 0;
     }
     start = timer_ms_gettime64();
@@ -371,8 +372,57 @@ serial_port_echo_test(volatile int* cancel) {
         n += k;
         got[n] = '\0';
         if (n >= sizeof(ok) - 1 && memcmp(got + n - (sizeof(ok) - 1), ok, sizeof(ok) - 1) == 0) {
-            return memcmp(got, line, sizeof(line) - 1) == 0;
+            return memcmp(got, echo_line, sizeof(echo_line) - 1) == 0;
         }
     }
     return 0;
+}
+
+int
+serial_port_stream_test(volatile int* cancel) {
+    enum { LINES = 48, SEND = sizeof(echo_line), ANSWER = sizeof(echo_line) + 6 }; /* sent: the line and a CR; back: both, CR LF "OK" CR LF */
+    static const char ok[] = "\r\nOK\r\n";
+    char send[SEND], want[ANSWER];
+    uint8_t got[128];
+    const uint32_t errors = stat_err;
+    const uint64_t begin = timer_ms_gettime64();
+
+    memcpy(send, echo_line, SEND);
+    send[SEND - 1] = '\r';
+    memcpy(want, send, SEND);
+    memcpy(want + SEND, ok, 6);
+    serial_port_discard();
+    do {
+        int n = 0;
+        uint64_t last;
+        for (int i = 0; i < LINES; i++) { /* the answers fit into the ring */
+            if (cancel != NULL && *cancel) {
+                return -2;
+            }
+            if (serial_port_write((const uint8_t*)send, SEND, 500) < 0) {
+                return 0;
+            }
+        }
+        last = timer_ms_gettime64();
+        while (n < LINES * ANSWER) {
+            const size_t k = serial_port_read(got, sizeof(got));
+            if (k == 0) {
+                if (timer_ms_gettime64() - last > 500) {
+                    return 0;
+                }
+                thd_sleep(5);
+                continue;
+            }
+            last = timer_ms_gettime64();
+            for (size_t i = 0; i < k; i++, n++) {
+                if (got[i] != (uint8_t)want[n % ANSWER]) {
+                    return 0;
+                }
+            }
+        }
+        if (stat_err != errors) {
+            return 0;
+        }
+    } while (timer_ms_gettime64() - begin < 250);
+    return 1;
 }

@@ -3,7 +3,8 @@
  * test/serial_speed_test.c; dcnow_net.c does the trying.
  *
  * The port makes 1562500 / n baud. A DreamPi with a USB cable stays at 115200. A DC-PicoLink follows whatever the Dreamcast sends, up to
- * 1562500; on the console its calls were clean up to 781250, at 1562500 one packet in seven to the Dreamcast was lost: Auto ends at 781250.
+ * 1562500, the port's top. In dccheck's runs, with KallistiOS's receiver, one packet in seven to the Dreamcast was lost there: Auto takes a
+ * speed only after a stream came back whole (serial_port_stream_test), and goes a step slower when bytes go bad later.
  */
 #pragma once
 

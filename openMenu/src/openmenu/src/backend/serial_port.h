@@ -36,6 +36,9 @@ void serial_port_discard(void);
 /* Sends a long AT line that asks for nothing and compares the echo: 1 when it came back byte for byte with an OK, 0 when not, -2 when *cancel
  * became set. Only for an other end that echoes, as a modem does (a DC-PicoLink). */
 int serial_port_echo_test(volatile int* cancel);
+/* The same with 4 KB of such lines without a pause, again and again for a quarter of a second: finds bytes lost because the console does not
+ * empty the port in time (77 us at 1562500). */
+int serial_port_stream_test(volatile int* cancel);
 
 /* Hayes helpers for the DreamPi answer: sends cmd + "\r" and waits up to timeout_ms for a line that starts with one
  * of the replies ("OK", "CONNECT", ...). Returns the index of the reply seen, -1 on timeout, -2 when *cancel became

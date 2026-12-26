@@ -1059,7 +1059,7 @@ setting_help(int row, const char** verb) {
                 case SS_AUTO: return "Finds the fastest that works and keeps it";
                 case SS_57600:
                 case SS_115200: return "Every cable and DreamPi knows this one";
-                case SS_1562500: return "Loses data on most: 781250 is safer";
+                case SS_1562500: return "The port's top speed: 781250 is safer";
                 default: return "Needs a cable that follows, as a DC-PicoLink";
             }
         case SET_ISP: *verb = "Open"; return "Dial number, login and addresses";

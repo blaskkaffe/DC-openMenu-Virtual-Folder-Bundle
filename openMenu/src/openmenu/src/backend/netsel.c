@@ -58,7 +58,7 @@ netsel_speed_text(dcnow_device_t dev) {
         case DCNOW_DEV_BBA: return "100 Mbit";
         case DCNOW_DEV_LAN: return "10 Mbit";
         case DCNOW_DEV_W5500: return "SPI ~1 Mbit";
-        case DCNOW_DEV_SERIAL: return "115-781 kbit";
+        case DCNOW_DEV_SERIAL: return "0.1-1.5 Mbit";
         case DCNOW_DEV_MODEM: return "56 kbit";
         default: return "";
     }

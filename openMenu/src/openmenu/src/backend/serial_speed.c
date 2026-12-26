@@ -33,7 +33,7 @@ ss_divider(int baud) {
 
 int
 ss_slower(int speed) {
-    return speed > SS_781250 ? SS_781250 : speed > SS_115200 ? speed - 1 : SS_115200;
+    return speed > SS_115200 ? speed - 1 : SS_115200;
 }
 
 int
@@ -47,11 +47,11 @@ ss_pick(int setting, int found, int (*tried)(int speed, void* user), void* user)
     if (found == SS_115200) {
         return found;
     }
-    if (found > SS_115200 && found <= SS_781250 && tried(found, user)) {
+    if (found > SS_115200 && found < SS_COUNT && tried(found, user)) {
         return found;
     }
     if (tried(SS_230400, user)) {
-        for (int s = SS_781250; s > SS_230400; s--) {
+        for (int s = SS_1562500; s > SS_230400; s--) {
             if (s != found && tried(s, user)) {
                 return s;
             }

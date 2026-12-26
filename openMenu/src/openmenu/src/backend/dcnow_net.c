@@ -676,7 +676,7 @@ run_modem(void) {
 #define SERIAL_PROBE_MS      600
 #define SERIAL_FOLLOW_TRIES  8   /* a DC-PicoLink needs 0.8 to 2 s of ATs to measure a new speed */
 #define SERIAL_FOLLOW_MS     350
-#define SERIAL_ECHO_TESTS    6
+#define SERIAL_ECHO_TESTS    2
 #define SERIAL_CONNECT_MS    10000
 #define SERIAL_TX_TIMEOUT_MS 2000
 
@@ -735,7 +735,7 @@ watch_phase(ppp_protocol_t* self, int oldp, int newp) {
 static ppp_protocol_t phase_watch = {PPP_PROTO_ENTRY_INIT, "watch", 0, NULL, NULL, &watch_shutdown, &watch_input,
                                      &watch_phase, NULL};
 
-/* For ss_pick(): does the other end answer at this speed, and above 115200 does a longer line come back whole a few times? */
+/* For ss_pick(): does the other end answer at this speed, and above 115200 does a stream of lines come back whole? */
 static int
 serial_try(int speed, void* user) {
     static const char* const ok[] = {"OK"};
@@ -767,13 +767,14 @@ serial_try(int speed, void* user) {
             break;
         }
     }
-    if (fast) {
+    if (fast && serial_setting == SS_AUTO) { /* a speed chosen by hand is used when it answers */
         (void)serial_port_command("ATZ", ok, 1, SERIAL_PROBE_MS, &cancel_requested, NULL, 0); /* echo on */
         for (int i = 0; i < SERIAL_ECHO_TESTS; i++) {
             if (serial_port_echo_test(&cancel_requested) != 1) {
                 return 0;
             }
         }
+        return serial_port_stream_test(&cancel_requested) == 1;
     }
     return 1;
 }

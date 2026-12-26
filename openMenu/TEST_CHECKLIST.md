@@ -440,7 +440,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] Mouse: the rows light up under the pointer in game options, Recently played, Quick settings, Exit to BIOS and the radio's More
 
 ### Serial speed (2026-12-26)
-- [ ] DC-PicoLink, Serial speed Auto: the log shows "Serial: 781250 baud", the row "Auto (781250)"; the next start connects without looking again
+- [ ] DC-PicoLink, Serial speed Auto: the log shows "Serial: 1562500 baud" or a slower one, and the row the same; note which; the next start connects without looking again
 - [ ] Every fixed speed connects; the player lists and a 128 kbps station play at 230400 and up; the choice is there after a restart
 - [ ] DreamPi with a USB cable, Auto: about 3 s of looking the first time, then "Auto (115200)" and no looking later
 - [ ] 115200 is now 111607 on the wire (was 120192): the DreamPi still connects
