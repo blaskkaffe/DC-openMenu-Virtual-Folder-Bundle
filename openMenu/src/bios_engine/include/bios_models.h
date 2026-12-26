@@ -60,6 +60,8 @@ enum {
     BMODEL_PAD_TWIN,
     BMODEL_PAD_TRAIN,
     BMODEL_PAD_FLIGHT,
+    BMODEL_ACC_MIC,              /* what else can be in a card slot, as high as the slot */
+    BMODEL_ACC_RUMBLE,
     BMODEL_END
 };
 #define BMODEL_COUNT (BMODEL_END - BMODEL_BASE)

@@ -313,6 +313,9 @@ poll_cards(void) {
             }
         }
         present[i] = now;
+        const maple_device_t* d = now ? NULL : maple_enum_dev(i / 2, i % 2 + 1);
+        const uint32_t is = d && d->valid ? d->info.functions : 0;
+        bfs_set_slot_model(&fs, i, is & MAPLE_FUNC_MICROPHONE ? BMODEL_ACC_MIC : is & MAPLE_FUNC_PURUPURU ? BMODEL_ACC_RUMBLE : 0);
     }
     fs.ports = controllers();
 }

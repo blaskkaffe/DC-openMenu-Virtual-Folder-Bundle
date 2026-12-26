@@ -76,7 +76,7 @@ main(int argc, char** argv) {
     bfs_init(&fs, &menu, NULL, demo_cards);
     fs.app_windows = 1;
     demo_fill(&rom);
-    demo_cards[4].status = BFS_CARD_READY, demo_cards[4].total_blocks = 200, demo_cards[4].free_blocks = 3, demo_cards[4].files = demo_files[1];
+    demo_cards[4].status = BFS_CARD_READY, demo_cards[4].colour = 0xFFFFFFFFu, memcpy(demo_cards[4].icon, demo_cards[2].icon, sizeof(demo_cards[4].icon)), demo_cards[4].total_blocks = 200, demo_cards[4].free_blocks = 3, demo_cards[4].files = demo_files[1];
     fs.sd = 1;
     demo_cards[BFS_SD] = demo_cards[0], demo_cards[BFS_SD].colour = 0xFF4A5470u, demo_cards[BFS_SD].total_blocks = 0;
     bfs_mono_icon(sds_picture(), 0xF225, demo_cards[BFS_SD].icon);
@@ -99,6 +99,10 @@ main(int argc, char** argv) {
             keys("URR"), shot(d, k ? "p6_selected" : "p3_selected"), keys("LLD");
         }
     }
+    bfs_set_slot_model(&fs, 1, BMODEL_ACC_RUMBLE), bfs_set_slot_model(&fs, 6, BMODEL_ACC_MIC), bfs_set_slot_model(&fs, 7, BMODEL_ACC_RUMBLE);
+    bfs_set_slot_model(&fs, 0, BMODEL_ACC_MIC); /* a card is there: it stays the card */
+    go(3, 0), shot(d, "p7_slots");
+    for (int i = 0; i < 8; i++) bfs_set_slot_model(&fs, i, 0);
     fs.ports = 1;
     if (system("rm -rf " SDS_ROOT "; mkdir -p " SDS_ROOT "/OPENMENU/VMU " SDS_ROOT "/OPENMENU/SAVES/MK-51000 " SDS_ROOT "/OPENMENU/SAVES/MK-51035 " SDS_ROOT "/MUSIC " SDS_ROOT "/Backups; cd " SDS_ROOT
                "; head -c 131072 /dev/zero > MYCARD.VMU; cp MYCARD.VMU OPENMENU/SAVES/MK-51000/SLOT1.VMU; head -c 1056 /dev/zero > SONIC.DCI; cp SONIC.DCI CRAZY.DCI; head -c 3000000 /dev/zero > game.bin;"

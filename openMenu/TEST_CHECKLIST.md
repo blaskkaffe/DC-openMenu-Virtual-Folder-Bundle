@@ -445,3 +445,8 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] DreamPi with a USB cable, Auto: about 3 s of looking the first time, then "Auto (115200)" and no looking later
 - [ ] 115200 is now 111607 on the wire (was 120192): the DreamPi still connects
 - [ ] Network test shows the serial speed while connected; a W5500 or SD card on the same cable still works after a fast serial session
+
+### File screen: microphone and rumble pack (2026-12-26)
+- [ ] A rumble pack in slot 1 and in slot 2 of a controller shows its model there; taken out, the empty socket is back
+- [ ] The same with a microphone
+- [ ] A third party rumble pack, and a card that is memory card and rumble pack in one (it stays the memory card)

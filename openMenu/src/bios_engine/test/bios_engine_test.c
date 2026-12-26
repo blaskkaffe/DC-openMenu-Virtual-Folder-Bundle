@@ -886,6 +886,27 @@ test_pad_models(const bios_rom* rom) {
     fs_steps(&m, &fs, 40, 0);
     const bvm_obj *a = bvm_find(&m.vm, 0x1002), *b = bvm_find(&m.vm, 0x1003);
     CHECK(a && b && a->model == 17 && a->model_scale == 0.0f && b->model == BMODEL_PAD_KEYBOARD && b->model_scale == 0.0f /* lit as the controller is */);
+    /* a rumble pack in B2 instead of the empty socket, no wider than a card and not into the next slot; a card goes before it */
+    const bvm_obj* b2 = bvm_find(&m.vm, 0x1103);
+    CHECK(b2 && b2->model == 0x10);
+    for (int id = BMODEL_ACC_MIC; id <= BMODEL_ACC_RUMBLE; id++) {
+        const float turn[3] = {0.0f, 0.0f, 0.0f};
+        bscene_sink box = {0};
+        box.triangle = box_tri;
+        box_x = box_top = 0.0f;
+        bscene_draw_model(&m.scene, id, 320.0f, 240.0f, 1.0f, turn, &box);
+        CHECK(box_x > 30.0f && box_x <= 48.0f && box_top > 66.0f && box_top <= 84.0f);
+        bfs_set_slot_model(&fs, 3, id);
+        fs_steps(&m, &fs, 2, 0);
+        CHECK(b2->model == id && fs.g_cursor != 3);
+    }
+    fsc_cards[3].status = BFS_CARD_READY;
+    fs_steps(&m, &fs, 2, 0);
+    CHECK(b2->model == 0x3E + 3);
+    fsc_cards[3].status = BFS_CARD_NONE;
+    bfs_set_slot_model(&fs, 3, 0);
+    fs_steps(&m, &fs, 2, 0);
+    CHECK(b2->model == 0x10);
     bfs_set_pad_model(&fs, 1, 0); /* a controller is plugged in instead */
     fs_steps(&m, &fs, 2, 0);
     CHECK(b->model == 17 && b->model_scale == 0.0f && b->model_off[1] == 0.0f);

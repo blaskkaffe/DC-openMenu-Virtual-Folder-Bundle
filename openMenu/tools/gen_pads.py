@@ -7,7 +7,8 @@ Positions are in 1/1000 of the model's units, normals in 1/127, a face is three 
 which are the ones of the BIOS's own controller (ROM model 17). gamepad.obj is not taken: the BIOS's controller stays."""
 import os
 HERE = os.path.dirname(os.path.abspath(__file__))
-NAMES = ["mouse", "keyboard", "lightgun", "fishingrod", "maracas", "steeringwheel", "fightstick", "twinsticks", "traincontroller", "flightstick"]  # as BMODEL_PAD_*
+NAMES = ["mouse", "keyboard", "lightgun", "fishingrod", "maracas", "steeringwheel", "fightstick", "twinsticks", "traincontroller", "flightstick",
+         "microphone", "rumblepack"]  # as BMODEL_PAD_*
 
 # One colour for one thing on every device: what is close to a colour of the controller is that colour. The others (orange, navy, cream and the
 # near black of the wheel and the reel) are on no controller and stay.
@@ -32,14 +33,15 @@ for name in ["gamepad"] + NAMES:  # the controller's colours first: they win
 out = ["/* Made by tools/gen_pads.py from tools/peripherals: do not edit. */"]
 rows = []
 for name in NAMES:
-    v, n, faces, m = [], [], {}, None
+    v, n, faces, m, part = [], [], {}, None, None
     for l in open(os.path.join(HERE, "peripherals", name + ".obj")):
         p = l.split()
         if not p: continue
         if p[0] == "v": v.append([round(float(x) * 1000) for x in p[1:4]])
         elif p[0] == "vn": n.append([max(-127, min(127, round(float(x) * 127))) for x in p[1:4]])
         elif p[0] == "usemtl": m = SAME.get(p[1], p[1])
-        elif p[0] == "f":
+        elif p[0] == "o": part = p[1]
+        elif p[0] == "f" and part != "plug":  # the contacts of a rumble pack are in the controller
             k = [tuple(int(x) for x in c.split("//")) for c in p[1:]]
             assert len(k) == 3
             faces.setdefault(m, []).append(k)

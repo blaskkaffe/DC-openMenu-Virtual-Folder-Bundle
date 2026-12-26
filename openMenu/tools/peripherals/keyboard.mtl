@@ -22,11 +22,3 @@ Ns 12
 d 1
 illum 2
 
-newmtl pad
-Ka 0.4000 0.4000 0.4980
-Kd 0.6980 0.6980 0.8980
-Ks 0 0 0
-Ns 12
-d 1
-illum 2
-

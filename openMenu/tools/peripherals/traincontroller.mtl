@@ -62,9 +62,9 @@ Ns 12
 d 1
 illum 2
 
-newmtl navy
-Ka 0.0980 0.0980 0.2000
-Kd 0.2000 0.2000 0.4000
+newmtl charcoal
+Ka 0.2000 0.2000 0.2000
+Kd 0.2980 0.2980 0.2980
 Ks 0 0 0
 Ns 12
 d 1

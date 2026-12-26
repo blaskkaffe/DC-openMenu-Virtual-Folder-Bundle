@@ -285,7 +285,7 @@ fx_card(bfs* fs, bvm_obj* o, int sig_slot) {
     }
     const bfs_card* c = &fs->card[i];
     int ready = c->status == BFS_CARD_READY || c->status == BFS_CARD_UNFORMATTED;
-    o->model = (uint16_t)(ready || c->status == BFS_CARD_READING ? MODEL_CARD(i) : MODEL_SOCKET);
+    o->model = (uint16_t)(ready || c->status == BFS_CARD_READING ? MODEL_CARD(i) : i < BFS_SLOTS && fs->slot_model[i] ? fs->slot_model[i] : MODEL_SOCKET);
     bsurf* s = surf(fs, o->id, 64, 128);
     if (!s) {
         return;
@@ -3478,6 +3478,13 @@ bfs_set_pad_model(bfs* fs, int port, int model) {
     if (port >= 0 && port < 4 && fs->pad_model[port] != model) {
         fs->pad_lift[port] = bmodel_pad_lift(model);
         fs->pad_model[port] = model;
+    }
+}
+
+void
+bfs_set_slot_model(bfs* fs, int slot, int model) {
+    if (slot >= 0 && slot < BFS_SLOTS) {
+        fs->slot_model[slot] = model;
     }
 }
 

@@ -333,6 +333,9 @@ controller's where it has a close one (`gen_pads.py`, `SAME`; it stops when a na
 is wider or reaches higher than the controller (77 x 71 pixels, the ports are 100 apart), so two keyboards side by side stay apart, also with one
 selected; the mouse has its real size beside it. Triangles: the BIOS's controller here has 314, the
 main menu's 486, these 207 (mouse) to 620 (keyboard).
+A microphone or a rumble pack is drawn in the slot it is in (`BMODEL_ACC_MIC`, `BMODEL_ACC_RUMBLE`, `bfs_set_slot_model`, told by its Maple functions
+in `poll_cards`): without its contacts, which are in the controller, on the lower edge a memory card has, 0.9 times the size beside one (it is
+longer and would reach into the next slot). The cursor does not go there. A unit that is a memory card as well is the card.
 
 ## The serial SD card in File (2026-12-25)
 Y on the card grid opens the list of the serial SD card (an SD adapter or the DC-PicoLink / Project Atlantis cable; `ui_sdcard.c`, a popup;
