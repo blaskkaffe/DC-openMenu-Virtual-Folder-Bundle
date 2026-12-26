@@ -307,7 +307,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] The third icon is the music note and says Music; A opens the songs and the radio
 - [ ] A on Play while offline: it goes online by itself, then the station plays (which connection: modem / BBA / W5500 / serial?)
 - [ ] The sound: clean, right pitch, left and right the right way round, menu sounds over it
-- [ ] Ten minutes of one station: no gaps, no slow drift into noise; which kbps the screen says =>
+- [ ] Ten minutes of one station: no gaps, no slow drift into noise =>
 - [ ] Leave the screen: it plays on in the main menu and in the game list; scroll 13 or more games: no stutter in picture or sound
 - [ ] Next / Previous quickly ten times: no hang
 - [ ] List: genres, scroll a long one (Mixed & Variety), Left/Right to the next letter, Y stars one; it is in Favorites after switching off and on
@@ -341,7 +341,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 ## New look: radio dial, ovals, globe (branch new-look)
 - [ ] All button ovals are fully on the TV's picture (radio player, station list, Internet)
 - [ ] Radio: Up goes to the dial (green), Left/Right turn it, the station starts after a moment
-- [ ] X: More; full screen, another visualizer, volume and the station list from there
+- [ ] The fifth button (or X): More; favorite, full screen, another visualizer and volume from there; the first button: the list
 - [ ] Y stars a station; START opens the Internet
 - [ ] Visualizer 30 / 31: ripples and tunnel turn into each other smoothly, behind the menu and full screen
 - [ ] There the camera goes over the water, looks down, and the middle sinks into the tunnel: smooth? too slow, too fast (8 s)?

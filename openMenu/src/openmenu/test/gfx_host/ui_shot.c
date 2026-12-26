@@ -278,8 +278,8 @@ int main(int argc, char** argv) {
     if (getenv("MUSIC")) {
         frames(90); shot(argv[2], "m1_stopped");
         press("A"); frames(60); shot(argv[2], "m2_song");
-        press("X"); frames(3); shot(argv[2], "m3_more"); press("AB");
-        press("RRA"); frames(3); shot(argv[2], "m4_list"); press("B"); frames(3); shot(argv[2], "m5_folders");
+        press("X"); frames(3); shot(argv[2], "m3_more"); press("B");
+        press("LLA"); frames(3); shot(argv[2], "m4_list"); press("B"); frames(3); shot(argv[2], "m5_folders");
         press("DA"); frames(3); shot(argv[2], "m6_folder"); press("DA"); rs.state = RADIO_ENDED; urd_tick(0, 0); frames(60); shot(argv[2], "m7_next");
         return 0;
     }
@@ -287,7 +287,7 @@ int main(int argc, char** argv) {
     press("U"); frames(2); shot(argv[2], "1_dial");
     press("RR"); frames(4); shot(argv[2], "1_dial_turning"); frames(60);
     press("LLL"); frames(60); shot(argv[2], "1_dial_cd"); press("R"); press("D");
-    press("XUUA"); frames(2); shot(argv[2], "2_stations");
+    press("LLA"); frames(2); shot(argv[2], "2_stations");
     press("DDDDDDDDDDDDDDDDDD"); frames(2); shot(argv[2], "3_scrolled");
     press("YDDY"); press("B"); frames(130); shot(argv[2], "4_genres");
     press("DDDDDDDDDD"); frames(2); shot(argv[2], "5_genres_scrolled");
@@ -295,18 +295,18 @@ int main(int argc, char** argv) {
     cs.state = DCNOW_CONN_ONLINE; rs.state = RADIO_BUFFERING; rs.buffered = 40; frames(5); shot(argv[2], "7_loading");
     rs.state = RADIO_PLAYING; rs.kbps = 128; rs.seconds = 754; strcpy(rs.title, "The Long Name of a Band - A Song with a Title That Does Not Fit"); frames(400); shot(argv[2], "8_playing");
     press("X"); frames(3); shot(argv[2], "9_more");
-    press("A"); frames(2); shot(argv[2], "a_list_playing");
+    press("BLLA"); frames(2); shot(argv[2], "a_list_playing");
     press("BUUUUUUUUUUUA"); frames(3); shot(argv[2], "b_favorites");
     press("B"); press("B"); rs.state = RADIO_FAILED; strcpy(rs.note, "Needs HTTPS: not possible here"); frames(130); shot(argv[2], "c_failed");
     if (getenv("PADS")) { np_set_around(1); vs_plugged(atoi(getenv("PADS")), atoi(getenv("CARDS"))); } /* bits, around the blob */
     if (argc > 3) { /* a third argument: from the ripples to the tunnel and back, for a film (number of the visualizer) */
-        rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDDA"); frames(argc > 5 ? atoi(argv[5]) : 1660);
+        rs.state = RADIO_PLAYING; strcpy(rs.title, "Night Train - Long Way Home"); vs_choose(atoi(argv[3]) - 1); if (argc > 4) press("XDDDA"); frames(argc > 5 ? atoi(argv[5]) : 1660);
         saver = !strcmp(argc > 4 ? argv[4] : "", "saver");
         for (int i = 0; i < (argc > 6 ? atoi(argv[6]) : 260); i++) { char name[40]; frames(2); snprintf(name, sizeof(name), "flow_%03d", i); shot(argv[2], name); }
         return 0;
     }
     /* the visualizers: each one twice */
-    rs.state = RADIO_PLAYING; frames(2); vs_choose(0); press("XDDA"); frames(40); shot(argv[2], "d_visualizer");
+    rs.state = RADIO_PLAYING; frames(2); vs_choose(0); press("XDDDA"); frames(40); shot(argv[2], "d_visualizer");
     for (int i = 0; i < rv_count(); i++) {
         char name[40];
         most = 0;

@@ -602,13 +602,13 @@ disc's in the list, loose files are under "SD card". Artist and title are from t
 At most 600. The port is shared with the W5500, so the file is read half a ring at a time (4 s of 128 kbit/s), and a tag with a picture is jumped
 over. The list is made again when the card came or went and nothing plays.
 
-The screen (`ui_radio.c`) is the BIOS's CD player without its TRACK and TIME ovals: while a station plays its number in the genre (with a
-third digit from 100) and how long it has played, with "of n" and the bit rate under them, the buttons play,
-stop and step; the fifth opens the list: genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in
-EXTENDED.SYS, `netprefs.c`). The top is a dial in the glass of the player's
+The screen (`ui_radio.c`) is the BIOS's CD player without its digits (removed 2026-12-26 with the number of the station, the bit rate and the
+four button hints beside the disc: the owner wants it calm). The buttons are list, Previous, Play / stop, Next and More; every function has one, so
+no hints are needed. The list: genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in EXTENDED.SYS, `netprefs.c`).
+How long it has played (and how long a song is) stands at the right end of the display. The top is a dial in the glass of the player's
 buttons (`bscene_draw_glass`: the dome of model 9 with its mirrored picture, its quarters moved apart; green as a selected button while the
 dial has the cursor) around a dark display (`draw_display`): Up goes to it, Left/Right turn it, the station it rests on plays.
-Y stars the station, X opens More (shuffle, full screen visualizer, which one, volume, list), START the Internet, B leaves. It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
+Y stars the station, X opens More as the fifth button does (favorite, shuffle, full screen visualizer, which one, volume), START the Internet, B leaves. It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
 
 - Stations: `backend/radio_stations.inc`, about 3200 plain http MP3 streams collected by enfilade for his dcplaya
   (https://github.com/enfilade99/dcplaya, `tools/gen_radio_stations.py` makes the file). Own ones: `RADIO.M3U` in `OPENMENU` on the serial SD card

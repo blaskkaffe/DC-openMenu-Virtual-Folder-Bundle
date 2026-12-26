@@ -30,7 +30,7 @@
 #define GREY 0xFFC8D0E0u
 #define TEXT_Z 0.5f
 #define PANE_Z 0.4f
-#define CHARS 42 /* a line in the panes */
+#define CHARS 42 /* a line in the display */
 
 /* the player's panel, over the readouts */
 #define TOP_X 52.0f
@@ -54,23 +54,19 @@
 #define ROWS_Y (LIST_Y + 40.0f)
 #define LIST_HINT_Y 346.0f /* between the list and the player's buttons */
 
-/* the player's four ovals beside the disc */
-#define SIDE_L 92.0f
-#define SIDE_R 505.0f
-#define SIDE_Y 258.0f
-#define SIDE_DY 40.0f
+/* The player's five buttons, left to right, by the BIOS's cursor positions. Its Stop did the same as Play / Pause here and is the list now; the
+ * list and Previous change places, so that Play has Previous and Next beside it. */
+enum { PB_LIST = BCD_PREV, PB_PREV = BCD_STOP, PB_PLAY = BCD_PLAY, PB_NEXT = BCD_NEXT, PB_MORE = BCD_REPEAT };
+#define ID_PREV_BUTTON 0x1301
+#define ID_LIST_BUTTON 0x1303 /* the CD player's stop button */
+#define ID_MORE_BUTTON 0x1305 /* and its repeat button */
 
 /* X: more */
 
-#define ID_LIST_BUTTON 0x1305 /* the CD player's repeat button */
 #define ID_DISC 0x1200
 #define ID_REPEAT 0x1340
 #define ID_DIGIT_FIRST 0x1310
 #define ID_DIGIT_LAST 0x1319
-#define ID_TRACK 0x1310 /* the ovals that say TRACK and TIME: not shown */
-#define ID_TIME 0x1313
-#define ID_TENS 0x1312 /* the left digit of the station's number */
-#define READ_Y 164.0f /* the line under the digits */
 
 static bcdplayer cdp;
 static bmenu* menu;
@@ -95,7 +91,7 @@ static int sel[2], top[2];
 static char notice[64];
 static int notice_frames;
 static unsigned frame;
-static int list_icon = -1;
+static int list_icon = -1, more_icon = -1;
 
 /* the dial: Up goes to it, Left/Right turn it, and the station it rests on for a moment plays (when one is playing: else A starts it). */
 #define DIAL_REST 40 /* frames */
@@ -105,7 +101,7 @@ static float dial_slide; /* pixels the stations still have to move */
 
 static int shuffle; /* the songs of a folder in any order: Previous, Next and what follows a song */
 
-enum { MORE_SHUFFLE, MORE_FULL, MORE_VIS, MORE_AUTO, MORE_RINGS, MORE_AROUND, MORE_VOLUME, MORE_LIST, MORE_SAVER, MORE_ROWS };
+enum { MORE_STAR, MORE_SHUFFLE, MORE_FULL, MORE_VIS, MORE_AUTO, MORE_RINGS, MORE_AROUND, MORE_VOLUME, MORE_SAVER, MORE_ROWS };
 static int more_open, more_row;
 
 /* the visualizer over the whole screen */
@@ -312,29 +308,29 @@ toggle_star(int g, int i) {
 
 /* ---- the screen ---- */
 
-/* A list as the fifth button's picture: three lines with a dot, in the black the BIOS's button pictures have. */
-static void
-make_icon(void) {
+/* The pictures of the list (three lines with a dot) and More (three dots), in the black the BIOS's button pictures have. */
+static int
+make_icon(int id, int dots) {
     enum { N = 128 };
-    if (list_icon >= 0 && gfx_dyn_valid(list_icon)) {
-        return;
+    if (id >= 0 && gfx_dyn_valid(id)) {
+        return id;
     }
     unsigned short* px = calloc(N * N, sizeof(*px));
     if (!px) {
-        return;
+        return -1;
     }
-    for (int k = 0; k < 3; k++) {
-        const int y0 = 42 + k * 17;
-        for (int y = y0; y < y0 + 9; y++) {
-            for (int x = 36; x < 92; x++) {
-                if (x < 45 || x >= 51) {
-                    px[y * N + x] = 0xF112;
-                }
+    for (int y = 0; y < N; y++) {
+        for (int x = 28; x < 100; x++) {
+            const int k = (y - 42) / 17, row = y >= 42 && k < 3 && (y - 42) % 17 < 9; /* the list's lines */
+            const int dx = (x - 28) % 24 - 12, dy = y - 63;                           /* the dots: 17 wide, 24 apart */
+            if (dots ? dx * dx + dy * dy <= 72 : row && x >= 36 && x < 92 && (x < 45 || x >= 51)) {
+                px[y * N + x] = 0xF112;
             }
         }
     }
-    list_icon = gfx_dyn_create(px, N, N);
+    id = gfx_dyn_create(px, N, N);
     free(px);
+    return id;
 }
 
 /* The pictures of the five buttons: the Internet screen puts its own on them. */
@@ -343,7 +339,7 @@ button_pictures(int on) {
     for (int id = 0x1301; id <= 0x1305; id++) {
         const bvm_obj* o = bvm_find(&menu->vm, (uint16_t)id);
         if (o) {
-            gfx_decal_override(o->texlist, on && id == ID_LIST_BUTTON ? list_icon : -1);
+            gfx_decal_override(o->texlist, !on ? -1 : id == ID_LIST_BUTTON ? list_icon : id == ID_MORE_BUTTON ? more_icon : -1);
         }
     }
 }
@@ -373,7 +369,8 @@ urd_open(bmenu* m, int pal, int web_allowed) {
     }
     bcd_open(&cdp, m, 1, 0, 0);
     cdp.pal = pal;
-    make_icon();
+    list_icon = make_icon(list_icon, 0);
+    more_icon = make_icon(more_icon, 1);
     frame = 0;
     notice_frames = 0;
     list_open = vis_on = more_open = dial_on = dial_wait = 0;
@@ -554,6 +551,10 @@ handle_more(button_t b) {
         case BTN_RIGHT:
         case BTN_A: {
             const int by = b == BTN_LEFT ? -1 : 1;
+            if (more_row == MORE_STAR) {
+                toggle_star(genre, dial_at);
+                return 0;
+            }
             if (more_row == MORE_SHUFFLE) {
                 shuffle = !shuffle;
             } else if (more_row == MORE_VIS) {
@@ -573,12 +574,8 @@ handle_more(button_t b) {
                     sound_sfx(BAUDIO_SFX_CONFIRM);
                     return 1;
                 }
-                if (more_row == MORE_LIST) {
-                    open_list();
-                } else {
-                    sound_sfx(BAUDIO_SFX_ENTER);
-                    vis_begin();
-                }
+                sound_sfx(BAUDIO_SFX_ENTER);
+                vis_begin();
                 return 0;
             } else {
                 return 0;
@@ -629,7 +626,7 @@ urd_handle(button_t b) {
             break;
         case BTN_PAGE_UP:
         case BTN_PAGE_DOWN:
-            bcd_press(&cdp, b == BTN_PAGE_UP ? BCD_PREV : BCD_NEXT);
+            bcd_press(&cdp, b == BTN_PAGE_UP ? PB_PREV : PB_NEXT);
             sound_sfx(BAUDIO_SFX_CONFIRM);
             step(b == BTN_PAGE_UP ? -1 : 1);
             break;
@@ -654,15 +651,19 @@ urd_handle(button_t b) {
                 return leave(URD_LEAVE);
             }
             bcd_press(&cdp, cdp.cursor);
-            if (cdp.cursor == BCD_REPEAT) {
+            if (cdp.cursor == PB_LIST) {
                 open_list();
+                break;
+            }
+            if (cdp.cursor == PB_MORE) {
+                sound_sfx(BAUDIO_SFX_ENTER);
+                more_open = 1;
                 break;
             }
             sound_sfx(BAUDIO_SFX_CONFIRM);
             switch (cdp.cursor) {
-                case BCD_PREV: step(-1); break;
-                case BCD_NEXT: step(1); break;
-                case BCD_STOP: radio_stop(); break;
+                case PB_PREV: step(-1); break;
+                case PB_NEXT: step(1); break;
                 default:
                     if (busy) {
                         radio_stop();
@@ -741,18 +742,18 @@ urd_sync(void) {
     }
 }
 
-/* `text` in at most CHARS characters: a longer one walks through. */
+/* `text` in at most `chars` characters: a longer one walks through. */
 static void
-walking_text(const char* text, float x, float y, uint32_t colour) {
+walking_text(const char* text, int chars, float x, float y, uint32_t colour) {
     char line[CHARS + 1];
     const int n = (int)strlen(text);
     int at = 0;
-    if (n > CHARS) {
-        const int way = n - CHARS, t = (int)(frame / 18) % (2 * (way + 8)); /* a rest of 8 steps at both ends */
+    if (n > chars) {
+        const int way = n - chars, t = (int)(frame / 18) % (2 * (way + 8)); /* a rest of 8 steps at both ends */
         at = t < way + 8 ? t : 2 * (way + 8) - t;
         at = at - 4 < 0 ? 0 : at - 4 > way ? way : at - 4;
     }
-    snprintf(line, sizeof(line), "%s", text + at);
+    snprintf(line, sizeof(line), "%.*s", chars, text + at);
     gfx_text(line, x, y, TEXT_Z, colour, 1);
 }
 
@@ -780,9 +781,9 @@ state_text(char* out, size_t size) {
     }
 }
 
-/* One stop's name at `x` (its middle), at most `chars` long. */
+/* One stop's name at `x` (its middle), at most `chars` long, a star before a starred one. */
 static void
-dial_name(const char* name, float x, float y, int chars, uint32_t colour) {
+dial_name(const char* name, int star, float x, float y, int chars, uint32_t colour) {
     char line[32];
     const int n = (int)strlen(name);
     snprintf(line, sizeof(line), "%.*s%s", n > chars ? chars - 2 : chars, name, n > chars ? ".." : "");
@@ -790,6 +791,9 @@ dial_name(const char* name, float x, float y, int chars, uint32_t colour) {
     x -= w / 2.0f;
     if (x >= SHOW_X + 13.0f && x + w <= SHOW_X + SHOW_W - 13.0f) {
         gfx_text(line, x, y, TEXT_Z, colour, 1);
+        if (star) {
+            up_star(x - 13.0f, y + 12.0f, 8.0f, TEXT_Z);
+        }
     }
 }
 
@@ -845,9 +849,7 @@ draw_station(void) {
         const uint32_t c = k ? GREY : YELLOW;
         const float x = 320.0f + (float)k * DIAL_STEP + dial_slide;
         if (i >= 0 && rl_get(genre, i, &s) == 0) {
-            char starred[RL_NAME + 2];
-            snprintf(starred, sizeof(starred), "%s%s", !k && np_station_starred(rl_hash(s.url)) ? "* " : "", s.name);
-            dial_name(starred, x, SHOW_Y + 12.0f, k ? 10 : 22, c);
+            dial_name(s.name, !k && np_station_starred(rl_hash(s.url)), x, SHOW_Y + 12.0f, k ? 10 : 22, c);
         }
     }
     for (int k = 0; k < 6; k++) { /* the pointer */
@@ -862,68 +864,54 @@ draw_station(void) {
         char name[RL_NAME];
         snprintf(line, sizeof(line), "%s", rl_genre_name(genre, name, sizeof(name)));
     }
-    const int n = (int)strlen(line);
-    if (n > CHARS) {
-        walking_text(line, 106.0f, SHOW_Y + 36.0f, WHITE);
-    } else {
-        gfx_text(line, 320.0f - (float)gfx_text_width(line) / 2.0f, SHOW_Y + 36.0f, TEXT_Z, WHITE, 1);
+    float right = 534.0f;
+    if (playing && dial_at == station && st.state == RADIO_PLAYING) { /* the time, at the right */
+        char t[32];
+        const int now = st.seconds;
+        if (song_seconds > 0) {
+            snprintf(t, sizeof(t), "%d:%02d / %d:%02d", now / 60, now % 60, song_seconds / 60, song_seconds % 60);
+        } else if (now >= 3600) {
+            snprintf(t, sizeof(t), "%d:%02d:%02d", now / 3600, now / 60 % 60, now % 60);
+        } else {
+            snprintf(t, sizeof(t), "%d:%02d", now / 60, now % 60);
+        }
+        right -= (float)gfx_text_width(t);
+        gfx_text(t, right, SHOW_Y + 36.0f, TEXT_Z, GREY, 1);
+        right -= 14.0f;
     }
-}
-
-/* What A does now */
-static const char*
-a_word(void) {
-    const int busy = st.state != RADIO_OFF && st.state != RADIO_FAILED;
-    if (dial_on) {
-        return busy && dial_at == station ? "Stop" : "Play";
-    }
-    switch (cdp.cursor) {
-        case BCD_BACK: return "Back";
-        case BCD_PREV: return "Last";
-        case BCD_NEXT: return "Next";
-        case BCD_STOP: return "Stop";
-        case BCD_REPEAT: return "List";
-        default: return busy ? "Stop" : "Play";
+    const float w = (float)gfx_text_width(line);
+    if (w > right - 106.0f) {
+        const int fit = (int)((right - 106.0f) / 10.2f);
+        walking_text(line, fit > CHARS ? CHARS : fit, 106.0f, SHOW_Y + 36.0f, WHITE);
+    } else { /* in the middle, or as near to it as the time lets it */
+        gfx_text(line, 320.0f + w / 2.0f > right ? right - w : 320.0f - w / 2.0f, SHOW_Y + 36.0f, TEXT_Z, WHITE, 1);
     }
 }
 
 static void
 draw_player(void) {
-    char line[80];
     draw_station();
-    if (playing) { /* under the two readouts */
-        snprintf(line, sizeof(line), "of %d", rl_count(genre));
-        gfx_text(line, (station + 1 >= 100 ? 119.0f : 139.0f) - (float)gfx_text_width(line) / 2.0f, READ_Y, TEXT_Z, WHITE, 1);
-        if (song_seconds > 0) {
-            snprintf(line, sizeof(line), "of %d:%02d", song_seconds / 60, song_seconds % 60);
-            gfx_text(line, 504.0f - (float)gfx_text_width(line) / 2.0f, READ_Y, TEXT_Z, WHITE, 1);
-        } else if (st.state == RADIO_PLAYING && st.kbps) {
-            snprintf(line, sizeof(line), "%d kbps", st.kbps);
-            gfx_text(line, 504.0f - (float)gfx_text_width(line) / 2.0f, READ_Y, TEXT_Z, WHITE, 1);
-        }
-    }
     if (notice_frames) {
         const float w = (float)gfx_text_width(notice);
         gfx_plate(320.0f - w / 2.0f - 14.0f, 344.0f, w + 28.0f, 34.0f, PANE_Z + 0.05f, 0xE02B2A47u);
         gfx_text(notice, 320.0f - w / 2.0f, 349.0f, TEXT_Z, YELLOW, 1);
     }
-    ub_button('A', a_word(), SIDE_L, SIDE_Y, TEXT_Z);
-    ub_button('X', "More", SIDE_L, SIDE_Y + SIDE_DY, TEXT_Z);
-    ub_button('Y', "Star", SIDE_R, SIDE_Y, TEXT_Z);
-    ub_button('B', "Back", SIDE_R, SIDE_Y + SIDE_DY, TEXT_Z);
 }
 
 /* X: what there is no button for */
 static void
 draw_more(void) {
-    static const char* const names[MORE_ROWS] = {"Shuffle songs", "Full screen", "Visualizer", "Change by itself", "Sound rings on water", "Controllers on blob", "Volume", "Song and station list", "Screensaver"};
+    static const char* const names[MORE_ROWS] = {"Favorite", "Shuffle songs", "Full screen", "Visualizer", "Change by itself", "Sound rings on water", "Controllers on blob", "Volume", "Screensaver"};
     const up_box b = more_box();
     char volume[8];
+    rl_station here;
+    const int starred = rl_get(genre, dial_at, &here) == 0 && np_station_starred(rl_hash(here.url));
     snprintf(volume, sizeof(volume), "%d%%", radio_volume());
     gfx_set_on_top(GFX_TOP_POPUP);
     up_frame(&menu->scene, &b, BMENU_ACCENT_MUSIC, "More", NULL, "A: Choose  B: Back");
     for (int r = 0; r < MORE_ROWS; r++) {
-        const char* v = r == MORE_SHUFFLE  ? (shuffle ? "On" : "Off")
+        const char* v = r == MORE_STAR     ? (starred ? "Yes" : "No")
+                        : r == MORE_SHUFFLE ? (shuffle ? "On" : "Off")
                         : r == MORE_VIS    ? rv_name(vs_which())
                         : r == MORE_AUTO   ? (vs_auto() ? "On" : "Off")
                         : r == MORE_RINGS  ? (np_rings() ? "On" : "Off")
@@ -1035,19 +1023,17 @@ urd_draw(void) {
     menu->scene.parts = BSCENE_PART_MODEL;
     for (int i = 0; i < menu->vm.count; i++) {
         const bvm_obj* o = &menu->vm.objs[menu->vm.order[i]];
-        const int readout = o->id == ID_DISC || (o->id >= ID_DIGIT_FIRST && o->id <= ID_DIGIT_LAST);
-        if (o->id == ID_REPEAT || o->id == ID_TRACK || o->id == ID_TIME || (list_open && readout) || (readout && o->id != ID_DISC && !playing)) {
-            continue; /* the list is where they are; the digits only say something while a station plays */
+        if (o->id == ID_REPEAT || (o->id >= ID_DIGIT_FIRST && o->id <= ID_DIGIT_LAST) || (list_open && o->id == ID_DISC)) {
+            continue; /* the time is in the display, the list is where the disc is */
         }
-        if (readout && o->id != ID_DISC) { /* up to where the ovals were */
-            bvm_obj up = *o;
-            up.pos[1] += 1.4f;
-            bscene_draw_object(&menu->scene, &up, sink);
-            if (o->id == ID_TENS && station + 1 >= 100) { /* the CD player has two digits: a third for the hundreds */
-                up.pos[0] -= 3.5f;
-                up.model = up.texlist = (uint16_t)(0x15 + (station + 1) / 100 % 10);
-                bscene_draw_object(&menu->scene, &up, sink);
+        if (o->id == ID_LIST_BUTTON || o->id == ID_PREV_BUTTON) { /* each with the other one's picture */
+            const bvm_obj* other = bvm_find(&menu->vm, o->id == ID_LIST_BUTTON ? ID_PREV_BUTTON : ID_LIST_BUTTON);
+            bvm_obj b = *o;
+            if (other) {
+                b.model = other->model;
+                b.texlist = other->texlist;
             }
+            bscene_draw_object(&menu->scene, &b, sink);
             continue;
         }
         if (o->id == ID_DISC) {
