@@ -294,8 +294,8 @@ acc_look(const bfs* fs, bvm_obj* o, int i, int acc) {
         static const signed char to[8][2] = {{3, 1}, {-3, -2}, {2, -1}, {-2, 2}, {3, -2}, {-3, 1}, {2, 2}, {-2, -1}};
         const signed char* k = to[fs->anim & 7];
         o->model_scale = fx->size;
-        o->model_off[0] = 0.09f * fx->shake * k[0];
-        o->model_off[1] = 0.06f * fx->shake * k[1];
+        o->model_off[0] = 0.14f * fx->shake * k[0];
+        o->model_off[1] = 0.09f * fx->shake * k[1];
     } else if (o->flags & BVM_F_MOTION) {
         const float at = o->motion_tw.cur - 15.0f;
         o->model_scale = 1.19f - 0.19f * (at < 0.0f ? -at : at) / 15.0f;
@@ -344,6 +344,12 @@ fx_card(bfs* fs, bvm_obj* o, int sig_slot) {
     bsurf_touch(s, 0, 63);
 }
 
+/* What Sega called the rumble pack in the console's region, without "Pack" */
+static const char*
+pack_name(const bfs* fs) {
+    return fs->region == 0 ? "Puru Puru" : fs->region == 2 ? "Vibration" : "Jump";
+}
+
 /* fx_free_blocks_text 0x8C021A00: "A-1", the free blocks and "Free" on the plate, and its gauge (node 2 of model
  * 18 scaled to the used part of the card). */
 static void
@@ -368,8 +374,13 @@ fx_plate(bfs* fs, bvm_obj* o) {
         const char label[4] = {(char)('A' + i / 2), '-', (char)('1' + i % 2), '\0'};
         s->advance = 13;
         bsurf_print(s, 0x30, 0x20, label);
-        s->advance = acc == BMODEL_ACC_MIC ? 9 : 11;
-        bsurf_print(s, acc == BMODEL_ACC_MIC ? 0x12 : 0x18, 0x4B, acc == BMODEL_ACC_MIC ? "Microphone" : "Rumble");
+        s->advance = 9;
+        if (acc == BMODEL_ACC_MIC) {
+            bsurf_print(s, 0x12, 0x4B, "Microphone");
+        } else {
+            bsurf_print(s, 0x14, 0x4B, pack_name(fs));
+            bsurf_print(s, 0x14, 100, "Pack");
+        }
     } else if (pad) {
         char label[2] = {(char)('A' + i - GRID_PAD0), '\0'};
         s->advance = 13;
@@ -518,8 +529,10 @@ progress_dialog(bfs* fs, int what) {
         fs->note_shown = note_of(fs);
         if (fs->note_shown) {
             const int k = fs->note_shown - 1;
-            static const char* const lines[6][2] = {
-                {"Press " KEY_A " to feel the rumble pack.", ""},
+            char pack[64];
+            snprintf(pack, sizeof(pack), "Press " KEY_A " to feel the %s Pack.", pack_name(fs));
+            const char* const lines[6][2] = {
+                {pack, ""},
                 {"Hold " KEY_A " and speak.", "Let go to hear it."},
                 {"Recording...", "Let go to hear it."},
                 {"Playing your recording.", ""},

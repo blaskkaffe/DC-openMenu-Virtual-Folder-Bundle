@@ -102,7 +102,9 @@ main(int argc, char** argv) {
     bfs_set_slot_model(&fs, 1, BMODEL_ACC_RUMBLE), bfs_set_slot_model(&fs, 6, BMODEL_ACC_MIC), bfs_set_slot_model(&fs, 7, BMODEL_ACC_RUMBLE);
     bfs_set_slot_model(&fs, 0, BMODEL_ACC_MIC); /* a card is there: it stays the card */
     go(3, 0), shot(d, "p7_slots");
-    keys("D"), go(7, 0), shot(d, "p8_rumble");
+    fs.region = 0, keys("D"), go(7, 0), shot(d, "p8_rumble_jp");
+    fs.region = 2, keys("U"), keys("D"), go(7, 0), shot(d, "p8_rumble_eu");
+    fs.region = 1, keys("U"), keys("D"), go(7, 0), shot(d, "p8_rumble");
     bfs_set_slot_fx(&fs, 1, &(bfs_slot_fx){1, 1.0f, 1.0f, 1.0f}), go(1, 0), shot(d, "p8_shaking"), bfs_set_slot_fx(&fs, 1, NULL);
     keys("URRR"), go(7, 0), shot(d, "p9_mic");
     bfs_set_slot_note(&fs, BFS_NOTE_RECORDING), bfs_set_slot_fx(&fs, 6, &(bfs_slot_fx){1, 0.0f, 1.0f, 1.9f}), go(3, 0), shot(d, "p9_recording");

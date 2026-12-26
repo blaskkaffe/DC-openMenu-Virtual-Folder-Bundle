@@ -423,6 +423,7 @@ uif_open(bmenu* m) {
     start_reader();
     bfs_init(&fs, m, &host, cards);
     fs.date_order = clock_date_order();
+    fs.region = *(volatile uint8_t*)0x8C000072 & 0xF; /* set by the BIOS */
     memset(present, 0, sizeof(present));
     sd_state = 0;
     for (int i = 0; i < BFS_CARDS; i++) {

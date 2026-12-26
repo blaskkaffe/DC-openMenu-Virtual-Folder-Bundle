@@ -188,6 +188,7 @@ typedef struct bfs {
     int slot_model[8];    /* what is in a slot that has no card, 0: nothing (bfs_set_slot_model) */
     bfs_slot_fx slot_fx[8];
     int slot_event;
+    int region;           /* the console's, for the rumble pack's name: 0 Japan, 1 North America, 2 Europe; the caller sets it */
     int slot_note, note_shown; /* BFS_NOTE_*; what the message line shows of it */
     int pad_model[4];     /* the model of the device in the port, 0: the ROM's controller (bfs_set_pad_model) */
     int pad_event;        /* 1 + the controller (port) the user picked with A on the card grid, 0 none: bfs_pad_event() */

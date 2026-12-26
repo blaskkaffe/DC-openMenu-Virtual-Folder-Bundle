@@ -336,6 +336,7 @@ main menu's 486, these 207 (mouse) to 620 (keyboard).
 A microphone or a rumble pack is drawn in the slot it is in (`BMODEL_ACC_*`, `bfs_set_slot_model`, told by its Maple functions in `poll_cards`),
 as wide as a memory card and on its lower edge, without its contacts; the rumble pack 7% shorter, or it would reach into the slot above. A unit
 that is a memory card as well is the card. Selected it pulses as a card does (a controller only gets larger and stays so). `accessory.c`:
+- The rumble pack has the name Sega gave it in the console's region (`bfs.region`): Jump Pack, Vibration Pack (Europe), Puru Puru Pack (Japan).
 - A on a rumble pack: two jolts, 0.4 s apart, and the model shivers for 0.9 s.
 - A held on a microphone records (11025 Hz, 16 bit, 5 s at most; a keyboard's Enter: 3 s), the green top growing with the level; let go, it is
   made as loud as it can be (`clip.c`, host test) and played on channel 61 of the sound chip, the whole model growing with it. The music is silent
