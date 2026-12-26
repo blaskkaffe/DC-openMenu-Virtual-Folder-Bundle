@@ -63,7 +63,7 @@ up_pick(float x, float y, float w, float h) {
 }
 
 void
-up_star(float cx, float cy, float r, float z) {
+up_star_in(float cx, float cy, float r, float z, uint32_t argb) {
     static const float at[11][2] = {{0.0f, -1.0f}, {0.235f, -0.324f}, {0.951f, -0.309f}, {0.380f, 0.124f}, {0.588f, 0.809f}, {0.0f, 0.4f},
                                     {-0.588f, 0.809f}, {-0.380f, 0.124f}, {-0.951f, -0.309f}, {-0.235f, -0.324f}, {0.0f, -1.0f}};
     const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
@@ -74,10 +74,15 @@ up_star(float cx, float cy, float r, float z) {
             v[k].x = cx + (k ? at[i + k - 1][0] * r : 0.0f);
             v[k].y = cy + (k ? at[i + k - 1][1] * r : 0.0f);
             v[k].invw = z;
-            v[k].argb = 0xFFF0D040u;
+            v[k].argb = argb;
         }
         gfx_sink()->strip(gfx_sink()->user, v, 3, none);
     }
+}
+
+void
+up_star(float cx, float cy, float r, float z) {
+    up_star_in(cx, cy, r, z, 0xFFF0D040u);
 }
 
 void

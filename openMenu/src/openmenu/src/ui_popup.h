@@ -77,5 +77,6 @@ void up_pick(float x, float y, float w, float h);
 void up_scroll_at(float x, float y, float h, int first, int shown, int total, float z);
 /* A yellow star, its middle at cx, cy: a favourite. */
 void up_star(float cx, float cy, float r, float z);
+void up_star_in(float cx, float cy, float r, float z, uint32_t argb);
 /* The first of `shown` rows for a list with the cursor at sel. */
 int up_first(int sel, int shown);

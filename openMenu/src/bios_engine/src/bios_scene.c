@@ -607,6 +607,27 @@ bscene_draw_glass(bscene* s, float x, float y, float w, float h, float round, in
 }
 
 void
+bscene_draw_pointer(bscene* s, float x, float y, float h, float near, const bscene_sink* sink) {
+    const float upp = -GLASS_Z / 4000.0f;
+    bvm_obj o;
+    memset(&o, 0, sizeof(o));
+    o.active = 1;
+    o.flags = BVM_F_MODEL | BVM_F_COLOUR;
+    o.color[0] = 0.4f;   /* solid: in the date editor it lets a good third through, which is too pale on glass */
+    o.rot[0] = 0x1000; /* leaning forward a little: head-on its light is the same all over and it looks flat */
+    o.model = o.texlist = 35;
+    o.depth_mul = near;
+    o.pos[0] = (x - 320.0f) * upp;
+    o.pos[1] = (240.0f - (y + h / 2.0f)) * upp;
+    o.pos[2] = GLASS_Z;
+    o.scale_tw[0].cur = o.scale_tw[1].cur = o.scale_tw[2].cur = h / 21.2f; /* its height there at scale 1, leaning */
+    const unsigned saved = s->parts;
+    s->parts = BSCENE_PART_MODEL;
+    bscene_draw_object(s, &o, sink);
+    s->parts = saved;
+}
+
+void
 bscene_draw_progress(bscene* s, float x, float cy, float w, int progress, float near, const bscene_sink* sink) {
     const float z = -331.25f, upp = -z / 4000.0f; /* the depth and the mesh of script 0x3B */
     bvm_obj o;

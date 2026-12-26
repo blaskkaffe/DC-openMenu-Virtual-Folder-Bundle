@@ -34,15 +34,15 @@
 
 /* the player's panel, over the readouts */
 #define TOP_X 52.0f
-#define TOP_Y 24.0f
+#define TOP_Y 30.0f /* the pointer stands out above it, to 24 */
 #define TOP_W 536.0f
 #define TOP_H 80.0f
-#define SHOW_X (TOP_X + 13.0f) /* the dark display in the glass */
+#define SHOW_X (TOP_X + 13.0f) /* where there is room for text in the glass */
 #define STAR_X 500.0f /* the star's button, right of the disc */
 #define STAR_Y 258.0f
-#define BAR_X  146.0f /* how far a song is: between the disc and the buttons, as wide as they are */
-#define BAR_W  438.0f
-#define BAR_Y  374.0f
+#define BAR_Y 374.0f /* how far a song is, and the time: between the disc and the buttons */
+#define INK 0xFF101010u /* on the glass: black, as the pictures of the buttons */
+#define INK_SOFT 0xA0101010u
 #define SHOW_Y (TOP_Y + 8.0f)
 #define SHOW_W (TOP_W - 26.0f)
 #define SHOW_H (TOP_H - 16.0f)
@@ -797,69 +797,36 @@ dial_name(const char* name, int star, float x, float y, int chars, uint32_t colo
     if (x >= SHOW_X + 13.0f && x + w <= SHOW_X + SHOW_W - 13.0f) {
         gfx_text(line, x, y, TEXT_Z, colour, 1);
         if (star) {
-            up_star(x - 13.0f, y + 12.0f, 8.0f, TEXT_Z);
+            up_star_in(x - 14.0f, y + 12.0f, 10.0f, TEXT_Z - 0.01f, INK);
+            up_star(x - 14.0f, y + 12.0f, 7.0f, TEXT_Z);
         }
     }
-}
-
-/* The dark display in the glass: ends as oval as the glass's own, a shine on its upper half. */
-static void
-draw_display(void) {
-    enum { N = 16 };
-    static const float half[N + 1] = {0.0f, 0.4841f, 0.6614f, 0.7806f, 0.8660f, 0.9270f, 0.9682f, 0.9922f, 1.0f, 0.9922f, 0.9682f, 0.9270f, 0.8660f, 0.7806f, 0.6614f,
-                                     0.4841f, 0.0f}; /* a circle's half width, top to bottom */
-    const bscene_texref none = {BSCENE_TEX_NONE, 0, 0, 0};
-    const float rx = SHOW_H * 1.02f; /* as the button's glass: twice as wide as high */
-    bscene_vtx v[2 * (N + 1)];
-    memset(v, 0, sizeof(v));
-    for (int i = 0; i <= N; i++) {
-        const float in = rx * (1.0f - half[i]), y = SHOW_Y + SHOW_H * (float)i / (float)N;
-        for (int k = 0; k < 2; k++) {
-            bscene_vtx* p = &v[2 * i + k];
-            p->x = k ? SHOW_X + SHOW_W - in : SHOW_X + in;
-            p->y = y;
-            p->invw = 0.44f;
-            p->argb = 0xB8101C38u;
-        }
-    }
-    gfx_sink()->strip(gfx_sink()->user, v, 2 * (N + 1), none);
-    for (int i = 0; i <= N / 2; i++) {
-        const uint32_t shine = 0x48u - 0x34u * (uint32_t)i / (N / 2);
-        for (int k = 0; k < 2; k++) {
-            v[2 * i + k].invw = 0.442f;
-            v[2 * i + k].argb = shine << 24 | 0xC8E8FFu;
-        }
-    }
-    gfx_sink()->strip(gfx_sink()->user, v, 2 * (N / 2 + 1), none);
 }
 
 /* The dial and what plays. */
 static void
 draw_station(void) {
     char line[160];
-    /* the glass of the player's buttons, drawn out, green as the selected one while the buttons are the dial's; a dark display in it */
+    /* the glass of the player's buttons, drawn out, green as the selected one while the buttons are the dial's */
     bscene_draw_glass(&menu->scene, TOP_X, TOP_Y, TOP_W, TOP_H, 1.0f, dial_on, 0, 1.0f, gfx_sink());
-    draw_display();
     const int first = (int)(-dial_slide / 16.0f), shift = dial_at * 12; /* 12 lines from a station to the next, about */
     for (int i = first - 16; i <= first + 16; i++) {
         const float x = 320.0f + (float)i * 16.0f + dial_slide, d = fabsf(x - 320.0f) * (1.0f / 340.0f);
         const int tall = ((i + shift) & 3) == 0;
         if (d < 0.7f) {
-            gfx_rect(x - 1.0f, SHOW_Y + (tall ? 0.0f : 5.0f), 2.0f, tall ? 12.0f : 7.0f, 0.455f, (uint32_t)((1.0f - d) * (tall ? 240.0f : 140.0f)) << 24 | 0xFFFFFFu);
+            gfx_rect(x - 1.0f, SHOW_Y + (tall ? 0.0f : 5.0f), 2.0f, tall ? 12.0f : 7.0f, 0.455f, (uint32_t)((1.0f - d) * (tall ? 220.0f : 130.0f)) << 24 | (INK & 0xFFFFFFu));
         }
     }
     for (int k = -1; k <= 1; k++) {
         rl_station s;
         const int i = dial_at + k;
-        const uint32_t c = k ? GREY : YELLOW;
+        const uint32_t c = k ? INK_SOFT : INK;
         const float x = 320.0f + (float)k * DIAL_STEP + dial_slide;
         if (i >= 0 && rl_get(genre, i, &s) == 0) {
             dial_name(s.name, !k && np_station_starred(rl_hash(s.url)), x, SHOW_Y + 12.0f, k ? 10 : 22, c);
         }
     }
-    for (int k = 0; k < 6; k++) { /* the pointer */
-        gfx_rect(311.0f + (float)k * 1.4f, SHOW_Y - 5.0f + (float)k * 3.0f, 18.0f - 2.8f * (float)k, 3.0f, 0.46f, 0xFFFFD433u);
-    }
+    bscene_draw_pointer(&menu->scene, 320.0f, TOP_Y - 6.0f, 27.0f, 170.0f, gfx_sink());
     if (!rl_count(genre)) {
         snprintf(line, sizeof(line), "No music yet: MP3s go in the MUSIC folder");
     } else if (playing && dial_at == station) {
@@ -871,9 +838,9 @@ draw_station(void) {
     }
     const float w = (float)gfx_text_width(line);
     if (w > 428.0f) {
-        walking_text(line, CHARS, 106.0f, SHOW_Y + 36.0f, WHITE);
+        walking_text(line, CHARS, 106.0f, SHOW_Y + 36.0f, INK);
     } else {
-        gfx_text(line, 320.0f - w / 2.0f, SHOW_Y + 36.0f, TEXT_Z, WHITE, 1);
+        gfx_text(line, 320.0f - w / 2.0f, SHOW_Y + 36.0f, TEXT_Z, INK, 1);
     }
 }
 
@@ -884,8 +851,22 @@ draw_player(void) {
     if (rl_get(genre, dial_at, &s) == 0) { /* the star itself stands before the name */
         ub_button('Y', np_station_starred(rl_hash(s.url)) ? "Unstar" : "Star", STAR_X, STAR_Y, TEXT_Z);
     }
-    if (playing && dial_at == station && st.state == RADIO_PLAYING && song_seconds > 0) { /* how far the song is: the File screen's gauge */
-        up_gauge(&menu->scene, BAR_X, BAR_Y, BAR_W, song_seconds, st.seconds < song_seconds ? st.seconds : song_seconds, 0);
+    if (playing && dial_at == station && st.state == RADIO_PLAYING) {
+        float l, r, x, y;
+        char t[16];
+        const int now = st.seconds;
+        if (song_seconds > 0) { /* how far the song is: the File screen's gauge, over the four buttons from the list to Next: the middle of the screen */
+            bcd_item_px(PB_LIST, &l, &y);
+            bcd_item_px(PB_NEXT, &r, &y);
+            up_gauge(&menu->scene, l - 41.0f, BAR_Y, r - l + 82.0f, song_seconds, now < song_seconds ? now : song_seconds, 0);
+        }
+        if (now >= 3600) {
+            snprintf(t, sizeof(t), "%d:%02d:%02d", now / 3600 % 1000, now / 60 % 60, now % 60);
+        } else {
+            snprintf(t, sizeof(t), "%d:%02d", now / 60, now % 60);
+        }
+        bcd_item_px(PB_MORE, &x, &y);
+        gfx_text(t, x - (float)gfx_text_width(t) / 2.0f, BAR_Y - 12.0f, TEXT_Z, WHITE, 1);
     }
     if (notice_frames) {
         const float w = (float)gfx_text_width(notice);
