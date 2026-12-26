@@ -57,6 +57,9 @@ jobs:
           gcc -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined -IopenMenu/src/openmenu/src/backend \
             openMenu/src/openmenu/test/serial_speed_test.c openMenu/src/openmenu/src/backend/serial_speed.c -o serial_speed_test
           ./serial_speed_test
+          gcc -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined -IopenMenu/src/openmenu/src \
+            openMenu/src/openmenu/test/clip_test.c openMenu/src/openmenu/src/clip.c -o clip_test -lm
+          ./clip_test
           gcc -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined -IopenMenu/src/openmenu/src/backend \
             openMenu/src/openmenu/test/w5500_test.c openMenu/src/openmenu/src/backend/w5500.c -o w5500_test
           ./w5500_test

@@ -20,6 +20,7 @@
 
 #include <openmenu_settings.h>
 
+#include "accessory.h"
 #include "backend/bgm.h"
 #include "backend/radio.h"
 #include "backend/cb_loader.h"
@@ -175,6 +176,7 @@ select_image(const gd_item* disc) {
 static void
 leave_disc(void) {
     vmu_art_release();  /* the plain VMU icon, not a frozen animation frame */
+    acc_end();
     radio_shutdown();
     bgm_shutdown();
     online_shutdown(); /* as the main branch: the modem or adapter is let go before the image changes */

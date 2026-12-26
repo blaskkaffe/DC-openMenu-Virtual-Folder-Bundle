@@ -62,8 +62,11 @@ enum {
     BMODEL_PAD_FLIGHT,
     BMODEL_ACC_MIC,              /* what else can be in a card slot, as high as the slot */
     BMODEL_ACC_RUMBLE,
+    BMODEL_ACC_MIC_BALL,         /* the green top of BMODEL_ACC_MIC, around its own middle, which goes to BMODEL_MIC_BALL_Y / _Z of the microphone */
     BMODEL_END
 };
+#define BMODEL_MIC_BALL_Y 5.6f /* the owner's model has it 1 higher: over the port's letter here */
+#define BMODEL_MIC_BALL_Z 9.756f
 #define BMODEL_COUNT (BMODEL_END - BMODEL_BASE)
 
 /* How far a BMODEL_PAD_* is moved up on the File screen's card grid, so that its lower edge is no lower than the controller's (the port's letter is under it). */

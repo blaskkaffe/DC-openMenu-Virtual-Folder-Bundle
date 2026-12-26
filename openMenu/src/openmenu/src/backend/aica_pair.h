@@ -27,3 +27,10 @@ void aica_pair_stop(void);
 uint32_t aica_pair_position(const aica_pair* p, uint32_t clock_pos);
 /* 0 loudest .. 255 silent (0.4 dB a step). Also for what is started later. */
 void aica_pair_attenuate(int level);
+/* Silent without forgetting how loud: while a microphone records and plays (accessory.c). */
+void aica_pair_mute(int on);
+
+/* A short recording, 16 bit, once, in the middle, on the channel before the pair (61). At most 65535 samples; `addr` in sound RAM. It has to be
+ * stopped also when it has ended: a channel left on starts again with the next sound of the menu. */
+void aica_clip_play(uint32_t addr, uint32_t samples, uint32_t rate);
+void aica_clip_stop(void);

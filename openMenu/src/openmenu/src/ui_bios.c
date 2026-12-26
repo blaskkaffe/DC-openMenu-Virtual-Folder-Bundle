@@ -4755,6 +4755,7 @@ ui_bios_run(const bios_rom* rom) {
             notice_frames--;
         }
         svmu_tick();
+        uif_tick(screen == SCREEN_FILE);
         bgm_tick();
         if (radio_has_sound()) {
             dcnow_status_t conn;

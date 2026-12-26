@@ -170,6 +170,12 @@ card_usable(const bfs* fs, int i) { /* status 3 or 4 */
     return i >= 0 && i < BFS_SLOTS && (fs->card[i].status == BFS_CARD_READY || fs->card[i].status == BFS_CARD_UNFORMATTED);
 }
 
+/* a microphone or rumble pack is in the slot (this app's) */
+static int
+acc_in(const bfs* fs, int i) {
+    return i >= 0 && i < BFS_SLOTS && fs->slot_model[i] && fs->card[i].status == BFS_CARD_NONE;
+}
+
 /* screen_fly_in 0x8C010C9C / screen_fly_out / screen_transition_busy */
 static void
 fly_in(bfs* fs) {
@@ -274,6 +280,28 @@ bfs_mono_icon(const uint8_t bits[128], uint16_t fg, uint16_t out[32 * 32]) {
 
 /* ---- script effects of the card objects (the scenes run them every frame) ------------------------------- */
 
+/* How a microphone or rumble pack in a slot is drawn: selected it pulses as a card does (motion 13 of the ROM moves only the ROM's models: 1 to 1.19
+ * and back in 30 steps), and what the app says it does (bfs_set_slot_fx). */
+static void
+acc_look(const bfs* fs, bvm_obj* o, int i, int acc) {
+    o->model_scale = 0.0f;
+    o->model_off[0] = o->model_off[1] = 0.0f;
+    if (!acc) {
+        return;
+    }
+    const bfs_slot_fx* fx = &fs->slot_fx[i];
+    if (fx->on) {
+        static const signed char to[8][2] = {{3, 1}, {-3, -2}, {2, -1}, {-2, 2}, {3, -2}, {-3, 1}, {2, 2}, {-2, -1}};
+        const signed char* k = to[fs->anim & 7];
+        o->model_scale = fx->size;
+        o->model_off[0] = 0.09f * fx->shake * k[0];
+        o->model_off[1] = 0.06f * fx->shake * k[1];
+    } else if (o->flags & BVM_F_MOTION) {
+        const float at = o->motion_tw.cur - 15.0f;
+        o->model_scale = 1.19f - 0.19f * (at < 0.0f ? -at : at) / 15.0f;
+    }
+}
+
 /* fx_vmu_icon_texture 0x8C0217E0: the card's model (the card, or the empty socket), its colour, and its picture
  * doubled to 64x64 at the top of the card's 64x128 text surface. While the card is read, the VMU's busy pictures
  * 1..4 run instead. */
@@ -285,7 +313,9 @@ fx_card(bfs* fs, bvm_obj* o, int sig_slot) {
     }
     const bfs_card* c = &fs->card[i];
     int ready = c->status == BFS_CARD_READY || c->status == BFS_CARD_UNFORMATTED;
-    o->model = (uint16_t)(ready || c->status == BFS_CARD_READING ? MODEL_CARD(i) : i < BFS_SLOTS && fs->slot_model[i] ? fs->slot_model[i] : MODEL_SOCKET);
+    const int acc = acc_in(fs, i) && obj(fs, ID_FRAME) != NULL; /* on the grid only */
+    o->model = (uint16_t)(ready || c->status == BFS_CARD_READING ? MODEL_CARD(i) : acc ? fs->slot_model[i] : MODEL_SOCKET);
+    acc_look(fs, o, i, acc);
     bsurf* s = surf(fs, o->id, 64, 128);
     if (!s) {
         return;
@@ -326,14 +356,21 @@ fx_plate(bfs* fs, bvm_obj* o) {
     const int sd = i == BFS_SD && obj(fs, ID_WINDOW) != NULL; /* on the grid 8 is BACK */
     int ok = i >= 0 && (i < BFS_SLOTS || sd) && fs->card[i].status == BFS_CARD_READY;
     int pad = i >= GRID_PAD0 && i < GRID_PAD0 + 4; /* a controller (this app's): its letter and what it is */
-    int sig = ok ? (int)(fs->card[i].serial * 16u) + i + 1 : (pad ? 1000 + i * 64 + (int)(fs->pad_name_sig[i - GRID_PAD0] & 63u) : -1);
+    const int acc = !sd && acc_in(fs, i) ? fs->slot_model[i] : 0;
+    int sig = ok ? (int)(fs->card[i].serial * 16u) + i + 1 : (pad ? 1000 + i * 64 + (int)(fs->pad_name_sig[i - GRID_PAD0] & 63u) : acc ? -2 - (i * 2 + (acc == BMODEL_ACC_MIC)) - 8 : -1);
     if (sig == fs->plate_sig) {
         return;
     }
     fs->plate_sig = sig;
     bsurf_clear(s);
     float gauge = 0.0f;
-    if (pad) {
+    if (acc) {
+        const char label[4] = {(char)('A' + i / 2), '-', (char)('1' + i % 2), '\0'};
+        s->advance = 13;
+        bsurf_print(s, 0x30, 0x20, label);
+        s->advance = acc == BMODEL_ACC_MIC ? 9 : 11;
+        bsurf_print(s, acc == BMODEL_ACC_MIC ? 0x12 : 0x18, 0x4B, acc == BMODEL_ACC_MIC ? "Microphone" : "Rumble");
+    } else if (pad) {
         char label[2] = {(char)('A' + i - GRID_PAD0), '\0'};
         s->advance = 13;
         bsurf_print(s, 0x38, 0x20, label);
@@ -454,6 +491,20 @@ count_cards(bfs* fs) {
     return 1;
 }
 
+#define KEY_A "\x16\x01\x0b" " Button\x17" /* the BIOS's picture of the button; \x17 after the word ends its colour */
+
+/* Which line the message has for the microphone or rumble pack the cursor is on, 1.., 0 the BIOS's message */
+static int
+note_of(const bfs* fs) {
+    if (fs->g_dest || !acc_in(fs, fs->g_cursor)) {
+        return 0;
+    }
+    if (fs->slot_note == BFS_NOTE_FAILED) {
+        return 6;
+    }
+    return fs->slot_model[fs->g_cursor] != BMODEL_ACC_MIC ? 1 : 2 + fs->slot_note;
+}
+
 /* vmu_progress_dialog 0x8C020340 */
 static void
 progress_dialog(bfs* fs, int what) {
@@ -464,6 +515,21 @@ progress_dialog(bfs* fs, int what) {
     int id;
     if (what == 0) {
         bsurf_clear(s);
+        fs->note_shown = note_of(fs);
+        if (fs->note_shown) {
+            const int k = fs->note_shown - 1;
+            static const char* const lines[6][2] = {
+                {"Press " KEY_A " to feel the rumble pack.", ""},
+                {"Hold " KEY_A " and speak.", "Let go to hear it."},
+                {"Recording...", "Let go to hear it."},
+                {"Playing your recording.", ""},
+                {"Nothing was recorded.", "Hold " KEY_A " while you speak."},
+                {"It does not answer.", ""},
+            };
+            bsurf_print(s, -256, lines[k][1][0] ? 1 : 0x0D, lines[k][0]);
+            bsurf_print(s, -256, 0x19, lines[k][1]);
+            return;
+        }
         id = fs->g_dest ? 0x67 : (fs->g_ready == 0 ? 0x11 : 0x65);
         bsurf_print(s, -256, 1, msg(fs, id, 0));
         bsurf_print(s, -256, 0x19, fs->sd && !fs->g_dest ? "Press \x16\x01\x10" " Button\x17 for the SD card." : msg(fs, id, 1));
@@ -525,6 +591,9 @@ grid_pick_ok(bfs* fs, int i) {
         return 1;
     }
     int st = fs->card[i].status;
+    if (!fs->g_dest && acc_in(fs, i)) {
+        return 1;
+    }
     return (st == BFS_CARD_READY && (fs->src != i || !fs->g_dest)) || (st == BFS_CARD_UNFORMATTED && !fs->g_dest);
 }
 
@@ -583,9 +652,9 @@ pad_nav(bfs* fs, int dir, int* pos) {
     if (cur >= GRID_PAD0) {
         int p = cur - GRID_PAD0;
         if (dir == 1) {
-            if (grid_pick_ok(fs, p * 2) && fs->card[p * 2].status != BFS_CARD_NONE) {
+            if (grid_pick_ok(fs, p * 2)) {
                 to = p * 2;
-            } else if (grid_pick_ok(fs, p * 2 + 1) && fs->card[p * 2 + 1].status != BFS_CARD_NONE) {
+            } else if (grid_pick_ok(fs, p * 2 + 1)) {
                 to = p * 2 + 1;
             }
         } else if (dir == 2 || dir == 3) {
@@ -643,6 +712,14 @@ grid_cb(bfs* fs, int code, int* pos) {
         }
         return;
     }
+    if (code == BFS_KEY_A && !fs->g_dest && acc_in(fs, fs->g_cursor)) { /* the caller does what it does; the microphone must not hear a sound now */
+        *pos = fs->g_cursor;
+        if (fs->slot_model[fs->g_cursor] != BMODEL_ACC_MIC) {
+            sfx(fs, 1);
+        }
+        fs->slot_event = fs->g_cursor + 1;
+        return;
+    }
     if (code == BFS_KEY_B) {
         sfx(fs, 2);
         fs->g_state = 3;
@@ -664,7 +741,7 @@ grid_cb(bfs* fs, int code, int* pos) {
         sfx(fs, 0);
         fs->g_cursor = *pos;
         grid_select(fs);
-    } else if (code == 7 && *pos < 8 && !card_usable(fs, *pos)) {
+    } else if (code == 7 && *pos < 8 && !card_usable(fs, *pos) && (fs->g_dest || !acc_in(fs, *pos))) {
         dir = 8;
         *pos = 8;
         fs->g_cursor = 8;
@@ -778,7 +855,7 @@ card_grid(bfs* fs, int param) {
             break;
         case 2:
             if (fs->changed < 1) {
-                if (count_cards(fs)) {
+                if (count_cards(fs) || fs->note_shown != note_of(fs)) {
                     progress_dialog(fs, 0);
                 }
                 if (param == 1 && fs->g_cursor < GRID_PAD0) {
@@ -3489,6 +3566,46 @@ bfs_set_slot_model(bfs* fs, int slot, int model) {
 }
 
 int
+bfs_slot_event(bfs* fs) {
+    const int e = fs->slot_event;
+    fs->slot_event = 0;
+    return e;
+}
+
+void
+bfs_set_slot_fx(bfs* fs, int slot, const bfs_slot_fx* fx) {
+    if (slot >= 0 && slot < BFS_SLOTS) {
+        fs->slot_fx[slot] = fx ? *fx : (bfs_slot_fx){0, 0.0f, 1.0f, 1.0f};
+    }
+}
+
+void
+bfs_set_slot_note(bfs* fs, int note) {
+    fs->slot_note = note;
+}
+
+int
+bfs_slot_at(const bfs* fs) {
+    return fs->g_cursor >= 0 && fs->g_cursor < BFS_SLOTS ? fs->g_cursor : -1;
+}
+
+/* The microphone's green top, which has a size of its own */
+static void
+draw_mic_ball(bfs* fs, const bvm_obj* o, const bscene_sink* sink) {
+    if (o->id < ID_CARD(0) || o->id > ID_CARD(7) || o->model != BMODEL_ACC_MIC) {
+        return;
+    }
+    const bfs_slot_fx* fx = &fs->slot_fx[o->id - ID_CARD(0)];
+    const float whole = o->model_scale > 0.0f ? o->model_scale : 1.0f;
+    bvm_obj ball = *o;
+    ball.model = ball.texlist = BMODEL_ACC_MIC_BALL;
+    ball.model_off[1] += BMODEL_MIC_BALL_Y * whole * o->scale_tw[1].cur;
+    ball.model_off[2] += BMODEL_MIC_BALL_Z * whole * o->scale_tw[2].cur;
+    ball.model_scale = whole * (fx->on ? fx->ball : 1.0f);
+    bscene_draw_object(&fs->m->scene, &ball, sink);
+}
+
+int
 bfs_pad_event(bfs* fs) {
     int e = fs->pad_event;
     fs->pad_event = 0;
@@ -3579,6 +3696,9 @@ bfs_draw(bfs* fs, const bscene_sink* sink) {
             m->scene.parts = passes[pass];
             for (int k = i; k < j; k++) {
                 bscene_draw_object(&m->scene, &m->vm.objs[idx[k]], sink);
+                if (pass == 0) {
+                    draw_mic_ball(fs, &m->vm.objs[idx[k]], sink);
+                }
             }
         }
         for (int k = i; k < j; k++) {

@@ -15,6 +15,7 @@
 
 #include <openmenu_savefile.h>
 
+#include "accessory.h"
 #include "clock.h"
 #include "sd_saves.h"
 #include "serial_vmu.h"
@@ -446,6 +447,14 @@ uif_busy(void) {
     return bfs_pending(&fs) != NULL;
 }
 
+static int a_from_keyboard;
+
+/* Every frame, on every screen */
+void
+uif_tick(int shown) {
+    acc_tick(&fs, shown && !left);
+}
+
 int
 uif_handle(button_t b) {
     switch (b) {
@@ -453,7 +462,10 @@ uif_handle(button_t b) {
         case BTN_DOWN: bfs_key(&fs, BFS_KEY_DOWN); break;
         case BTN_LEFT: bfs_key(&fs, BFS_KEY_LEFT); break;
         case BTN_RIGHT: bfs_key(&fs, BFS_KEY_RIGHT); break;
-        case BTN_A: bfs_key(&fs, BFS_KEY_A); break;
+        case BTN_A:
+            a_from_keyboard = input_from_keyboard();
+            bfs_key(&fs, BFS_KEY_A);
+            break;
         case BTN_B: bfs_key(&fs, BFS_KEY_B); break;
         case BTN_X: bfs_key(&fs, BFS_KEY_X); break;
         case BTN_Y: bfs_key(&fs, BFS_KEY_Y); break;
@@ -531,6 +543,10 @@ uif_step(void) {
         }
     }
     if (!left) {
+        const int at = bfs_slot_event(&fs);
+        if (at) {
+            acc_pick(at - 1, fs.slot_model[at - 1] == BMODEL_ACC_MIC, a_from_keyboard);
+        }
         int e = bfs_pad_event(&fs);
         if (e) {
             pad_picked = e;

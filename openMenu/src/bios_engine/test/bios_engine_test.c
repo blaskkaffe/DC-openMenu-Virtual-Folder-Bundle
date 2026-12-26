@@ -895,18 +895,35 @@ test_pad_models(const bios_rom* rom) {
         box.triangle = box_tri;
         box_x = box_top = 0.0f;
         bscene_draw_model(&m.scene, id, 320.0f, 240.0f, 1.0f, turn, &box);
-        CHECK(box_x > 30.0f && box_x <= 48.0f && box_top > 66.0f && box_top <= 84.0f);
+        CHECK(box_x > 45.0f && box_x <= 49.0f && box_top > 60.0f && box_top <= 100.0f);
         bfs_set_slot_model(&fs, 3, id);
         fs_steps(&m, &fs, 2, 0);
-        CHECK(b2->model == id && fs.g_cursor != 3);
+        CHECK(b2->model == id);
+        /* the cursor goes there, A tells the caller and the grid stays; it pulses; what the app says goes before that */
+        for (int k = 0; k < 6 && bfs_slot_at(&fs) != 3; k++) {
+            fs_steps(&m, &fs, 2, k & 1 ? BFS_KEY_RIGHT : BFS_KEY_DOWN);
+        }
+        CHECK(bfs_slot_at(&fs) == 3 && bfs_slot_event(&fs) == 0);
+        fs_steps(&m, &fs, 2, BFS_KEY_A);
+        CHECK(bfs_slot_event(&fs) == 4 && bfs_slot_event(&fs) == 0 && bfs_grid_idle(&fs));
+        float lo = 9.0f, hi = 0.0f;
+        for (int k = 0; k < 70; k++) {
+            fs_steps(&m, &fs, 1, 0);
+            lo = b2->model_scale < lo ? b2->model_scale : lo, hi = b2->model_scale > hi ? b2->model_scale : hi;
+        }
+        CHECK(lo >= 1.0f && lo < 1.02f && hi > 1.17f && hi <= 1.19f);
+        bfs_set_slot_fx(&fs, 3, &(bfs_slot_fx){1, 1.0f, 1.3f, 1.0f});
+        fs_steps(&m, &fs, 1, 0);
+        CHECK(b2->model_scale == 1.3f && b2->model_off[0] != 0.0f);
+        bfs_set_slot_fx(&fs, 3, NULL);
     }
     fsc_cards[3].status = BFS_CARD_READY;
     fs_steps(&m, &fs, 2, 0);
-    CHECK(b2->model == 0x3E + 3);
+    CHECK(b2->model == 0x3E + 3 && b2->model_scale == 0.0f && b2->model_off[0] == 0.0f);
     fsc_cards[3].status = BFS_CARD_NONE;
     bfs_set_slot_model(&fs, 3, 0);
     fs_steps(&m, &fs, 2, 0);
-    CHECK(b2->model == 0x10);
+    CHECK(b2->model == 0x10 && bfs_slot_at(&fs) != 3 /* taken out under the cursor */);
     bfs_set_pad_model(&fs, 1, 0); /* a controller is plugged in instead */
     fs_steps(&m, &fs, 2, 0);
     CHECK(b->model == 17 && b->model_scale == 0.0f && b->model_off[1] == 0.0f);

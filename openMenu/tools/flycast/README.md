@@ -19,3 +19,5 @@ W5500 and SD card.
 The SD card's screens: run "Build NewOpenMenu" with `sd_test` on; that program takes the folder `SD` of the disc for the serial SD card and writes to `/ram`.
 
 With `OMX_LCD=file` the patched Flycast also records every picture the VMUs get, 204 bytes each: the console's time (64 bit, 200 MHz), the VMU ("A1" and two bytes more), the 192 bytes of the picture.
+`OMX_MIC=file` (raw 16 bit samples, 11025 Hz, played round and round) is what a microphone hears, `OMX_RUMBLE=file` gets a line for each command to a
+rumble pack, `OMX_PCM=file` the sound as it is made (16 bit stereo, 44100 Hz). A key file of two numbers ("4 180") holds the button that many frames.

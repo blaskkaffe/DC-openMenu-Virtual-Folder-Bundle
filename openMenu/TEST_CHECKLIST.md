@@ -450,3 +450,6 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] A rumble pack in slot 1 and in slot 2 of a controller shows its model there; taken out, the empty socket is back
 - [ ] The same with a microphone
 - [ ] A third party rumble pack, and a card that is memory card and rumble pack in one (it stays the memory card)
+- [ ] A on a rumble pack: two short jolts; the model shakes as long as the pack does
+- [ ] A held on a microphone: the green top follows the voice; let go: the recording is heard at the right speed, without a click, the model grows with it
+- [ ] The same with music playing: it is silent meanwhile and goes on after; pulling the microphone out while it records

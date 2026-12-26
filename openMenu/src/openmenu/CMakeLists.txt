@@ -31,6 +31,8 @@ set(OPENMENU_SOURCES
         src/ui_bios.c
         src/ui_fallback.c
         src/ui_files.c
+        src/accessory.c
+        src/clip.c
         src/ui_internet.c
         src/ui_list.c
         src/radio_vis.c

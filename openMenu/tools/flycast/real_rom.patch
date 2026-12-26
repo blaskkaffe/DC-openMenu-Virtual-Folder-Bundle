@@ -1,22 +1,33 @@
-diff --git a/core/reios/reios.cpp b/core/reios/reios.cpp
-index 0ecde79..35b47ea 100644
---- a/core/reios/reios.cpp
-+++ b/core/reios/reios.cpp
-@@ -744,6 +744,12 @@ void reios_reset(u8* rom)
+diff --git a/core/audio/audiostream.cpp b/core/audio/audiostream.cpp
+index 3799393..fc4fc78 100644
+--- a/core/audio/audiostream.cpp
++++ b/core/audio/audiostream.cpp
+@@ -50,6 +50,8 @@ AudioBackend *AudioBackend::getBackend(const std::string& slug)
  
- 	u16* rom16 = (u16*)rom;
+ void WriteSample(s16 r, s16 l)
+ {
++	static FILE *pcm = getenv("OMX_PCM") ? fopen(getenv("OMX_PCM"), "wb") : nullptr; /* the sound as it is made */
++	if (pcm != nullptr) { s16 both[2] = { l, r }; fwrite(both, 4, 1, pcm); }
+ 	Buffer[writePtr].r = r * config::AudioVolume.dbPower();
+ 	Buffer[writePtr].l = l * config::AudioVolume.dbPower();
  
-+	if (const char *real = getenv("OMX_BIOS")) { /* the real ROM's pictures and models for programs that read them; only the entry is ours */
-+		if (FILE *f = fopen(real, "rb")) { size_t n = fread(rom, 1, BIOS_SIZE, f); fclose(f); fprintf(stderr, "OMX real ROM %zu\n", n); }
-+		rom16[0] = REIOS_OPCODE;
-+		gdrom_hle_reset();
-+		return;
+@@ -130,6 +132,14 @@ void StartAudioRecording(bool eight_khz)
+ 
+ u32 RecordAudio(void *buffer, u32 samples)
+ {
++	static FILE *omxMic = getenv("OMX_MIC") ? fopen(getenv("OMX_MIC"), "rb") : nullptr; // raw 16 bit samples in place of a microphone
++	if (omxMic != nullptr)
++	{
++		size_t n = fread(buffer, 2, std::min(samples, 184u), omxMic);
++		if (n < 184)
++			rewind(omxMic);
++		return (u32)n;
 +	}
- 	rom16[0] = REIOS_OPCODE;
- 
- 	// The Grinch game bug
+ 	if (!audio_recording_started || currentBackend == nullptr)
+ 		return 0;
+ 	return currentBackend->record(buffer, samples);
 diff --git a/core/hw/maple/maple_devs.cpp b/core/hw/maple/maple_devs.cpp
-index ecb89c7..2470aba 100755
+index ecb89c7..1d8e49b 100755
 --- a/core/hw/maple/maple_devs.cpp
 +++ b/core/hw/maple/maple_devs.cpp
 @@ -1,3 +1,4 @@
@@ -39,3 +50,29 @@ index ecb89c7..2470aba 100755
  
  						u8 white=0xff,black=0x00;
  
+@@ -1097,6 +1106,8 @@ struct maple_sega_purupuru : maple_base
+ 		case MDCF_SetCondition:
+ 
+ 			VIBSET = *(u32*)&dma_buffer_in[4];
++			if (getenv("OMX_RUMBLE") != nullptr)
++				if (FILE *f = fopen(getenv("OMX_RUMBLE"), "a")) { fprintf(f, "port %d unit %d: %08x\n", bus_id, bus_port, VIBSET); fclose(f); }
+ 			{
+ 				//Do the rumble thing!
+ 				u8 POW_POS = (VIBSET >> 8) & 0x7;
+diff --git a/core/reios/reios.cpp b/core/reios/reios.cpp
+index 0ecde79..35b47ea 100644
+--- a/core/reios/reios.cpp
++++ b/core/reios/reios.cpp
+@@ -744,6 +744,12 @@ void reios_reset(u8* rom)
+ 
+ 	u16* rom16 = (u16*)rom;
+ 
++	if (const char *real = getenv("OMX_BIOS")) { /* the real ROM's pictures and models for programs that read them; only the entry is ours */
++		if (FILE *f = fopen(real, "rb")) { size_t n = fread(rom, 1, BIOS_SIZE, f); fclose(f); fprintf(stderr, "OMX real ROM %zu\n", n); }
++		rom16[0] = REIOS_OPCODE;
++		gdrom_hle_reset();
++		return;
++	}
+ 	rom16[0] = REIOS_OPCODE;
+ 
+ 	// The Grinch game bug

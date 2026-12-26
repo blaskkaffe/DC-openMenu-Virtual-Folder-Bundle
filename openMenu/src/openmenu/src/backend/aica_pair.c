@@ -5,6 +5,7 @@
 
 #include "aica_pair.h"
 
+#define CH_CLIP 61
 #define CH_LEFT 62
 #define CH_RIGHT 63
 #define AICA(x) (0xA0700000u + (x))
@@ -16,7 +17,12 @@
 #define LOOP 0x0200u
 
 static uint32_t attenuation;
-static int playing;
+static int playing, muted, clip_on;
+
+static uint32_t
+loudness(void) {
+    return (muted ? 255u : attenuation) << 8;
+}
 
 void
 aica_pair_stop(void) {
@@ -32,7 +38,7 @@ control(const aica_pair* p, uint32_t addr) {
 }
 
 static void
-channel_setup(const aica_pair* p, int ch, uint32_t addr, uint32_t pan) {
+channel_setup(const aica_pair* p, int ch, uint32_t addr, uint32_t pan, uint32_t ctl, uint32_t loud) {
     uint32_t base = 5644800, freq;
     int octave = 7;
     while (p->rate < base && octave > -8) { /* rate = 44100 * 2^octave * (1 + fraction / 1024) */
@@ -51,15 +57,15 @@ channel_setup(const aica_pair* p, int ch, uint32_t addr, uint32_t pan) {
     g2_write_32(CH_REG(ch, 0x1C), 0);
     g2_write_32(CH_REG(ch, 0x20), 0);
     g2_write_32(CH_REG(ch, 0x24), 0x0F00 | pan);
-    g2_write_32(CH_REG(ch, 0x28), 0x0024 | attenuation << 8); /* no filter */
-    g2_write_32(CH_REG(ch, 0x00), control(p, addr));
+    g2_write_32(CH_REG(ch, 0x28), 0x0024 | loud); /* no filter */
+    g2_write_32(CH_REG(ch, 0x00), ctl);
 }
 
 void
 aica_pair_start(const aica_pair* p) {
     const uint32_t right = p->base + p->ch_bytes;
-    channel_setup(p, CH_LEFT, p->base, p->stereo ? 0x1F : 0);
-    channel_setup(p, CH_RIGHT, right, 0x0F);
+    channel_setup(p, CH_LEFT, p->base, p->stereo ? 0x1F : 0, control(p, p->base), loudness());
+    channel_setup(p, CH_RIGHT, right, 0x0F, control(p, right), loudness());
     g2_fifo_wait();
     if (p->stereo) {
         g2_write_32(CH_REG(CH_RIGHT, 0), KEY_ON | control(p, right));
@@ -84,12 +90,45 @@ aica_pair_position(const aica_pair* p, uint32_t clock_pos) {
     return off > -2048 && off < 2048 ? pos : clock_pos;
 }
 
+static void
+set_loudness(void) {
+    if (playing) {
+        g2_fifo_wait();
+        g2_write_32(CH_REG(CH_LEFT, 0x28), 0x0024 | loudness());
+        g2_write_32(CH_REG(CH_RIGHT, 0x28), 0x0024 | loudness());
+    }
+}
+
 void
 aica_pair_attenuate(int level) {
     attenuation = level < 0 ? 0 : level > 255 ? 255 : (uint32_t)level;
-    if (playing) {
+    set_loudness();
+}
+
+void
+aica_pair_mute(int on) {
+    if (muted != on) {
+        muted = on;
+        set_loudness();
+    }
+}
+
+void
+aica_clip_play(uint32_t addr, uint32_t samples, uint32_t rate) {
+    const aica_pair one = {.format = AICA_PCM16, .base = addr, .samples = samples, .rate = rate};
+    const uint32_t ctl = (uint32_t)AICA_PCM16 << 7 | addr >> 16; /* no loop */
+    aica_clip_stop();
+    channel_setup(&one, CH_CLIP, addr, 0, ctl, 0);
+    g2_fifo_wait();
+    g2_write_32(CH_REG(CH_CLIP, 0), KEY_EXECUTE | KEY_ON | ctl);
+    clip_on = 1;
+}
+
+void
+aica_clip_stop(void) {
+    if (clip_on) {
         g2_fifo_wait();
-        g2_write_32(CH_REG(CH_LEFT, 0x28), 0x0024 | attenuation << 8);
-        g2_write_32(CH_REG(CH_RIGHT, 0x28), 0x0024 | attenuation << 8);
+        g2_write_32(CH_REG(CH_CLIP, 0), KEY_EXECUTE);
+        clip_on = 0;
     }
 }

@@ -65,6 +65,14 @@ typedef struct bfs_card {
  * `fg` (0xF225 normally, 0xFD00 for an unformatted card), the others 0xFBC6. */
 void bfs_mono_icon(const uint8_t bits[128], uint16_t fg, uint16_t out[32 * 32]);
 
+/* A microphone or rumble pack that does something */
+typedef struct bfs_slot_fx {
+    int on;
+    float shake; /* 0..1: it shivers in its slot */
+    float size;  /* of the whole thing, 1 normal */
+    float ball;  /* of the microphone's green top, 1 normal */
+} bfs_slot_fx;
+
 /* What the screen asks the caller to do */
 #define BFS_OP_NONE 0
 #define BFS_OP_COPY 1    /* files[] of card src to card dst, overwriting files of the same name */
@@ -178,6 +186,9 @@ typedef struct bfs {
     unsigned pad_name_sig[4];
     float pad_lift[4];
     int slot_model[8];    /* what is in a slot that has no card, 0: nothing (bfs_set_slot_model) */
+    bfs_slot_fx slot_fx[8];
+    int slot_event;
+    int slot_note, note_shown; /* BFS_NOTE_*; what the message line shows of it */
     int pad_model[4];     /* the model of the device in the port, 0: the ROM's controller (bfs_set_pad_model) */
     int pad_event;        /* 1 + the controller (port) the user picked with A on the card grid, 0 none: bfs_pad_event() */
     int serial_mark;      /* 1 + the slot that carries the Serial VMU's SD card mark, 0 none (bfs_set_serial_slot) */
@@ -265,6 +276,13 @@ void bfs_set_pad_name(bfs* fs, int port, const char* name);
 void bfs_set_pad_model(bfs* fs, int port, int model);
 /* What is in a slot (0 A1, 1 A2 ... 7 D2) that has no memory card: BMODEL_ACC_*, 0 nothing (the empty socket). A card goes before it. */
 void bfs_set_slot_model(bfs* fs, int slot, int model);
+/* A on such a slot: 1 + the slot, once; 0 none. The grid stays. */
+int bfs_slot_event(bfs* fs);
+/* How it moves now (NULL: not at all; then a selected one pulses as a selected card does), and what the message line says about the selected one. */
+void bfs_set_slot_fx(bfs* fs, int slot, const bfs_slot_fx* fx);
+enum { BFS_NOTE_NONE, BFS_NOTE_RECORDING, BFS_NOTE_PLAYING, BFS_NOTE_SILENT, BFS_NOTE_FAILED };
+void bfs_set_slot_note(bfs* fs, int note);
+int bfs_slot_at(const bfs* fs); /* the slot the cursor is on, -1 elsewhere */
 /* The controller the cursor is on (0..3), -1 when it is on a card or BACK */
 int bfs_pad_selected(const bfs* fs);
 /* The slot (0 A1, 1 A2, 2 B1 ... 7 D2) whose card carries the small SD card mark of the Serial VMU, -1 for none. The mark is drawn by
