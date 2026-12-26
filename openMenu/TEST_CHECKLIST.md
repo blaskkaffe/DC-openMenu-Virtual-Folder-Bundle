@@ -366,7 +366,7 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] The menu runs as smoothly as with no VMU plugged in
 - [ ] File screen: cards are read, copied and formatted without errors while the picture moves
 - [ ] Settings are saved (the saving picture shows shortly), Serial VMU backup and restore work
-- [ ] A started game leaves the plain icon on the VMU
+- [ ] A started game leaves the menu's icon, at rest, on the VMU; saving a setting shows no logo there
 - [ ] Online with the VMU setting on: ONLINE, GAMES and the top games as numbers
 
 ### Brought over from main (2026-12-24)

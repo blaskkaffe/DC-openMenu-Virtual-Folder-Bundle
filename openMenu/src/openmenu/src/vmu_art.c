@@ -214,7 +214,7 @@ draw_main(void* unused) {
     return NULL;
 }
 
-/* KOS has one maple frame per card and gives up at once (MAPLE_EAGAIN) while it is in use: a block read, the access picture or the beep of a
+/* KOS has one maple frame per card and gives up at once (MAPLE_EAGAIN) while it is in use: a block read, a picture or the beep of a
  * save would fail when a picture is just on its way to the same card. They wait for it instead. (Block writes wait by themselves, the clock
  * read of openmenu_savefile.c tries again.) */
 #define CARD_WAIT_MS 600 /* KOS gives a card 500 ms to take a picture */
@@ -256,7 +256,7 @@ vmu_art_tick(void) {
     if (savefile_lcd_busy()) { force = true; redraws++; return; }
     if (!worker) {
         worker = thd_create(1, draw_main, NULL);
-        if (!worker) return; /* the plain icon stays */
+        if (!worker) return; /* no pictures then */
         thd_set_prio(worker, PRIO_DEFAULT + 4); /* below the menu */
     }
     if (!owns) { owns = true; may_draw = true; force = true; redraws++; }
