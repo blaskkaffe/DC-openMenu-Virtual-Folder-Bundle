@@ -38,6 +38,11 @@
 #define TOP_W 536.0f
 #define TOP_H 80.0f
 #define SHOW_X (TOP_X + 13.0f) /* the dark display in the glass */
+#define STAR_X 500.0f /* the star's button, right of the disc */
+#define STAR_Y 258.0f
+#define BAR_X  146.0f /* how far a song is: between the disc and the buttons, as wide as they are */
+#define BAR_W  438.0f
+#define BAR_Y  374.0f
 #define SHOW_Y (TOP_Y + 8.0f)
 #define SHOW_W (TOP_W - 26.0f)
 #define SHOW_H (TOP_H - 16.0f)
@@ -864,35 +869,28 @@ draw_station(void) {
         char name[RL_NAME];
         snprintf(line, sizeof(line), "%s", rl_genre_name(genre, name, sizeof(name)));
     }
-    float right = 534.0f;
-    rl_station s;
-    if (rl_get(genre, dial_at, &s) == 0) { /* how to star it: the star itself stands before the name */
-        const char* word = np_station_starred(rl_hash(s.url)) ? "Y: Unstar" : "Y: Star";
-        right -= ub_line_width(word);
-        ub_line(word, right, SHOW_Y + 36.0f, TEXT_Z, GREY);
-        right -= 14.0f;
-    }
-    if (playing && dial_at == station && st.state == RADIO_PLAYING && song_seconds > 0) { /* how far the song is */
-        const float all = 408.0f, done = all * (float)(st.seconds < song_seconds ? st.seconds : song_seconds) / (float)song_seconds;
-        gfx_rect(320.0f - all / 2.0f, SHOW_Y + SHOW_H - 2.0f, all, 2.0f, 0.455f, 0x50FFFFFFu);
-        gfx_rect(320.0f - all / 2.0f, SHOW_Y + SHOW_H - 2.0f, done, 2.0f, 0.46f, 0xFFFFD433u);
-    }
     const float w = (float)gfx_text_width(line);
-    if (w > right - 106.0f) {
-        const int fit = (int)((right - 106.0f) / 10.2f);
-        walking_text(line, fit > CHARS ? CHARS : fit, 106.0f, SHOW_Y + 36.0f, WHITE);
-    } else { /* in the middle, or as near to it as the time lets it */
-        gfx_text(line, 320.0f + w / 2.0f > right ? right - w : 320.0f - w / 2.0f, SHOW_Y + 36.0f, TEXT_Z, WHITE, 1);
+    if (w > 428.0f) {
+        walking_text(line, CHARS, 106.0f, SHOW_Y + 36.0f, WHITE);
+    } else {
+        gfx_text(line, 320.0f - w / 2.0f, SHOW_Y + 36.0f, TEXT_Z, WHITE, 1);
     }
 }
 
 static void
 draw_player(void) {
+    rl_station s;
     draw_station();
+    if (rl_get(genre, dial_at, &s) == 0) { /* the star itself stands before the name */
+        ub_button('Y', np_station_starred(rl_hash(s.url)) ? "Unstar" : "Star", STAR_X, STAR_Y, TEXT_Z);
+    }
+    if (playing && dial_at == station && st.state == RADIO_PLAYING && song_seconds > 0) { /* how far the song is: the File screen's gauge */
+        up_gauge(&menu->scene, BAR_X, BAR_Y, BAR_W, song_seconds, st.seconds < song_seconds ? st.seconds : song_seconds, 0);
+    }
     if (notice_frames) {
         const float w = (float)gfx_text_width(notice);
-        gfx_plate(320.0f - w / 2.0f - 14.0f, 344.0f, w + 28.0f, 34.0f, PANE_Z + 0.05f, 0xE02B2A47u);
-        gfx_text(notice, 320.0f - w / 2.0f, 349.0f, TEXT_Z, YELLOW, 1);
+        gfx_plate(320.0f - w / 2.0f - 14.0f, 324.0f, w + 28.0f, 34.0f, PANE_Z + 0.05f, 0xE02B2A47u);
+        gfx_text(notice, 320.0f - w / 2.0f, 329.0f, TEXT_Z, YELLOW, 1);
     }
 }
 

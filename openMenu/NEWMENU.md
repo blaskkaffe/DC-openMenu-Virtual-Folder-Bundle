@@ -605,7 +605,8 @@ over. The list is made again when the card came or went and nothing plays.
 The screen (`ui_radio.c`) is the BIOS's CD player without its digits (removed 2026-12-26 with the number of the station, the bit rate and the
 four button hints beside the disc: the owner wants it calm). The buttons are list, Previous, Play / stop, Next and More (three dots, the
 owner likes them). The list: genres, then stations, L/R a page, Left/Right the next letter, Y a star (16, kept in EXTENDED.SYS, `netprefs.c`).
-The display has the star's button (Y) at its right end and, for a song, a thin line for how far it is; no time in digits (the owner found it ugly). The top is a dial in the glass of the player's
+The star's button (Y) is right of the disc. How far a song is shows the File screen's gauge (`up_gauge`)
+between the disc and the buttons, as wide as they are; stations have none. No time in digits (the owner found it ugly). The top is a dial in the glass of the player's
 buttons (`bscene_draw_glass`: the dome of model 9 with its mirrored picture, its quarters moved apart; green as a selected button while the
 dial has the cursor) around a dark display (`draw_display`): Up goes to it, Left/Right turn it, the station it rests on plays.
 Y stars the station, X opens More as the fifth button does (favorite, shuffle, full screen visualizer, which one, volume), START the Internet, B leaves. It plays on in the other screens until a game starts (`launch.c`, `leave_disc`).
