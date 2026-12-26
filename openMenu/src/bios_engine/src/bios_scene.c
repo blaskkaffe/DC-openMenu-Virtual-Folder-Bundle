@@ -1115,6 +1115,37 @@ draw_polys(const bscene* s, const bvm_obj* o, int n, const nj_mesh* mesh, const 
     }
 }
 
+/* The selected card's motion for a model of one node (a controller or what else is in a slot: this app's): what it does to the card's body, node 1. */
+static int
+one_node_motion(bscene* s, const bvm_obj* o, const nj_object* obj, nj_motion* out) {
+    const nj_motion* all = o->motion == BSCENE_MOTION_SELECTED && obj->count == 1 ? get_motion(s, o->model, o->motion, 2) : NULL;
+    if (!all || all->count < 2) {
+        return 0;
+    }
+    *out = *all;
+    out->nodes++;
+    out->count = 1;
+    return 1;
+}
+
+void
+bscene_body_scale(bscene* s, int model, int motion, float frame, float out[3]) {
+    const nj_motion* all = get_motion(s, model, motion, 2);
+    out[0] = out[1] = out[2] = 1.0f;
+    if (all && all->count >= 2) {
+        nj_node still = {0};
+        still.scl = (nj_vec3){1.0f, 1.0f, 1.0f};
+        still.parent = -1;
+        const nj_object one = {1, &still};
+        const nj_motion body = {all->frames, all->spline, 1, all->nodes + 1};
+        nj_mat4 m;
+        nj_object_pose(&one, &body, frame, &m);
+        for (int i = 0; i < 3; i++) {
+            out[i] = m.m[i][i];
+        }
+    }
+}
+
 /* The model of an object: every visible mesh of it, posed by the object's motion. */
 static void
 draw_model(bscene* s, const bvm_obj* o, const nj_mat4* obj_m, const float* offs, const bscene_sink* sink) {
@@ -1122,7 +1153,8 @@ draw_model(bscene* s, const bvm_obj* o, const nj_mat4* obj_m, const float* offs,
     if (!obj) {
         return;
     }
-    const nj_motion* mo = (o->flags & BVM_F_MOTION) ? get_motion(s, o->model, o->motion, obj->count) : NULL;
+    nj_motion body;
+    const nj_motion* mo = !(o->flags & BVM_F_MOTION) ? NULL : one_node_motion(s, o, obj, &body) ? &body : get_motion(s, o->model, o->motion, obj->count);
     nj_mat4* world = s->pose;
     nj_object_pose(obj, mo, o->motion_tw.cur, world);
     s->invw_mul = o->depth_mul > 0.0f ? o->depth_mul : 1.0f;

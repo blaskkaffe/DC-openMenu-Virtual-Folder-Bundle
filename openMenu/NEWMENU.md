@@ -334,8 +334,16 @@ is wider or reaches higher than the controller (77 x 71 pixels, the ports are 10
 selected; the mouse has its real size beside it. Triangles: the BIOS's controller here has 314, the
 main menu's 486, these 207 (mouse) to 620 (keyboard).
 A microphone or a rumble pack is drawn in the slot it is in (`BMODEL_ACC_*`, `bfs_set_slot_model`, told by its Maple functions in `poll_cards`),
-as wide as a memory card and on its lower edge, without its contacts; the rumble pack 7% shorter, or it would reach into the slot above. A unit
-that is a memory card as well is the card. Selected it pulses as a card does (a controller only gets larger and stays so). `accessory.c`:
+as wide as a memory card and on its lower edge, without its contacts, and with the BIOS's proportions: its card is 1.47 times as high as wide, a
+real one (80 x 47 mm) 1.70, so these are 0.865 of their height (`SQUAT`; the rumble pack is then exactly as high as the card). A unit that is a
+memory card as well is the card. Selected, a card, what else is in a slot and a controller have the same motion, the BIOS's own (motion 13: 1.2 wide,
+1.1 high, no deeper, 30 frames at half speed, from frame 15): `one_node_motion` in `bios_scene.c`. 
+
+Motions (2026-12-26, read from the BIOS): the ones marked as splines (all but 8 to 12) go through their keys on a Catmull-Rom spline (0x8C0A2022), rotations
+and the others straight (0x8C0A1F54, 0x8C0A1EA0); after the last key they go on to the first within a frame. Until then `nj_model.c` was straight
+everywhere. The main menu steps whole frames, always on a key: no difference there; the selected card and the Settings icons are softer.
+
+`accessory.c`:
 - The rumble pack has the name Sega gave it in the console's region (`bfs.region`): Jump Pack, Vibration Pack (Europe), Puru Puru Pack (Japan).
 - A on a rumble pack: two jolts, 0.4 s apart, and the model shivers for 0.9 s.
 - A held on a microphone records (11025 Hz, 16 bit, 5 s at most; a keyboard's Enter: 3 s), the green top growing with the level; let go, it is

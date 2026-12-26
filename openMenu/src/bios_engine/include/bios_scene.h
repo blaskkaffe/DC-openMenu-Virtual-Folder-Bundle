@@ -159,6 +159,10 @@ void bscene_draw_plate(bscene* s, float x, float y, float w, float h, float z, c
  * 0 the BIOS's red. near multiplies 1/w (the depth), for a gauge in front of flat things. */
 void bscene_draw_gauge(bscene* s, float x, float cy, float w, float from, float to, int trough, uint32_t argb, float near, const bscene_sink* sink);
 /* The green triangle of the date editor (model 35), pointing down: its middle at x, its top edge at y, `h` pixels high and as wide. */
+/* The scale motion `motion` of the ROM gives the body (node 1) of the model it was made for, at a frame. A model of one node that has the
+ * selected card's motion (BSCENE_MOTION_SELECTED) moves as that body does. */
+#define BSCENE_MOTION_SELECTED 0xD
+void bscene_body_scale(bscene* s, int model, int motion, float frame, float out[3]);
 void bscene_draw_pointer(bscene* s, float x, float y, float h, float near, const bscene_sink* sink);
 /* The glass of the CD player's buttons (model 9: a flat dome that mirrors the BIOS's picture), drawn out to the pixel rectangle x, y, w, h: its
  * ends stay round, the middle gets longer. round (0..1): how much of the height the round ends take, 1 as the buttons. lit: the green of the

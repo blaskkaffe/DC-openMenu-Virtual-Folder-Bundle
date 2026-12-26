@@ -65,7 +65,7 @@ enum {
     BMODEL_ACC_MIC_BALL,         /* the green top of BMODEL_ACC_MIC, around its own middle, which goes to BMODEL_MIC_BALL_Y / _Z of the microphone */
     BMODEL_END
 };
-#define BMODEL_MIC_BALL_Y 5.6f /* the owner's model has it 1 higher: over the port's letter here */
+#define BMODEL_MIC_BALL_Y 5.008f
 #define BMODEL_MIC_BALL_Z 9.756f
 #define BMODEL_COUNT (BMODEL_END - BMODEL_BASE)
 

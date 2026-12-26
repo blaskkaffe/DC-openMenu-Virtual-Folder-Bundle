@@ -107,7 +107,7 @@ typedef struct nj_motion_node {
 
 typedef struct nj_motion {
     int frames;
-    int spline;            /* interpolation flag of the file; sampled linearly either way */
+    int spline;            /* positions and scales go through their keys on a Catmull-Rom spline, as the BIOS does */
     int count;             /* motion nodes, equal to the object's node count */
     nj_motion_node* nodes;
 } nj_motion;

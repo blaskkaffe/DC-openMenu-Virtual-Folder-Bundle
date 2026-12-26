@@ -963,10 +963,11 @@ bmodel_build(int id, nj_object* out) {
     }
     memset(out, 0, sizeof(*out));
     if (id >= BMODEL_PAD_MOUSE && id <= BMODEL_ACC_MIC_BALL) {
-        /* What is in a card slot has its lower edge where a memory card has it (-5.27). The rumble pack is longer than a card and would reach into
-         * the slot above: it is 7% shorter here. */
+        /* What is in a card slot has its lower edge where a memory card has it (-5.27) and the BIOS's proportions: its card is 1.47 times as high as
+         * wide, a real one (80 x 47 mm) 1.70, so it is 0.865 of its height. The rumble pack is then exactly as high as the card. */
+#define SQUAT 0.865f
         static const struct { float off[3], tall; } fit[3] = {
-            {{0.0f, 5.10f * 1.25f - 5.27f, 0.0f}, 1.0f}, {{0.0f, 4.97f * 1.25f * 0.93f - 5.27f, 0.0f}, 0.93f}, {{0.0f, -4.405f * 1.25f, -7.805f * 1.25f}, 1.0f}};
+            {{0.0f, 5.10f * 1.25f * SQUAT - 5.27f, 0.0f}, SQUAT}, {{0.0f, 4.97f * 1.25f * SQUAT - 5.27f, 0.0f}, SQUAT}, {{0.0f, -4.405f * 1.25f, -7.805f * 1.25f}, 1.0f}};
         static const float none[3] = {0.0f, 0.0f, 0.0f};
         const int k = id - BMODEL_ACC_MIC;
         return build_pad(&pad_models[id - BMODEL_PAD_MOUSE], pad_scale(id), k < 0 ? 1.0f : fit[k].tall, k < 0 ? none : fit[k].off, out);

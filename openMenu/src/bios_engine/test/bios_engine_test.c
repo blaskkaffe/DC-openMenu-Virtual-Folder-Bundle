@@ -361,9 +361,16 @@ test_model(const bios_rom* rom) {
     nj_object_pose(&obj, &mo, 5.0f, world);
     p = nj_mat_apply(&world[0], (nj_vec3){0, 0, 0});
     CHECK(NEAR(p.x, 5.0f) && NEAR(p.y, 0.0f)); /* animated position replaces the node's own (1,2,3) */
-    nj_object_pose(&obj, &mo, 50.0f, world); /* beyond the last key: held */
+    nj_object_pose(&obj, &mo, 10.0f, world); /* the last key; half a frame later it is half way to the first, as in the BIOS */
     p = nj_mat_apply(&world[0], (nj_vec3){0, 0, 0});
     CHECK(NEAR(p.x, 10.0f));
+    nj_object_pose(&obj, &mo, 10.5f, world);
+    p = nj_mat_apply(&world[0], (nj_vec3){0, 0, 0});
+    CHECK(NEAR(p.x, 5.0f));
+    mo.spline = 1; /* two keys: both neighbours are the other key */
+    nj_object_pose(&obj, &mo, 2.5f, world);
+    p = nj_mat_apply(&world[0], (nj_vec3){0, 0, 0});
+    CHECK(NEAR(p.x, 1.5625f));
     nj_motion_free(&mo);
     CHECK(nj_motion_load(rom, 0x8C000000u + 0x1000, obj.count, &mo) != 0); /* zeros: no key data */
     nj_object_free(&obj);
@@ -906,15 +913,23 @@ test_pad_models(const bios_rom* rom) {
         CHECK(bfs_slot_at(&fs) == 3 && bfs_slot_event(&fs) == 0);
         fs_steps(&m, &fs, 2, BFS_KEY_A);
         CHECK(bfs_slot_event(&fs) == 4 && bfs_slot_event(&fs) == 0 && bfs_grid_idle(&fs));
-        float lo = 9.0f, hi = 0.0f;
+        /* half way up, on the BIOS's spline (a straight line gives 1.1 and 1.05) */
+        float half[3];
+        bscene_body_scale(&m.scene, id, 13, 7.0f, half);
+        CHECK(NEAR(half[0], 1.1125f) && NEAR(half[1], 1.05625f) && NEAR(half[2], 1.0f));
+        /* the ROM's motion of the selected card: to 1.2 wide, 1.1 high, as deep as before, and back */
+        float lo = 9.0f, hi = 0.0f, at[3];
         for (int k = 0; k < 70; k++) {
             fs_steps(&m, &fs, 1, 0);
-            lo = b2->model_scale < lo ? b2->model_scale : lo, hi = b2->model_scale > hi ? b2->model_scale : hi;
+            CHECK((b2->flags & 0x200) && b2->motion == 13 && b2->model_scale == 0.0f);
+            bscene_body_scale(&m.scene, id, 13, b2->motion_tw.cur, at);
+            lo = at[0] < lo ? at[0] : lo, hi = at[0] > hi ? at[0] : hi;
+            CHECK(fabsf((at[1] - 1.0f) * 2.0f - (at[0] - 1.0f)) < 0.001f && fabsf(at[2] - 1.0f) < 0.001f);
         }
-        CHECK(lo >= 1.0f && lo < 1.02f && hi > 1.17f && hi <= 1.19f);
+        CHECK(lo < 1.01f && hi > 1.19f && hi <= 1.2001f);
         bfs_set_slot_fx(&fs, 3, &(bfs_slot_fx){1, 1.0f, 1.3f, 1.0f});
         fs_steps(&m, &fs, 1, 0);
-        CHECK(b2->model_scale == 1.3f && b2->model_off[0] != 0.0f);
+        CHECK(b2->model_scale == 1.3f && b2->model_off[0] != 0.0f && !(b2->flags & 0x200));
         bfs_set_slot_fx(&fs, 3, NULL);
     }
     fsc_cards[3].status = BFS_CARD_READY;

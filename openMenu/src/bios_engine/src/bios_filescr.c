@@ -56,11 +56,6 @@ static const signed char grid_table[13][4] = { /* 0x8C03884C; 9..12 (this app's)
 };
 #define GRID_PAD0 9 /* the cursor position of controller A; B is 10 ... */
 #define GRID_POSITIONS 13
-#ifndef PAD_SELECT_SCALE
-#define PAD_SELECT_SCALE 1.2f
-#define PAD_SELECT_LIFT (-0.29f) /* the controller models grow from their bottom edge: this keeps the enlarged one centred */
-#define PAD_SELECT_NEAR 0.0f
-#endif
 static const signed char browser_table[26][4] = { /* 0x8C0389B8: 0 the card (all files), 1 BACK, 2..25 the tiles */
     {0, 1, 1, 2},     {0, 1, 9, 0},     {2, 10, 0, 3},    {3, 11, 2, 4},    {4, 12, 3, 5},    {5, 13, 4, 6},
     {6, 14, 5, 7},    {7, 15, 6, 8},    {8, 16, 7, 9},    {9, 17, 8, 1},    {2, 18, 0, 11},   {3, 19, 10, 12},
@@ -280,8 +275,8 @@ bfs_mono_icon(const uint8_t bits[128], uint16_t fg, uint16_t out[32 * 32]) {
 
 /* ---- script effects of the card objects (the scenes run them every frame) ------------------------------- */
 
-/* How a microphone or rumble pack in a slot is drawn: selected it pulses as a card does (motion 13 of the ROM moves only the ROM's models: 1 to 1.19
- * and back in 30 steps), and what the app says it does (bfs_set_slot_fx). */
+/* How a microphone or rumble pack in a slot is drawn: selected it has the card's motion (bios_scene.c, one_node_motion), but not while the app says
+ * how it moves (bfs_set_slot_fx). */
 static void
 acc_look(const bfs* fs, bvm_obj* o, int i, int acc) {
     o->model_scale = 0.0f;
@@ -290,15 +285,17 @@ acc_look(const bfs* fs, bvm_obj* o, int i, int acc) {
         return;
     }
     const bfs_slot_fx* fx = &fs->slot_fx[i];
+    if (fs->g_cursor == i && !fx->on) {
+        o->flags |= BVM_F_MOTION;
+    } else {
+        o->flags &= ~(uint32_t)BVM_F_MOTION;
+    }
     if (fx->on) {
         static const signed char to[8][2] = {{3, 1}, {-3, -2}, {2, -1}, {-2, 2}, {3, -2}, {-3, 1}, {2, 2}, {-2, -1}};
         const signed char* k = to[fs->anim & 7];
         o->model_scale = fx->size;
         o->model_off[0] = 0.14f * fx->shake * k[0];
         o->model_off[1] = 0.09f * fx->shake * k[1];
-    } else if (o->flags & BVM_F_MOTION) {
-        const float at = o->motion_tw.cur - 15.0f;
-        o->model_scale = 1.19f - 0.19f * (at < 0.0f ? -at : at) / 15.0f;
     }
 }
 
@@ -412,14 +409,18 @@ fx_plate(bfs* fs, bvm_obj* o) {
     }
 }
 
-/* The device in a port: its model, and a controller the cursor is on is lifted and enlarged, as a card is (this app's) */
+/* The device in a port: its model, and a controller the cursor is on pulses as a card does (this app's) */
 static void
 pad_look(const bfs* fs, bvm_obj* o, int port) {
     const int model = fs->pad_model[port], on = fs->g_cursor == GRID_PAD0 + port;
     o->model = (uint16_t)(model ? model : MODEL_PAD);
-    o->model_scale = on ? PAD_SELECT_SCALE : 0.0f;
-    o->model_off[1] = fs->pad_lift[port] + (on ? PAD_SELECT_LIFT : 0.0f);
-    o->model_off[2] = on ? PAD_SELECT_NEAR : 0.0f;
+    o->model_off[1] = fs->pad_lift[port];
+    if (on) {
+        o->motion = BSCENE_MOTION_SELECTED;
+        o->flags |= BVM_F_MOTION;
+    } else {
+        o->flags &= ~(uint32_t)BVM_F_MOTION;
+    }
 }
 
 /* FUN_8C021780: a controller that is not plugged in is not drawn */
@@ -629,6 +630,12 @@ grid_select(bfs* fs) {
     for (int p = 0; p < 4; p++) {
         bvm_obj* pad = obj(fs, ID_PAD(p));
         if (pad) {
+            const bvm_obj* card = obj(fs, ID_CARD(0)); /* its script has set how fast the motion runs */
+            if (card) {
+                pad->motion_tw = card->motion_tw;
+                pad->motion_tw.cur = 15.0f;
+                pad->var[7] = card->var[7];
+            }
             pad_look(fs, pad, p);
         }
     }
@@ -3612,8 +3619,12 @@ draw_mic_ball(bfs* fs, const bvm_obj* o, const bscene_sink* sink) {
     const float whole = o->model_scale > 0.0f ? o->model_scale : 1.0f;
     bvm_obj ball = *o;
     ball.model = ball.texlist = BMODEL_ACC_MIC_BALL;
-    ball.model_off[1] += BMODEL_MIC_BALL_Y * whole * o->scale_tw[1].cur;
-    ball.model_off[2] += BMODEL_MIC_BALL_Z * whole * o->scale_tw[2].cur;
+    float body[3] = {1.0f, 1.0f, 1.0f};
+    if (o->flags & BVM_F_MOTION) {
+        bscene_body_scale(&fs->m->scene, o->model, o->motion, o->motion_tw.cur, body);
+    }
+    ball.model_off[1] += BMODEL_MIC_BALL_Y * whole * o->scale_tw[1].cur * body[1];
+    ball.model_off[2] += BMODEL_MIC_BALL_Z * whole * o->scale_tw[2].cur * body[2];
     ball.model_scale = whole * (fx->on ? fx->ball : 1.0f);
     bscene_draw_object(&fs->m->scene, &ball, sink);
 }

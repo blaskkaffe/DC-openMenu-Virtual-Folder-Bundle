@@ -450,8 +450,7 @@ load_channel(reader* r, uint32_t keys, uint32_t count, uint32_t nframes, int ang
         ch->keys[j].frame = rd_u32(r, q);
         for (int t = 0; t < 3; t++) {
             if (angles) {
-                uint32_t raw = rd_u32(r, q + 4 + 4u * (uint32_t)t);
-                ch->keys[j].v[t] = (float)(int16_t)(raw & 0xFFFF);
+                ch->keys[j].v[t] = (float)(int32_t)rd_u32(r, q + 4 + 4u * (uint32_t)t); /* all 32 bits: a turn past 180 degrees goes on counting */
             } else {
                 ch->keys[j].v[t] = rd_f32(r, q + 4 + 4u * (uint32_t)t);
             }
@@ -527,39 +526,38 @@ nj_motion_load(const bios_rom* rom, uint32_t addr, int node_count, nj_motion* ou
     return 0;
 }
 
-/* Linear sample of one channel; angles take the short way round. Returns 0 if the channel is empty. */
+/* One channel at a frame, as the BIOS does it (0x8C0A1EA0 straight, 0x8C0A2022 for motions marked as splines: Catmull-Rom; 0x8C0A1F54 angles,
+ * always straight, whole Ninja units). The keys go round: after the last one it is on its way to the first, one frame away. Returns 0 if the
+ * channel is empty. */
 static int
-sample_channel(const nj_channel* ch, float frame, int angles, float out[3]) {
-    if (ch->count == 0) {
+sample_channel(const nj_channel* ch, float frame, int angles, int spline, float out[3]) {
+    const int n = ch->count;
+    const nj_key* k = ch->keys;
+    int i = 0;
+    if (n == 0) {
         return 0;
     }
-    const nj_key* k = ch->keys;
-    if (ch->count == 1 || frame <= (float)k[0].frame) {
-        memcpy(out, k[0].v, sizeof(float) * 3);
-        return 1;
-    }
-    if (frame >= (float)k[ch->count - 1].frame) {
-        memcpy(out, k[ch->count - 1].v, sizeof(float) * 3);
-        return 1;
-    }
-    int i = 0;
-    while (i + 1 < ch->count && (float)k[i + 1].frame <= frame) {
+    while (i + 1 < n && (float)k[i + 1].frame <= frame) {
         i++;
     }
-    float span = (float)(k[i + 1].frame - k[i].frame);
-    float t = span > 0.0f ? (frame - (float)k[i].frame) / span : 0.0f;
-    for (int c = 0; c < 3; c++) {
-        float a = k[i].v[c], b = k[i + 1].v[c];
-        float d = b - a;
-        if (angles) {
-            while (d > 32768.0f) {
-                d -= 65536.0f;
-            }
-            while (d < -32768.0f) {
-                d += 65536.0f;
-            }
+    const nj_key *b = &k[i], *c = &k[(i + 1) % n];
+    const float span = c->frame > b->frame ? (float)(c->frame - b->frame) : 1.0f;
+    float t = (frame - (float)b->frame) / span;
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    if (spline && !angles) {
+        const float *a = k[(i + n - 1) % n].v, *d = k[(i + 2) % n].v;
+        const float t2 = t * t, t3 = t2 * t;
+        const float wa = 0.5f * (2.0f * t2 - t - t3), wb = 1.5f * t3 - 2.5f * t2 + 1.0f, wc = 0.5f * t - 1.5f * t3 + 2.0f * t2, wd = 0.5f * (t3 - t2);
+        for (int x = 0; x < 3; x++) {
+            out[x] = wa * a[x] + wb * b->v[x] + wc * c->v[x] + wd * d[x];
         }
-        out[c] = a + d * t;
+        return 1;
+    }
+    for (int x = 0; x < 3; x++) {
+        out[x] = b->v[x] * (1.0f - t) + c->v[x] * t;
+        if (angles) {
+            out[x] = (float)(int)out[x];
+        }
     }
     return 1;
 }
@@ -748,9 +746,9 @@ nj_object_pose(const nj_object* obj, const nj_motion* motion, float frame, nj_ma
         float p[3], a[3], s[3];
         int hp = 0, ha = 0, hs = 0;
         if (motion && i < motion->count) {
-            hp = sample_channel(&motion->nodes[i].pos, frame, 0, p);
-            ha = sample_channel(&motion->nodes[i].ang, frame, 1, a);
-            hs = sample_channel(&motion->nodes[i].scl, frame, 0, s);
+            hp = sample_channel(&motion->nodes[i].pos, frame, 0, motion->spline, p);
+            ha = sample_channel(&motion->nodes[i].ang, frame, 1, 0, a);
+            hs = sample_channel(&motion->nodes[i].scl, frame, 0, motion->spline, s);
         }
         nj_mat4 local;
         if (motion) {
