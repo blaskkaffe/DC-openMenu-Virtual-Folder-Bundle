@@ -360,7 +360,7 @@ fx_plate(bfs* fs, bvm_obj* o) {
     int ok = i >= 0 && (i < BFS_SLOTS || sd) && fs->card[i].status == BFS_CARD_READY;
     int pad = i >= GRID_PAD0 && i < GRID_PAD0 + 4; /* a controller (this app's): its letter and what it is */
     const int acc = !sd && acc_in(fs, i) ? fs->slot_model[i] : 0;
-    int sig = ok ? (int)(fs->card[i].serial * 16u) + i + 1 : (pad ? 1000 + i * 64 + (int)(fs->pad_name_sig[i - GRID_PAD0] & 63u) : acc ? -2 - (i * 2 + (acc == BMODEL_ACC_MIC)) - 8 : -1);
+    int sig = ok ? (int)(fs->card[i].serial * 16u) + i + 1 : (pad ? (int)(0x40000000u | (unsigned)(i - GRID_PAD0) << 28 | (fs->pad_name_sig[i - GRID_PAD0] & 0xFFFFFFFu)) : acc ? -2 - (i * 2 + (acc == BMODEL_ACC_MIC)) - 8 : -1);
     if (sig == fs->plate_sig) {
         return;
     }
@@ -494,7 +494,7 @@ static int
 count_cards(bfs* fs) {
     int n = 0;
     for (int i = 0; i < BFS_SLOTS; i++) {
-        n += card_usable(fs, i);
+        n += card_usable(fs, i) || fs->card[i].status == BFS_CARD_READING; /* one that is still being read is there too (this app's) */
     }
     if (n == fs->g_ready) {
         return 0;

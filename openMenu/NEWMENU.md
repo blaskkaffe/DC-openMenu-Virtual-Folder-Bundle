@@ -345,6 +345,8 @@ everywhere. The main menu steps whole frames, always on a key: no difference the
 
 `accessory.c`:
 - The rumble pack has the name Sega gave it in the console's region (`bfs.region`): Jump Pack, Vibration Pack (Europe), Puru Puru Pack (Japan).
+- The ports are looked at every frame (`controllers()` in `ui_files.c`): a device keeps its model until it has been gone for 8 frames, then it and its cards
+  leave together; an empty port's plate says Empty.
 - Unplugging: KallistiOS kept a controller with something in it for ever once both were gone (`docker/kos_patch/maple_unplug.patch`), and
   `maple_dev_status()` waited for ever, the whole menu with it, for the first answer of a device that was pulled out before it came (same patch); a card whose
   first read after plugging in fails is read again, up to four times (`read_tries` in `ui_files.c`).

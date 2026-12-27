@@ -290,13 +290,22 @@ next_read(void) {
     }
 }
 
+/* Which ports have something in them, every frame. A device that is gone for a few frames only (KallistiOS takes it away after one missed
+ * answer and finds it again) stays; one that has left takes its cards with it at once. */
+#define GONE_FRAMES 8
 static int
 controllers(void) {
-    int mask = 0;
+    static uint8_t gone[4];
+    int mask = fs.ports;
     for (int p = 0; p < 4; p++) {
         maple_device_t* d = maple_enum_dev(p, 0);
         if (d && d->valid) {
+            gone[p] = 0;
             mask |= 1 << p;
+        } else if (gone[p] < GONE_FRAMES) {
+            gone[p]++;
+        } else {
+            mask &= ~(1 << p);
         }
     }
     return mask;
@@ -325,7 +334,6 @@ poll_cards(void) {
         const uint32_t is = d && d->valid ? d->info.functions : 0;
         bfs_set_slot_model(&fs, i, is & MAPLE_FUNC_MICROPHONE ? BMODEL_ACC_MIC : is & MAPLE_FUNC_PURUPURU ? BMODEL_ACC_RUMBLE : 0);
     }
-    fs.ports = controllers();
 }
 
 /* Before a copy or a delete touches a card: is it still the card the files were listed from? The command works on the list the
@@ -441,6 +449,7 @@ uif_open(bmenu* m) {
     }
     header_card = -1;
     op_checked = 0;
+    fs.ports = controllers();
     poll_cards();
     poll_timer = 0;
     left = 0;
@@ -592,6 +601,11 @@ uif_sync(void) {
         run_op(op);
         return;
     }
+    const int ports = controllers();
+    if (fs.ports & ~ports) {
+        poll_timer = 30; /* its cards leave with it */
+    }
+    fs.ports = ports;
     if (++poll_timer >= 30) {
         poll_timer = 0;
         poll_cards();
@@ -622,8 +636,9 @@ draw_pad_labels(void) {
         char product[sizeof(dev->info.product_name) + 1];
         tw[p] = 0.0f;
         if (!dev || !dev->valid) {
-            bfs_set_pad_name(&fs, p, "");
-            bfs_set_pad_model(&fs, p, 0);
+            if (!(fs.ports >> p & 1)) { /* until then it keeps its model: it would turn into a controller before it leaves */
+                bfs_set_pad_name(&fs, p, "Empty");
+            }
             pad_adapter[p][0] = '\0';
             continue;
         }
