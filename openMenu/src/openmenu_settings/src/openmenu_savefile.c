@@ -138,7 +138,7 @@ savefile_defaults() {
     memset(sf_last_game_folder, 0, sf_last_game_folder_length);
     memset(sf_last_game_filter, 0, sf_last_game_filter_length);
     sf_dcnow[0] = DCNOW_OFF;
-    sf_dcnow_refresh[0] = DCNOW_REFRESH_OFF;
+    sf_dcnow_refresh[0] = DCNOW_REFRESH_60;
     sf_dcnow_vmu[0] = DCNOW_VMU_OFF;
     sf_online_time_sync[0] = ONLINE_TIME_SYNC_OFF;
 }
@@ -219,7 +219,7 @@ update_savefile(void** loaded_variables, crayon_savefile_version_t loaded_versio
     }
     if (loaded_version < SFV_DCNOW) {
         sf_dcnow[0] = DCNOW_OFF;
-        sf_dcnow_refresh[0] = DCNOW_REFRESH_OFF;
+        sf_dcnow_refresh[0] = DCNOW_REFRESH_60;
     }
     if (loaded_version < SFV_DCNOW_VMU) {
         sf_dcnow_vmu[0] = DCNOW_VMU_OFF;

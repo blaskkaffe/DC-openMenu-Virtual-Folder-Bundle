@@ -455,3 +455,4 @@ Use a card you have a copy of the first time. Note the device and browser with t
 - [ ] The same with music playing: it is silent meanwhile and goes on after; pulling the microphone out while it records
 - [ ] File open: a controller with a VMU in it pulled out disappears within a second, and comes back with its VMU when plugged in again
 - [ ] Web radio for half an hour, and online while a game is started: no hang (KallistiOS's `poll()` could stop the whole network)
+- [ ] New settings: "Player list refresh" is 60 seconds; "VMU online status" on while the refresh is Off sets it to 60 seconds and the counts appear

@@ -520,7 +520,7 @@ sd_savefile_load(void) {
         }
         if (header.version < SFV_DCNOW) {
             sf_dcnow[0] = DCNOW_OFF;
-            sf_dcnow_refresh[0] = DCNOW_REFRESH_OFF;
+            sf_dcnow_refresh[0] = DCNOW_REFRESH_60;
         }
         if (header.version < SFV_DCNOW_VMU) {
             sf_dcnow_vmu[0] = DCNOW_VMU_OFF;

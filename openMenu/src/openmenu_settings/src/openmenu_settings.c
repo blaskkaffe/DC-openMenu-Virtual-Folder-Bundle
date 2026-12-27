@@ -185,7 +185,7 @@ settings_sanitize() {
     }
 
     if ((sf_dcnow_refresh[0] < DCNOW_REFRESH_START) || (sf_dcnow_refresh[0] > DCNOW_REFRESH_END)) {
-        sf_dcnow_refresh[0] = DCNOW_REFRESH_OFF;
+        sf_dcnow_refresh[0] = DCNOW_REFRESH_60;
     }
 
     if ((sf_dcnow_vmu[0] < DCNOW_VMU_START) || (sf_dcnow_vmu[0] > DCNOW_VMU_END)) {

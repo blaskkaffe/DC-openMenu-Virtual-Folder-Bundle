@@ -463,6 +463,9 @@ set_row(int row, int choice) {
     }
     if (VALID(row) && rows[row].var && choice >= 0 && choice < rows[row].count) {
         (*rows[row].var)[0] = (uint8_t)choice;
+        if (rows[row].var == &sf_dcnow_vmu && choice == DCNOW_VMU_ON && sf_dcnow_refresh[0] == DCNOW_REFRESH_OFF) {
+            sf_dcnow_refresh[0] = DCNOW_REFRESH_60; /* the VMU has no counts without it */
+        }
     }
 }
 
