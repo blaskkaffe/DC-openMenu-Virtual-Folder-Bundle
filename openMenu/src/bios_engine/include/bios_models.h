@@ -139,6 +139,9 @@ bmodel_case_is_double(int id) {
 /* Build model `id`. Returns 0, or -1 for an unknown id or out of memory. Free with nj_object_free(). */
 int bmodel_build(int id, nj_object* out);
 
+/* What the globe has at a place in degrees (-180..180, -90..90): 0 sea, 1 land, 2 ice. */
+int bmodel_earth(float lon, float lat);
+
 /* The podium's finishing touch, which needs the ROM: tilts the stand a little and puts the CD player's digit models 1, 2 and 3 on the
  * fronts of its blocks. `out` is what bmodel_build(BMODEL_PODIUM) made. 0, or -1 (then `out` is left as it was). */
 struct bios_rom;

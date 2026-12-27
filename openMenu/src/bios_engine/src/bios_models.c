@@ -471,6 +471,11 @@ globe_surface(float lon, float lat) {
     return inside ? 1 : 0;
 }
 
+int
+bmodel_earth(float lon, float lat) {
+    return globe_surface(lon, lat);
+}
+
 static void
 build_globe(builder* b) {
     /* BIOS palette: the green of the menu icons, a deep blue, a light ice colour */

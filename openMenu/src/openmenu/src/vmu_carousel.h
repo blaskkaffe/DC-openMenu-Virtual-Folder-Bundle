@@ -39,5 +39,9 @@ void vmu_content_model(uint8_t bits[VMU_PX_H][VMU_PX_W], uint8_t cov[VMU_PX_H][V
 /* Where the ROM's models are read from. */
 void vmu_models_init(const bios_rom* rom);
 
+/* Which part of the earth faces the viewer in the picture of BMODEL_GLOBE: the console's region byte, 0 Japan and Asia, 1 America, 2 Europe.
+ * Before the first picture is drawn. */
+void vmu_globe_region(int region);
+
 /* Pack an unpacked buffer into the native 192-byte LCD frame. */
 void vmu_pack(uint8_t frame[192], const uint8_t pix[VMU_PX_H][VMU_PX_W]);

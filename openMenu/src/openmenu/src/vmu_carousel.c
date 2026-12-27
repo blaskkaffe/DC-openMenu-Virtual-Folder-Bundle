@@ -103,9 +103,78 @@ vmu_models_init(const bios_rom* rom) {
     model_rom = rom;
 }
 
+static int globe_region = 1;
+
+void
+vmu_globe_region(int region) {
+    globe_region = region;
+}
+
+/* Land as the picture has it: Japan is wider than it is, or nothing of it would be left at this size (a dot is more than 4 degrees). */
+static int
+earth_land(float lon, float lat) {
+    static const float japan[][2] = {{130, 30}, {134, 31}, {140, 33}, {144, 36}, {145, 40}, {149, 43}, {146, 46}, {141, 44}, {140, 39.5f}, {136, 37}, {131, 35.5f}};
+    enum { N = sizeof(japan) / sizeof(japan[0]) };
+    if (lon > 128.0f && lon < 150.0f && lat > 29.0f && lat < 47.0f) {
+        int in = 0;
+        for (int k = 0, j = N - 1; k < N; j = k++) {
+            if ((japan[k][1] > lat) != (japan[j][1] > lat)
+                && lon < (japan[j][0] - japan[k][0]) * (lat - japan[k][1]) / (japan[j][1] - japan[k][1]) + japan[k][0]) {
+                in = !in;
+            }
+        }
+        if (in) return 1;
+        if (lon > 131.0f && lat < 44.0f) return 0; /* the sea around it, and the real one's coast */
+    }
+    return bmodel_earth(lon, lat) == 1;
+}
+
+/* The earth, dot by dot from the coasts: the globe's own 320 triangles show no Europe at this size. Land is dark, the sea has shade below. */
+#define GLOBE_SS 3
+static int
+draw_globe(float yaw, sprite_t* s) {
+    static const float at[3][2] = {{130, 32}, {-95, 35}, {12, 48}}; /* by region: longitude, latitude of the middle */
+    static uint8_t land[H][W], cover[H][W]; /* one thread only */
+    const float* mid = at[globe_region == 0 ? 0 : globe_region == 2 ? 2 : 1];
+    const float deg = 57.29578f, r = 14.9f, sn = sinf(mid[1] / deg), cs = cosf(mid[1] / deg);
+    memset(land, 0, sizeof(land));
+    memset(cover, 0, sizeof(cover));
+    for (int j = 0; j < H * GLOBE_SS; j++) {
+        for (int i = 0; i < W * GLOBE_SS; i++) {
+            const float x = (((float)i + 0.5f) / GLOBE_SS - W / 2) / r, y = -(((float)j + 0.5f) / GLOBE_SS - H / 2) / r, q = 1.0f - x * x - y * y;
+            if (q < 0.0f) continue;
+            const float z = sqrtf(q);
+            float lon = mid[0] + (atan2f(x, z * cs - y * sn) - yaw) * deg;
+            if (lon > 180.0f) lon -= 360.0f;
+            if (lon < -180.0f) lon += 360.0f;
+            cover[j / GLOBE_SS][i / GLOBE_SS]++;
+            land[j / GLOBE_SS][i / GLOBE_SS] += (uint8_t)earth_land(lon, asinf(y * cs + z * sn) * deg);
+        }
+    }
+    memset(s, 0, sizeof(*s));
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            if (cover[y][x] >= GLOBE_SS * GLOBE_SS / 2) s->cov[y] |= 1ull << x;
+        }
+    }
+    for (int y = 0; y < H; y++) {
+        const uint64_t c = s->cov[y], up = y ? s->cov[y - 1] : 0, down = y < H - 1 ? s->cov[y + 1] : 0;
+        s->bits[y] = c & ~(up & down & (c << 1) & (c >> 1)); /* the edge */
+        for (int x = 0; x < W; x++) {
+            const float dx = ((float)x + 0.5f - W / 2) / r, dy = -((float)y + 0.5f - H / 2) / r, q = 1.0f - dx * dx - dy * dy;
+            const float lit = 0.5f * dy + 0.75f * sqrtf(q > 0.0f ? q : 0.0f);
+            if ((c >> x & 1) && (land[y][x] > GLOBE_SS * GLOBE_SS / 2 || blcd_dither(x, y, lit < 0.35f ? 0.35f : lit < 0.55f ? 0.12f : 0.0f))) {
+                s->bits[y] |= 1ull << x;
+            }
+        }
+    }
+    return 0;
+}
+
 static int
 draw_model(int model, int w, int h, float yaw, sprite_t* s) {
-    blcd_style st = {w, h, yaw, 0.16f, 0.82f, 0, model == BMODEL_GLOBE ? 1 /* the land */ : -1};
+    if (model == BMODEL_GLOBE && w == W) return draw_globe(yaw, s);
+    blcd_style st = {w, h, yaw, 0.16f, 0.82f, 0, -1};
     nj_object obj;
     uint32_t addr;
 

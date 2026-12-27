@@ -79,6 +79,7 @@ static volatile bool drawing;      /* the thread is between its look at may_draw
 void
 vmu_art_init(const bios_rom* rom) {
     vmu_models_init(rom);
+    vmu_globe_region(*(volatile uint8_t*)0x8C000072 & 0xF); /* set by the BIOS */
 }
 
 void vmu_art_set_model(int model) { req_model = model; }
