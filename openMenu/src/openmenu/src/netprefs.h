@@ -90,6 +90,6 @@ void np_set_around(int on);
 int np_serial_speed(void);
 int np_serial_found(void);
 void np_set_serial(int speed, int found);
-/* The sound's rings on the water of the visualizers (on at first). */
+/* The sound's rings on the water of the visualizers (off at first). */
 int np_rings(void);
 void np_set_rings(int on);

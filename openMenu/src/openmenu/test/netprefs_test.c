@@ -10,7 +10,7 @@ static int bad, hooked;
 static void hook(void) { hooked++; }
 
 int main(void) {
-    CHECK(np_visualizer() == 29 && !np_around() && np_saver_minutes() == 10); /* a card without a file: nothing has been read or reset */
+    CHECK(np_visualizer() == 28 && !np_rings() && !np_around() && np_saver_minutes() == 10); /* a card without a file: nothing has been read or reset */
     static uint8_t buf[NP_MAX_BYTES];
     np_reset();
     np_set_changed_hook(hook);
@@ -51,11 +51,12 @@ int main(void) {
     }
     { /* the visualizer and the screensaver's time, and files from before them */
         const int keep = np_saver_minutes();
-        CHECK(keep == 10 && np_visualizer() == 29);
+        CHECK(keep == 10 && np_visualizer() == 28);
         np_set_visualizer(5);
         np_set_saver_minutes(3);
         np_set_saver_minutes(61);
         np_set_around(1);
+        np_set_rings(1);
         CHECK(np_saver_minutes() == 3);
         int m = np_pack(buf, NP_MAX_BYTES);
         CHECK(np_unpack(buf, m) == 0 && np_saver_minutes() == 3 && np_visualizer() == 5 && np_around());

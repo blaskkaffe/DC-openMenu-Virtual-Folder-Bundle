@@ -640,7 +640,7 @@ Y stars the station, X opens More as the fifth button does (favorite, shuffle, f
   of the two plays). It starts with 2.5 s received, connects again by itself, and stops cleanly instead of repeating when the network is late.
 - `backend/radio_proto.c`: redirects, M3U and PLS answers, chunked bodies, the song titles (`Icy-MetaData`).
 - The CD in the middle goes while music plays and the visualizer has its blob there (`draw_disc`; `DISC_NEVER` 1: never a CD).
-- The rings the sound makes on the water can be switched off (`np_rings`): More > Sound rings on water, or Settings > Display > Sound rings.
+- The rings the sound makes on the water can be switched off (`np_rings`, off on a new install): More > Sound rings on water, or Settings > Display > Sound rings.
 - Visualizers: `radio_vis.c` (portable, drawn through a `bscene_sink`), 7 of them, all on the BIOS's water. (Until 2026-12-26 there were 28 more
   after dcplaya's, tunnel to blocks; the owner had them removed. A kept choice still counts them: `FIRST` in `visuals.c`.)
   Left/Right the next one, X lets them change every 40 s, A play/stop, Up/Down volume, B back; the choice is kept (`np_visualizer`). The texts
@@ -653,7 +653,7 @@ Y stars the station, X opens More as the fifth button does (favorite, shuffle, f
   `backend/heard.c` (filled by `radio.c`, and by `bgm.c` through `adpcm.h`) gives the sound at the chip's place in the ring, not at the decoder's (0.7 s ahead). 1024 samples, one FFT a frame, bands of equal
   width in octaves; the scale follows the loudest of the last seconds. CPU a frame with everything, in `tools/sh4_cost` (`run.sh ... "v0 v1"`):
   see below.
-- Ripples (1) are rings on the BIOS's own waves. Ripples and tunnel (2, the default, in the water's colours; 3 in colours) are the same rings:
+- Ripples (1, the default: with the rings off it is the BIOS's own water) are rings on the BIOS's own waves. Ripples and tunnel (2, in the water's colours; 3 in colours) are the same rings:
   after 20 s, on a beat, the camera goes up and over the water until it looks straight down (`rv_over_water`; `vs_draw_waves` puts the corners of
   the BIOS's water back into space by their 1/w and turns them the same way, the clouds go), then the middle sinks and the water is the wall of
   the tunnel; and back again, 8 s each way. The wall of 2 is the BIOS's picture over the ground's colour in the BIOS's own mixture, the ground

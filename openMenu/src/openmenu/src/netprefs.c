@@ -17,8 +17,8 @@ static int star_game_n;
 static uint32_t star_event[NP_STAR_EVENTS];
 static uint32_t star_station[NP_STAR_STATIONS];
 static int star_station_n;
-static uint8_t visualizer = 29, saver_minutes = 10, around, rings = 1;
-static uint8_t serial; /* serial_speed.h: the choice, and times 16 the one Auto found */ /* what a card without a file starts with, as in the reset below */
+static uint8_t visualizer = 28, saver_minutes = 10, around, rings; /* what a card without a file starts with, as in the reset below */
+static uint8_t serial; /* serial_speed.h: the choice, and times 16 the one Auto found */
 static int star_event_n;
 /* what quick settings starts with: Background, Dark mode, Sound and Serial VMU (row numbers of ui_settings.c) */
 static const uint8_t quick_first[NP_QUICK] = {17, 18, 2, 29};
@@ -39,10 +39,10 @@ np_reset(void) {
     net = NP_NET_DCNOW;
     memset(&isp_cfg, 0, sizeof(isp_cfg));
     game_net_n = star_player_n = star_game_n = star_event_n = star_station_n = 0;
-    visualizer = 29; /* Ripples and tunnel */
+    visualizer = 28; /* Ripples, without the rings: the BIOS's own water */
     saver_minutes = 10;
     around = 0;
-    rings = 1;
+    rings = 0;
     serial = 0;
     memcpy(quick, quick_first, sizeof(quick));
     memset(chat_nick, 0, sizeof(chat_nick));
@@ -136,6 +136,8 @@ np_unpack(const uint8_t* in, int len) {
     if (len < 6 + 16 + 3 * NP_DIAL_LEN || in[0] != 'N' || in[1] != 'X' || in[2] != NP_VERSION) {
         return -1;
     }
+    visualizer = 29; /* a file from before these were kept: as it was then, Ripples and tunnel with the rings */
+    rings = 1;
     n = 3;
     iface = in[n++] <= 4 ? in[n - 1] : 0;
     net = in[n] == NP_NET_DCNET ? NP_NET_DCNET : NP_NET_DCNOW;
