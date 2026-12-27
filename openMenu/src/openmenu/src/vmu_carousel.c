@@ -133,7 +133,7 @@ earth_land(float lon, float lat) {
 #define GLOBE_SS 3
 static int
 draw_globe(float yaw, sprite_t* s) {
-    static const float at[3][2] = {{130, 32}, {-95, 35}, {12, 48}}; /* by region: longitude, latitude of the middle */
+    static const float at[3][2] = {{130, 32}, {-95, 35}, {28, 28}}; /* by region: longitude, latitude of the middle */
     static uint8_t land[H][W], cover[H][W]; /* one thread only */
     const float* mid = at[globe_region == 0 ? 0 : globe_region == 2 ? 2 : 1];
     const float deg = 57.29578f, r = 14.9f, sn = sinf(mid[1] / deg), cs = cosf(mid[1] / deg);
