@@ -86,6 +86,8 @@ jobs:
             -IopenMenu/src/openmenu/test/serial_vmu_stub -IopenMenu/src/openmenu/src -IopenMenu/src/openmenu_shared/include \
             openMenu/src/openmenu/test/serial_vmu_test.c -o serial_vmu_test
           ./serial_vmu_test
+          git clone -q --depth 1 -b STABLE-2_2_1_RELEASE https://github.com/lwip-tcpip/lwip /tmp/lwip
+          sh openMenu/src/netpatch/test/run.sh /tmp/lwip
 
       - name: dc99 chat parse test
         run: |
